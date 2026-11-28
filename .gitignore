@@ -19,6 +19,8 @@ opencode-rag.json
 # scenery. The pointer file is user state too (which scenery was last used).
 scenery/last.json
 scenery/*/runtime_edits.vxw
+# game mode save slots (docs/game.md)
+scenery/*/saves/
 # vf_mcp v2 live-lane intent queue + engine reports (session state, not content).
 scenery/*/mcp_intents.jsonl
 scenery/*/mcp_results.jsonl

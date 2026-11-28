@@ -1,0 +1,166 @@
+# Game mode
+
+`--game` turns Voxelforge into a first-person game defined by data in the
+scenery folder. The first game is **Castaway** on LighthouseIsle.
+
+```sh
+./play.sh               # build if needed, continue or start the game
+./play.sh --new-game    # set the current save aside and start over
+./play.sh --windowed    # stay in a window
+```
+
+## Playing
+
+The game opens on the main menu (continue or start, new game, options, quit)
+in fullscreen.
+
+| Input | What it does |
+|---|---|
+| `W` `A` `S` `D` or arrows | walk |
+| mouse | look |
+| `Shift` | run |
+| `Space` | jump; swim up in water |
+| `E` or `Enter` | use: pick up, operate |
+| left mouse button (held) | dig, once you have the spade |
+| `L` | torch, once you have it |
+| `Esc` | pause menu: resume, options, main menu, return to the start, new game, quit |
+| `F11` | fullscreen on or off |
+
+**Options:** fullscreen, graphics quality (low, medium, high), single rendering
+switches (shadows, ambient occlusion, contact shading, reflections, surface
+detail, grass, grass shadows, anti-aliasing, mist, motion blur, depth of field)
+and brightness. They apply at once and are remembered.
+
+The game pauses when the window loses focus. The editor (sidebar, brush, editor
+hotkeys, AI panel) is not available while playing.
+
+**Story:** you wash ashore in the evening and must light the lighthouse before
+a passing ship is gone. This page does not give away how.
+
+The evening starts at 17:00 and one game minute passes every three seconds: the
+sun sets after three minutes, it is fully dark after about four and a half, and
+the night holds from 20:00 (nine minutes in).
+
+## Saves
+
+| What | Where |
+|---|---|
+| progress, inventory, position, time of day | `scenery/<name>/saves/slot1/save.json` |
+| dug and painted voxels | `scenery/<name>/saves/slot1/edits.vxw` |
+| display settings | `scenery/<name>/saves/settings.json` |
+
+Set `VF_SAVE_DIR` to use another folder (settings then live in it too). The
+game saves after every pickup, dig stroke and interaction, every few seconds,
+on pause and on quit. A new game, a save from an earlier version of the game
+and a save that cannot be read move the old files aside (`*.old-<time>`,
+`*.unreadable-<time>`); nothing is deleted. Game mode does not read or write
+the editor's `runtime_edits.vxw` or `world.json`.
+
+## Making a game: `game.json`
+
+`scenery/<name>/game.json` is JSON with `//` comments. Positions are world
+metres (`+x` east, `+z` north, `y` up). Loading checks every reference and
+stops with a message naming the broken entry.
+
+| Key | Meaning |
+|---|---|
+| `title`, `intro` | the main menu's heading and the opening panel |
+| `spawn` | `pos` (feet) and `yaw` in degrees (0 = east, 90 = north) |
+| `clock` | `start` and `stop` (`"HH:MM"`), `secondsPerMinute`. Without it the sun stays where the scenery puts it |
+| `player` | optional overrides: `height`, `radius`, `eye`, `walkSpeed`, `runSpeed`, `jumpSpeed`, `gravity`, `stepHeight`, `waterLevel` |
+| `reach` | how far the player can use and dig (m) |
+| `dig.diameter` | size of one spade stroke (m) |
+| `surfaces[]` | per material id: `name` (counted when dug), `sound` (`sand`, `grass`, `wood`, `stone`), `diggable` |
+| `props[]` | `id`, `file` (a micro `.vxw` in the scenery), `pos` (centre of the base), `yaw`, `tilt` (about X), `scale`. Props exist only in the game, not in `world.json` |
+| `machines[]` | `layer` (a micro layer of `world.json`), `runsWhen` (flag), `brokenFile`: until the flag holds, the broken file stands in its place, still |
+| `items[]` | `id`, `prop`, `name`, `prompt`, `message`, `grants` (`dig`, `compass`, `torch`), `effects` |
+| `interactables[]` | `id`, `pos`, `radius`, `prompt`, `needs` (flags), `missing` (text), `effects` |
+| `regions[]` | `id`, `min`, `max`, `lit`, `unlit`: a new game paints `lit` voxels in the box to `unlit`; the `light` effect paints every `unlit` voxel in the box to `lit` |
+| `marks[]` | painted onto the ground at a new game: `shape` (`cross`, `disk`), `center`, `half` (arm length or radius), `width` (cross arm), `mat` |
+| `objectives[]` | `text`, `until` (flag), optional `marker` for the compass |
+
+Flags: `item:<id>` is set by picking an item up, `done:<id>` by finishing an
+interaction, `won` by the `win` effect. Each effect is a one-key object:
+
+| Effect | Value |
+|---|---|
+| `flag` | a flag to set |
+| `light` | a region id |
+| `sun` | `night`: with a clock, night falls within seconds; without one the sun jumps and the world rebuilds |
+| `sound` | `pickup`, `radio`, `generator`, `horn`, `click`, `gull`, … (`src/audio/synth.cpp`) |
+| `message` | text to show |
+| `win` | the text of the final panel |
+
+Moving the sun does not recompute the baked sun shadows: they stay those of the
+time the world was loaded.
+
+## Lights and moving things in a scenery
+
+These are scenery features, visible in the editor too.
+
+- Only emissive voxels with air next to them glow and cast light, whether they
+  are world voxels or cells of a micro object. The `world.json` key
+  `"lamps": { "reach", "body", "day" }` scales a scenery's lamp lights, stops a
+  light's shadow ray short of its own glass, and dims lamps in daylight.
+- The `world.json` key `"wind": { "strength", "heading" }` sways the ground
+  grass in gusts over a steady breeze (strength 0 to 2; heading in degrees,
+  0 = east). Without it the air is still. A headless render shows the moment
+  given by `--animtime`.
+- A micro layer's `"scale"` grows it about its base centre.
+- A micro layer's `"behaviour"` moves it:
+  `grazer speed radius stride` (walks and grazes), `scuttle speed radius` (a
+  small rigid walker), `spin ax ay az degreesPerSecond`, or
+  `soar radius speed startDegrees` (circles in the air, flapping now and then;
+  the model faces `+Z` with its wings along `X`).
+- At most 32 micro objects can be visible, counting those of `world.json` and
+  the game's props.
+
+LighthouseIsle's own micro objects are written by `tools/isle_micro.py`
+(animals, wind wheel, cog) and `tools/isle_prop_colors.py` (prop colours); its
+lighthouse and windmill by `tools/isle_nature.py`; the rucksack by
+`tools/isle_backpack.py`; one building, its parts and its textures by
+`tools/isle_genhouse.py`.
+
+## Sound
+
+All sounds are synthesised at start-up; there are no audio files.
+`VF_AUDIO_VOLUME=0.5` scales the volume (0 to 1), `VF_NO_AUDIO=1` turns sound
+off. Without an output device the game runs silently. Headless runs open no
+device.
+
+## Testing
+
+```sh
+ninja -C build test-game
+```
+
+This runs the rule unit tests (`tests/test_game_*.cpp`) and
+`tests/game_check.py`, which plays the scripts in `tests/game/` headlessly with
+temporary save folders and checks that the scenery is left untouched. A script
+(`VF_GAME_SCRIPT=file`) drives the game at a fixed 60 Hz; its commands are
+listed in `src/app/game/game_script.cpp`. After moving props or buildings,
+update the waypoints in `tests/game/castaway.script`; the stair waypoints come
+from `lighthouse_info()` in `tools/isle_nature.py`.
+
+`VF_HUD_SHOT=<frame>:<file.ppm>` captures the view with the HUD and menus, also
+in a headless `--smoke` run (the file has red and blue swapped).
+
+## Code
+
+| Path | Contents |
+|---|---|
+| `src/game/` | rules without GPU or window: data, player body, state, saves, settings, dig planning |
+| `src/audio/` | sound synthesis and the miniaudio device |
+| `src/app/game/` | the binding to the engine: update, interaction, HUD and menus, script |
+| `src/app/world/lamps.cpp` | which point lights exist |
+| `src/voxel/micro_behaviour.*`, `micro_rig.*` | walking, spinning and flying objects |
+
+## Not there yet
+
+Creature behaviour that reacts to the player beyond stepping round them,
+falling objects, gamepad input, more than one save slot in the menu, levels
+larger than the 102.4 m world, and packaged builds.
+
+Known rough edges: sun shadows do not move with the clock; shadows baked for a
+prop remain until the next world rebuild after it is picked up; the torch does
+not cast shadows.

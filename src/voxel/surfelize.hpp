@@ -43,6 +43,8 @@ struct MicroOccluder {
     // the cost is bounded by the surfels near the object, not by the world.
     glm::vec3 aabbMin { 0.f };
     glm::vec3 aabbMax { 0.f };
+    // false for objects that move: their shadow must not be baked in place
+    bool castsBaked = true;
 };
 
 // Does a micro object occlude this sun ray? 0 = occluded, 1 = clear.

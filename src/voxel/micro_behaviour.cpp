@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <sstream>
 
 namespace vf::voxel {
 
@@ -70,6 +71,88 @@ void MicroBehaviour::reset(glm::vec3 pos, float seedIn)
     // no longer exists. Drop it and let the next collision ask again.
     scanValid = false;
     scanAge = 1e9f;
+    angle = startAngle;
+    airTime = 0.f;
+    if (kind != Kind::Grazer) {
+        heading = 0.f;
+        updateAirborne(0.f);
+    }
+}
+
+bool MicroBehaviour::configure(const std::string& spec)
+{
+    std::istringstream in(spec);
+    std::string word;
+    if (!(in >> word))
+        return false;
+    if (word == "grazer") {
+        kind = Kind::Grazer;
+        float s = 0.f, r = 0.f, st = 0.f;
+        if (in >> s >> r >> st && s >= 0.f && r > 0.f && st > 0.f) {
+            speed = s;
+            radius = r;
+            stride = st;
+            followGround = true;
+        }
+        return true;
+    }
+    if (word == "scuttle") {
+        float s = 0.f, r = 0.f;
+        if (!(in >> s >> r) || !(s > 0.f) || !(r > 0.f))
+            return false;
+        kind = Kind::Grazer;
+        speed = s;
+        radius = r;
+        stride = 0.15f;
+        bob = 0.006f;
+        sway = 0.05f;
+        rigid = true;
+        followGround = true;
+        return true;
+    }
+    if (word == "spin") {
+        glm::vec3 a(0.f);
+        float degrees = 0.f;
+        if (!(in >> a.x >> a.y >> a.z >> degrees) || glm::length(a) < 1e-4f)
+            return false;
+        kind = Kind::Spin;
+        spinAxis = glm::normalize(a);
+        turnRate = glm::radians(degrees);
+        return true;
+    }
+    if (word == "soar") {
+        float r = 0.f, s = 0.f, start = 0.f;
+        if (!(in >> r >> s) || !(r > 0.f) || !(s > 0.f))
+            return false;
+        in >> start;
+        kind = Kind::Soar;
+        orbit = r;
+        speed = s;
+        startAngle = glm::radians(start);
+        return true;
+    }
+    return false;
+}
+
+void MicroBehaviour::updateAirborne(float dt)
+{
+    constexpr float kTau = 6.28318531f;
+    airTime += dt;
+    if (kind == Kind::Spin) {
+        angle = std::fmod(angle + turnRate * dt, kTau);
+        offset = glm::vec3(0.f);
+        rot = axisRotation(spinAxis, angle);
+        return;
+    }
+    angle = std::fmod(angle + speed / orbit * dt, kTau);
+    offset = glm::vec3(orbit * std::cos(angle),
+                       0.5f * std::sin(airTime * 0.7f + startAngle),
+                       orbit * std::sin(angle));
+    // the nose follows the circle; the back leans towards its centre
+    heading = std::atan2(-std::sin(angle), std::cos(angle));
+    const float bank = std::min(std::atan(speed * speed / (9.8f * orbit)) + 0.12f, 0.6f);
+    rot = axisRotation(glm::vec3(0, 1, 0), heading) *
+          axisRotation(glm::vec3(0, 0, 1), bank);
 }
 
 void MicroBehaviour::startClip(const MicroClip* c)
@@ -124,6 +207,10 @@ void MicroBehaviour::update(float dt)
     // bones keep animating while the object stays put.
     if (frozen)
         return;
+    if (kind != Kind::Grazer) {
+        updateAirborne(dt);
+        return;
+    }
 
     const float prevHeading = heading;
     stateT += dt;
@@ -303,6 +390,22 @@ void MicroBehaviour::animateBones()
 {
     if (rig.bones.empty())
         return;
+
+    // A FLYER beats its wings in bursts and glides between them.
+    if (kind == Kind::Soar) {
+        const float t = std::fmod(airTime + startAngle, 6.0f);
+        const float burst = smoothstep01(t / 0.3f) * smoothstep01((2.4f - t) / 0.5f);
+        const float beat = 0.08f + 0.5f * burst * std::sin(t * 6.28318531f * 2.2f);
+        std::vector<glm::mat3> localRot(rig.bones.size(), glm::mat3(1.f));
+        for (size_t i = 0; i < rig.bones.size(); ++i) {
+            const MicroBone& b = rig.bones[i];
+            if (b.role == BoneRole::Wing)
+                localRot[i] = axisRotation(glm::vec3(0, 0, 1),
+                                           b.b.x < b.a.x ? -beat : beat);
+        }
+        composeBones(localRot);
+        return;
+    }
 
     // CLIP MODE: sample the clip into local rotations and compose. The sample
     // also yields the cosmetic body pose, which lives on bodyOffset/bodyRot -

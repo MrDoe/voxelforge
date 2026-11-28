@@ -80,6 +80,38 @@ void Window::getMouseDelta(double& dx, double& dy) const
     m_lastMouseY = y;
 }
 
+void Window::setFullscreen(bool on)
+{
+    if (!m_window || on == fullscreen())
+        return;
+    if (!on) {
+        glfwSetWindowMonitor(m_window, nullptr, m_windowX, m_windowY, m_windowW,
+                             m_windowH, 0);
+        m_resized = true;
+        return;
+    }
+    glfwGetWindowPos(m_window, &m_windowX, &m_windowY);
+    glfwGetWindowSize(m_window, &m_windowW, &m_windowH);
+    // the monitor holding the window's centre
+    const int cx = m_windowX + m_windowW / 2, cy = m_windowY + m_windowH / 2;
+    int count = 0;
+    GLFWmonitor** monitors = glfwGetMonitors(&count);
+    GLFWmonitor* target = glfwGetPrimaryMonitor();
+    for (int i = 0; i < count; ++i) {
+        int x = 0, y = 0;
+        glfwGetMonitorPos(monitors[i], &x, &y);
+        const GLFWvidmode* m = glfwGetVideoMode(monitors[i]);
+        if (m && cx >= x && cx < x + m->width && cy >= y && cy < y + m->height)
+            target = monitors[i];
+    }
+    const GLFWvidmode* mode = target ? glfwGetVideoMode(target) : nullptr;
+    if (!mode)
+        return;
+    glfwSetWindowMonitor(m_window, target, 0, 0, mode->width, mode->height,
+                         mode->refreshRate);
+    m_resized = true;
+}
+
 void Window::setMouseCaptured(bool captured)
 {
     m_mouseCaptured = captured;

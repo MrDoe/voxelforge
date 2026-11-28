@@ -1,0 +1,34 @@
+# The main menu and the rendering options (menus2.script checks they persist).
+settle
+wait 0.5
+pause
+expect screen paused
+menu title
+expect screen title
+menu options
+expect screen options
+expect setting fullscreen on
+menu preset low
+expect setting reflections off
+expect setting grass off
+menu toggle reflections
+expect setting reflections on
+# all three renderers can be picked, and each draws some frames
+expect renderer surfels
+menu renderer voxels
+expect renderer voxels
+wait 0.3
+menu renderer surfels
+expect renderer surfels
+wait 0.3
+menu renderer 3dgs
+expect renderer 3dgs
+wait 0.3
+pause
+expect screen title
+menu newgame
+expect screen confirm
+menu no
+expect screen title
+menu continue
+expect screen playing

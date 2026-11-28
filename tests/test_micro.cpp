@@ -18,6 +18,7 @@
 //     not the world's bounding box),
 //   * the material lookup landing on the SOLID cell, not on air filler.
 #include "voxel/fur_cards.hpp"
+#include "voxel/micro_behaviour.hpp"
 #include "voxel/micro_clip.hpp"
 #include "voxel/micro_field.hpp"
 #include "voxel/micro_mesh.hpp"
@@ -1442,4 +1443,113 @@ TEST_CASE("micro clip: the Euler round trip a gizmo drag depends on")
     clip.sample(0.f, rig, rot, bo, bh);
     REQUIRE(rot.size() == 1);
     CHECK(closeM(rot[0], boneEulerMatrix(glm::vec3(-25.f, 40.f, -15.f))));
+}
+
+TEST_CASE("micro rig: a flyer gets two wings that own its wing tips")
+{
+    // a cross: a narrow body along Z with a thin plate of wing along X
+    std::vector<VoxelRecord> recs;
+    auto add = [&](int x, int y, int z) {
+        VoxelRecord r;
+        r.x = uint16_t(x);
+        r.y = uint16_t(y);
+        r.z = uint16_t(z);
+        r.materialId = 16;
+        recs.push_back(r);
+    };
+    for (int z = 0; z < 30; ++z)
+        for (int x = 28; x < 33; ++x)
+            for (int y = 0; y < 5; ++y)
+                add(x, y, z);
+    for (int x = 0; x < 61; ++x)
+        for (int z = 12; z < 20; ++z)
+            add(x, 3, z);
+    vf::voxel::WorldFileMeta meta;
+    meta.voxelSize = 0.02f;
+    meta.worldSize = 1.22f;
+    vf::voxel::MicroField field;
+    REQUIRE(vf::voxel::buildMicroField(recs, meta, field, nullptr));
+    const vf::voxel::MicroRig rig = vf::voxel::makeFlyerRig(field);
+    REQUIRE(rig.bones.size() == 3);
+    CHECK(rig.bones[1].role == vf::voxel::BoneRole::Wing);
+    CHECK(rig.bones[2].role == vf::voxel::BoneRole::Wing);
+    CHECK(rig.boneAt(glm::vec3(0.02f, 0.07f, 0.32f)) == 1);  // left tip
+    CHECK(rig.boneAt(glm::vec3(1.20f, 0.07f, 0.32f)) == 2);  // right tip
+    CHECK(rig.boneAt(glm::vec3(0.61f, 0.05f, 0.04f)) == 0);  // tail of the body
+
+    // a downbeat moves the tips, not the body, and moves both the same way
+    vf::voxel::MicroBehaviour b;
+    REQUIRE(b.configure("soar 6 4 0"));
+    b.rig = rig;
+    b.reset(glm::vec3(0.f), 0.f);
+    for (int i = 0; i < 3; ++i)
+        b.update(0.04f);
+    b.animateBones();
+    REQUIRE(b.boneRot.size() == 3);
+    const glm::vec3 left = b.boneRot[1] * glm::vec3(0.02f, 0.07f, 0.32f) + b.boneXform[1];
+    const glm::vec3 right = b.boneRot[2] * glm::vec3(1.20f, 0.07f, 0.32f) + b.boneXform[2];
+    CHECK(std::abs(left.y - 0.07f) > 0.03f);
+    CHECK(left.y == doctest::Approx(right.y).epsilon(0.02));
+}
+
+TEST_CASE("micro behaviour: only the moving kinds are recognised")
+{
+    vf::voxel::MicroBehaviour b;
+    CHECK_FALSE(b.configure(""));
+    CHECK_FALSE(b.configure("stop"));
+    CHECK_FALSE(b.configure("spin 0 0 0 30")); // no axis
+    CHECK_FALSE(b.configure("soar 0 3"));      // no circle
+    REQUIRE(b.configure("grazer"));
+    CHECK(b.kind == vf::voxel::MicroBehaviour::Kind::Grazer);
+    REQUIRE(b.configure("grazer 0.1 3 0.4"));
+    CHECK(b.speed == doctest::Approx(0.1f));
+    CHECK(b.radius == doctest::Approx(3.f));
+    CHECK(b.stride == doctest::Approx(0.4f));
+    CHECK(b.followGround); // a configured walker goes down slopes too
+    vf::voxel::MicroBehaviour plain;
+    REQUIRE(plain.configure("grazer"));
+    CHECK_FALSE(plain.followGround); // an authored platform height survives
+    CHECK_FALSE(plain.rigid);
+    vf::voxel::MicroBehaviour crab;
+    CHECK_FALSE(crab.configure("scuttle 0.1")); // no radius
+    REQUIRE(crab.configure("scuttle 0.12 1.5"));
+    CHECK(crab.kind == vf::voxel::MicroBehaviour::Kind::Grazer);
+    CHECK(crab.rigid);
+    CHECK(crab.followGround);
+    CHECK(crab.radius == doctest::Approx(1.5f));
+}
+
+TEST_CASE("micro behaviour: a spinning object turns about its axis in place")
+{
+    vf::voxel::MicroBehaviour b;
+    REQUIRE(b.configure("spin 0 0 1 90"));
+    b.reset(glm::vec3(1.f, 2.f, 3.f), 0.f);
+    for (int i = 0; i < 10; ++i)
+        b.update(0.1f);
+    const glm::vec3 x = b.rot * glm::vec3(1.f, 0.f, 0.f);
+    CHECK(x.x == doctest::Approx(0.f).epsilon(0.001));
+    CHECK(x.y == doctest::Approx(1.f).epsilon(0.001));
+    CHECK(glm::length(b.offset) == doctest::Approx(0.f));
+}
+
+TEST_CASE("micro behaviour: a soaring bird circles forwards, banked inwards")
+{
+    vf::voxel::MicroBehaviour b;
+    REQUIRE(b.configure("soar 6 4 0"));
+    b.reset(glm::vec3(1.f, 10.f, 2.f), 0.f);
+    b.update(0.05f);
+    glm::vec3 prev = b.offset;
+    for (int i = 0; i < 300; ++i) {
+        b.update(0.05f);
+        const glm::vec3 flat(b.offset.x, 0.f, b.offset.z);
+        CHECK(glm::length(flat) == doctest::Approx(6.f).epsilon(0.01));
+        CHECK(std::abs(b.offset.y) <= 0.8f);
+        const glm::vec3 v = glm::normalize(b.offset - prev);
+        const glm::vec3 nose = b.rot * glm::vec3(0.f, 0.f, 1.f);
+        CHECK(glm::dot(glm::normalize(glm::vec3(nose.x, 0.f, nose.z)),
+                       glm::normalize(glm::vec3(v.x, 0.f, v.z))) > 0.95f);
+        const glm::vec3 back = b.rot * glm::vec3(0.f, 1.f, 0.f);
+        CHECK(glm::dot(back, -glm::normalize(flat)) > 0.05f);
+        prev = b.offset;
+    }
 }

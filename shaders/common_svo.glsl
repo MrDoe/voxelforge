@@ -659,10 +659,11 @@ vec3 shadeTerrain(vec3 p, vec3 rd, vec3 alb, vec2 rr, vec3 ro)
     // the zero-volume fallback is the bit-exact OFF state, and a ceiling halo
     // would be a reason to drop the fallback, not to retune the gain).
     vec3 irr = irradianceVolume(p);
-    vec3 bounce = any(greaterThan(irr, vec3(0.0)))
-                      ? alb * irr * (0.3 + 0.7 * ao) * skyAmb
-                      : (alb * 0.65 + vec3(0.10, 0.09, 0.07)) * fold *
-                            (0.3 + 0.7 * ao) * skyAmb;
+    // daylight takes the lamps' share of the bounce too, back to the stand-in
+    vec3 standIn = (alb * 0.65 + vec3(0.10, 0.09, 0.07)) * fold;
+    vec3 bounce = (any(greaterThan(irr, vec3(0.0)))
+                       ? mix(standIn, alb * irr, lampGain(enclosed))
+                       : standIn) * (0.3 + 0.7 * ao) * skyAmb;
 
     vec3 V = -rd;
     vec3 h = normalize(kSunDir + V);
@@ -706,7 +707,7 @@ vec3 shadeTerrain(vec3 p, vec3 rd, vec3 alb, vec2 rr, vec3 ro)
         col += sunCol() * causticAt(p.xz, pc.misc.y) * ndl * sh
                * 0.25 * exp(-depth * 0.55);
     }
-    col += applyLights(p, n, V, rr, alb);
+    col += applyLights(p, n, V, rr, alb, enclosed);
     col += emissiveTerm(p, n, mId, alb);
     return col;
 }

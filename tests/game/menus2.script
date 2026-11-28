@@ -1,0 +1,11 @@
+# The options chosen in menus.script are still there after a restart, and a
+# new game keeps them.
+settle
+wait 0.5
+expect setting grass off
+expect setting reflections on
+expect renderer 3dgs
+newgame
+settle
+expect setting grass off
+expect renderer 3dgs

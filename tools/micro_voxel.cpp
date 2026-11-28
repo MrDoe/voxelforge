@@ -354,6 +354,46 @@ std::vector<VoxelRecord> makeAlpaca(const Options& o, int& nx, int& ny, int& nz)
     return out;
 }
 
+// Cells written by a generator script (tools/isle_micro.py): one
+// "x y z mat r g b" per line, indices from 0 on the object's own lattice.
+std::vector<VoxelRecord> readCells(const std::string& path, int& nx, int& ny, int& nz)
+{
+    std::vector<VoxelRecord> out;
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) {
+        std::printf("micro_voxel: cannot open %s\n", path.c_str());
+        return out;
+    }
+    int x = 0, y = 0, z = 0, mat = 0, r = 0, g = 0, b = 0;
+    nx = ny = nz = 0;
+    while (std::fscanf(f, "%d %d %d %d %d %d %d", &x, &y, &z, &mat, &r, &g, &b) == 7) {
+        if (x < 0 || y < 0 || z < 0 || x > 1023 || y > 1023 || z > 1023 ||
+            mat < 0 || mat >= int(kPaletteN)) {
+            std::printf("micro_voxel: cell out of range in %s\n", path.c_str());
+            out.clear();
+            break;
+        }
+        VoxelRecord v;
+        v.x = uint16_t(x);
+        v.y = uint16_t(y);
+        v.z = uint16_t(z);
+        v.a = 255;
+        v.r = uint8_t(std::clamp(r, 0, 255));
+        v.g = uint8_t(std::clamp(g, 0, 255));
+        v.b = uint8_t(std::clamp(b, 0, 255));
+        v.materialId = uint8_t(mat);
+        const glm::vec2 rr = kMaterialReflection[std::min(mat, int(kPaletteN) - 1)];
+        v.reflectivity = uint8_t(rr.x);
+        v.roughness = uint8_t(rr.y);
+        out.push_back(v);
+        nx = std::max(nx, x + 1);
+        ny = std::max(ny, y + 1);
+        nz = std::max(nz, z + 1);
+    }
+    std::fclose(f);
+    return out;
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -431,6 +471,10 @@ int main(int argc, char** argv)
                 break;
             }
             o.haveAnchor = true;
+        } else if (take("--cells", v)) {
+            o.procedural = true;
+            o.profile = "cells";
+            o.inPath = v;
         } else if (a == "--append") {
             o.append = true;
         } else if (a == "--dry-run") {
@@ -461,7 +505,9 @@ int main(int argc, char** argv)
 
     int nx = 0, ny = 0, nz = 0;
     std::vector<VoxelRecord> recs =
-        o.profile == "alpaca" ? makeAlpaca(o, nx, ny, nz) : makeLathe(o, nx, ny, nz);
+        o.profile == "cells"    ? readCells(o.inPath, nx, ny, nz)
+        : o.profile == "alpaca" ? makeAlpaca(o, nx, ny, nz)
+                                : makeLathe(o, nx, ny, nz);
     std::printf("micro_voxel: profile '%s' -> %zu voxels, grid %dx%dx%d, "
                 "voxel %.4f m (%.1f cm)\n",
                 o.profile.c_str(), recs.size(), nx, ny, nz, o.voxel, o.voxel * 100.f);

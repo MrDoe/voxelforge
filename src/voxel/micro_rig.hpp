@@ -62,6 +62,7 @@ enum class BoneRole {
     Head,   // the head: the TIP of the front extension
     Tail,   // the tail: the back extension
     Neck,   // a link of the front extension BELOW the head (the chain)
+    Wing,   // a wing of a flyer (see makeFlyerRig)
 };
 
 struct MicroBone {
@@ -149,6 +150,11 @@ struct MicroRig {
 // Derive a rig from a micro object's field. `field` must be the object's
 // own field (the cells are the object's voxels, in its local frame).
 bool deriveMicroRig(const class MicroField& field, MicroRig& out);
+
+// The rig of a flying object, authored facing +Z with its wings along X: a
+// body bone and two wing bones (left = -X first), measured from the cells.
+// The quadruped derivation above has no notion of a wing.
+MicroRig makeFlyerRig(const class MicroField& field);
 
 // The rig CACHE. Deriving a rig is a pass over the object's voxels, and it
 // only has to happen ONCE: the result is saved next to the layer

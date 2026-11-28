@@ -82,11 +82,20 @@ Consequences worth internalizing:
 | `render/motion_blur_pass.{hpp,cpp}` | Motion blur using previous-frame camera. |
 | `render/dof_pass.{hpp,cpp}` | Depth of field (focus distance / focal length). |
 | `render/micro_svo_pass.{hpp,cpp}` | Overlay of separate micro-voxel SVO worlds into the main G-buffer, and the RASTER MESH actor path (winding-oriented at load, depth prepass + `EQUAL`). |
-| `render/fur_pass.{hpp,cpp}` | Translucent hair-card layer over micro objects. |
+| `render/fur_pass.{hpp,cpp}` | Translucent hair-card layer over micro objects, and the ground grass cards with their wind. |
 | `render/environment_pass.{hpp,cpp}` | Environment/IBL pass (initialised; not recorded in the current frame loop). |
 | `rhi/context.*` | Vulkan instance/device/VMA allocator, queue, `immediateSubmit` helper. |
 | `rhi/resources.*` | `Buffer`/`Image3D` factories, staging uploads, 2D readback, `transitionImage` (sync2). Note: some `VkPipelineStageFlags2` values exceed 32 bits — cast carefully. |
 | `rhi/swapchain.*` | Swapchain with `PresentPolicy {PreferMailbox, Immediate}`, recreate-on-resize. |
+
+### `src/game/`, `src/audio/` — the game
+
+Library `vf_game`, without GPU or window, unit-tested.
+
+| path | responsibility |
+|---|---|
+| `game/` | `game.json` loading, the player body and collision, game state and flags, saves, settings, dig planning |
+| `audio/` | sound synthesis and the miniaudio output device |
 
 ### `src/app/` — the program
 
@@ -99,10 +108,14 @@ because the preview consumes what input wrote). `main.cpp` is the entry point.
 - `rhi/` — window/swapchain bring-up, the offscreen targets and teardown;
   `present_probe.*` is the one place a swapchain `VkResult` is reported.
 - `world/` — the layered world: layer list, terrain/objvol uploads, the reload
-  path, the runtime-edit overlay, the surfel stream.
+  path, the runtime-edit overlay, the surfel stream, and `lamps.cpp` (which
+  point lights exist, including the micro objects' lamps).
 - `textures/` — the material atlas binding table and its hot-swap poll.
 - `edit/` — the live-edit brush (stamps, undo, clear) and the object
   rotate/move pose commit, the only writers of `world.json`'s placement.
+- `game/` — the binding of `vf_game` to the engine: update, interaction, HUD
+  and menus, the test script. With `--game` it runs instead of the camera and
+  editor input ([Game mode](game.md)).
 - `mesh/` — STL/OBJ import; the GUI section and the headless hook share it.
 - `ui/` — the one docked sidebar: chrome, the six sections, the scene
   overlays, and `gizmo_math.*` (the shared projection/hit-test contract).

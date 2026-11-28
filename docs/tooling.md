@@ -18,6 +18,9 @@ sun elevation 34° / azimuth 238°, animtime 0.
 | `--width N` / `--height N` | resolution for headless modes (offscreen render target) |
 | `--llm-url URL` / `--ollama-url URL` | chat backend override |
 | `--llm-model M` / `--ollama-model M` | chat model override |
+| `--game` | play the scenery's `game.json` in first person instead of editing ([Game mode](game.md)) |
+| `--new-game` | set the current save slot aside and start over (implies `--game`) |
+| `--windowed` | keep the game in a window; it otherwise opens in fullscreen. `--width` / `--height` imply it |
 
 Interactive defaults: reference camera `1.0,2.0,1.5 → 5.3,1.0,11.3` (house.jpeg view), TAA off (headless `--shot` never ran it; `N` re-enables).
 
@@ -46,6 +49,9 @@ Interactive defaults: reference camera `1.0,2.0,1.5 → 5.3,1.0,11.3` (house.jpe
 | `VF_SPLAT_NOWATER=1` | skip the splat water-plane draw (A/B for the tests: a dug pit stays dry-looking) |
 | `VF_SPLAT_DEBUG=15` | splat debug view: magenta = surfel centre inside the edit-brush volume |
 | `VF_IMGUI_DEBUG=1` | dump ImGui draw-data stats at frame 5 |
+| `VF_SAVE_DIR=<dir>` | game saves and settings go there instead of `scenery/<name>/saves/` |
+| `VF_GAME_SCRIPT=<file>` | drive the game from a script at a fixed 60 Hz (commands: `src/app/game/game_script.cpp`) |
+| `VF_AUDIO_VOLUME=0..1`, `VF_NO_AUDIO=1` | game sound volume, or no sound |
 
 Build-time injected paths: `VOXELFORGE_SHADER_DIR` (`build/shaders`),
 `VOXELFORGE_ASSET_DIR` (`assets/`).
@@ -258,6 +264,13 @@ Behavior highlights:
 
 To skip llama entirely, launch the binary yourself against Ollama or any
 OpenAI endpoint (see [getting started](getting-started.md#ai-editing-quick-start)).
+
+## `play.sh`
+
+Starts the game: configures and builds `voxelforge` and the shaders if needed,
+then runs `--game` on LighthouseIsle (`VF_SCENERY_GAME` picks another scenery
+with a `game.json`). Extra arguments are passed on, e.g. `--new-game` or
+`--windowed`.
 
 ## Build targets cheat sheet
 

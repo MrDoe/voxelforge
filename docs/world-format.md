@@ -138,13 +138,23 @@ Field semantics:
 | `enabled` | disabled files stay on disk but are excluded from merges |
 | `listed` | runtime bookkeeping: `false` marks folder-discovered entries not yet persisted |
 
+Scenery-wide keys beside `layers` (all optional):
+
+| key | meaning |
+|---|---|
+| `lamps` | `{ "reach", "body", "day" }`: scales the radius of lights derived from emitters, stops a light's shadow ray `body` metres short of the lamp's own glass, and leaves only the share `day` (0..1) of a lamp's light in the open under a high sun. Absent = no change |
+| `wind` | `{ "strength", "heading" }`: ground grass sways in gusts over a steady breeze. `strength` 0..2, `heading` in degrees (0 = east, 90 = north). Absent = still air |
+
 Micro-actor keys (`role: "micro"` only). A micro layer is a **separate SVO
 world**, so it never enters the record merge, `VoxelField` or `ChunkStore`:
+At most 32 micro objects can be visible at once, a game's props included.
+Only emissive cells with air next to them glow and cast light.
 
 | key | meaning |
 |---|---|
 | `file` | the layer's `.vxw` on its own fine lattice; the `.skin` side-car is its sibling (`micro/alpaca.vxw` → `micro/alpaca.skin`) |
-| `behaviour` | `""` (static) \| `"grazer"` — an autonomous per-frame transform (walks, stops to graze) |
+| `behaviour` | `""` (static), or an autonomous per-frame transform: `grazer [speed radius stride]` (walks, stops to graze), `scuttle speed radius` (a small rigid walker), `spin ax ay az degreesPerSecond`, `soar radius speed [startDegrees]` (circles in the air; the model faces `+Z`) |
+| `scale` | grows the object about its base centre (1.0 = authored size) |
 | `command` | `""`/`"auto"` \| `"walk"` \| `"run"` \| `"graze"` \| `"stop"`, applied at load; the AI's `set_behaviour` writes the same field at runtime |
 | `pose` | flat `(bone, rx, ry, rz)` degrees triplets applied to the rig at load; empty = rest pose |
 | `clips` | `.anim` paths (relative to the manifest); the first is the default. Empty = the procedural gait |

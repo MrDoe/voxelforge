@@ -85,7 +85,7 @@ struct MicroWorld {
     MicroBone bone[12];
 };
 layout(std140, set = 0, binding = 7) readonly uniform WorldTable {
-    MicroWorld uWorlds[16];
+    MicroWorld uWorlds[32]; // = MAX_MICRO_WORLDS = kMicroMaxWorlds
     ivec4 uWorldInfo; // x = world count, yzw = pad
 } wt;
 
@@ -111,7 +111,7 @@ const uint kSolid = 0xFFFFFFFEu;
 const int BRICK_N = 8;
 const int BRICK_WORDS = BRICK_N * BRICK_N * BRICK_N * 2;
 const float kWaterLevel = -0.9;
-const int MAX_MICRO_WORLDS = 16;
+const int MAX_MICRO_WORLDS = 32;
 
 struct MBases {
     uint node;

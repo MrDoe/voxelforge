@@ -238,9 +238,33 @@ struct alignas(16) LightUBO {
     glm::vec4 colorIntensity[kMaxLights]; // color.rgb, intensity
     int32_t count = 0;
     int32_t perPixelK = kLightKDefault; // nearest-K selector, 1..kLightKMax
-    int32_t _pad1 = 0, _pad2 = 0;
+    int32_t bodyCm = 0; // a light's shadow ray stops this far short of it
+    int32_t dayDimPct = 0; // share of every light that open daylight removes
 };
 bool loadLightManifest(const std::string& path, std::vector<LightSource>& out);
+
+// Lamp tuning for a whole scenery:
+// "lamps": { "reach": 2.0, "body": 0.4, "day": 0.1 }.
+// `reach` scales the falloff radius derived from an emitter; `body` (metres)
+// is how far short of a light its shadow ray stops, so a lamp's own glass and
+// post do not black out everything beneath it; `day` (0..1) is the share of a
+// light left in the open under a high sun (night and enclosed space always get
+// all of it). Absent = no change.
+struct LampTuning {
+    float reach = 1.0f;
+    float body = 0.0f;
+    float day = 1.0f;
+};
+LampTuning loadLampTuning(const std::string& path);
+
+// Wind over the ground grass: "wind": { "strength": 1.0, "heading": 20 }.
+// `strength` (0..2) scales how far the blades bend and `heading` is where the
+// wind blows to, in degrees (0 = east, 90 = north). Absent = still air.
+struct WindTuning {
+    float strength = 0.0f;
+    float headingDeg = 0.0f;
+};
+WindTuning loadWindTuning(const std::string& path);
 
 // Scene sun from the same manifest: "sun": { "elev": <deg>, "azim": <deg> }.
 // Direction TOWARD the sun, same convention as --sun. Absent = false; the

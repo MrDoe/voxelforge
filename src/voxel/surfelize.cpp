@@ -772,7 +772,7 @@ std::atomic<uint64_t> g_microShadowed { 0 };
 float microShadow(const std::vector<MicroOccluder>& occ, glm::vec3 ro, glm::vec3 rd)
 {
     for (const MicroOccluder& o : occ) {
-        if (!o.field)
+        if (!o.field || !o.castsBaked)
             continue;
         // Ray/AABB slab test, in world space.
         glm::vec3 inv = glm::vec3(1.0f) / rd;

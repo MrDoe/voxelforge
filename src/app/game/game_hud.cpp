@@ -1,0 +1,325 @@
+// What game mode draws over the view: crosshair and prompt, objective,
+// compass, inventory, messages, and the intro / pause / win panels. It replaces
+// the editor sidebar and its overlays.
+#include "app/app.hpp"
+
+#include "app/frame/frame.hpp"
+#include "app/ui/gizmo_math.hpp"
+#include "app/ui/sun_time.hpp"
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+
+namespace vf {
+namespace app {
+
+namespace {
+
+const ImU32 kInk = IM_COL32(244, 238, 224, 255);
+const ImU32 kDim = IM_COL32(196, 188, 170, 255);
+const ImU32 kGold = IM_COL32(255, 199, 92, 255);
+const ImU32 kPlate = IM_COL32(12, 14, 18, 175);
+
+ImVec2 measure(const std::string& s, float size, float wrap)
+{
+    return ImGui::GetFont()->CalcTextSizeA(size, 1e9f, wrap, s.c_str());
+}
+
+// Text on a dark plate. `align` places `at` relative to the block: 0 = left /
+// top, 0.5 = centre, 1 = right / bottom.
+ImVec2 plate(ImDrawList* dl, ImVec2 at, ImVec2 align, const std::string& s, float size,
+             ImU32 colour, float wrap = 0.f)
+{
+    const ImVec2 t = measure(s, size, wrap);
+    const float pad = size * 0.35f;
+    const ImVec2 min(at.x - align.x * (t.x + 2 * pad), at.y - align.y * (t.y + 2 * pad));
+    const ImVec2 max(min.x + t.x + 2 * pad, min.y + t.y + 2 * pad);
+    dl->AddRectFilled(min, max, kPlate, size * 0.25f);
+    dl->AddText(ImGui::GetFont(), size, ImVec2(min.x + pad, min.y + pad), colour,
+                s.c_str(), nullptr, wrap);
+    return max;
+}
+
+// Signed angle difference in (-pi, pi].
+float wrapAngle(float a)
+{
+    return std::remainder(a, 6.2831853f);
+}
+
+} // namespace
+
+void App::drawGameHud()
+{
+    GameRuntime& g = m_game;
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float fs = std::min(ImGui::GetFontSize(), screen.y / 28.f);
+    const float margin = fs;
+    const glm::ivec2 screenSize(int(screen.x), int(screen.y));
+
+    if (!g.worldReady || g.reloadPending) {
+        plate(dl, ImVec2(screen.x * 0.5f, screen.y * 0.5f), ImVec2(0.5f, 0.5f),
+              g.state.night ? "Night falls ..." : "Loading ...", fs * 1.4f, kInk);
+        return;
+    }
+
+    if (g.data.clock.enabled &&
+        (g.screen == GameScreen::Playing || g.screen == GameScreen::Win)) {
+        char at[8] = "";
+        formatSunTime(g.state.clock, at, sizeof(at));
+        plate(dl, ImVec2(screen.x - margin, margin), ImVec2(1.f, 0.f), at, fs * 1.2f, kInk);
+    }
+
+    if (g.screen == GameScreen::Playing) {
+        const ImVec2 mid(screen.x * 0.5f, screen.y * 0.5f);
+        const bool target = !g.prompt.empty();
+        dl->AddCircleFilled(mid, target ? fs * 0.18f : fs * 0.11f, IM_COL32(0, 0, 0, 160));
+        dl->AddCircleFilled(mid, target ? fs * 0.13f : fs * 0.07f, target ? kGold : kInk);
+        if (target)
+            plate(dl, ImVec2(mid.x, mid.y + fs * 1.5f), ImVec2(0.5f, 0.f),
+                  "[E]  " + g.prompt, fs, kInk);
+
+        for (const glm::vec3& at : gameVisibleItems()) {
+            if (glm::dot(at - m_camera.pos, m_camera.forward()) < 0.2f)
+                continue; // behind the view
+            const glm::vec2 px = projectScreen(at + glm::vec3(0.f, 0.18f, 0.f), m_camera,
+                                               tanHalfFov60(), screenSize);
+            if (px.x < 0.f || px.y < 0.f || px.x > screen.x || px.y > screen.y)
+                continue;
+            const float r = fs * (0.22f + 0.07f * std::sin(g.time * 4.0f));
+            dl->AddQuadFilled(ImVec2(px.x, px.y - r), ImVec2(px.x + r * 0.6f, px.y),
+                              ImVec2(px.x, px.y + r), ImVec2(px.x - r * 0.6f, px.y),
+                              kGold);
+        }
+
+        const int step = g.state.objectiveIndex(g.data);
+        if (step < int(g.data.objectives.size())) {
+            const vf::game::ObjectiveDef& ob = g.data.objectives[size_t(step)];
+            plate(dl, ImVec2(margin, margin), ImVec2(0.f, 0.f), ob.text, fs, kInk,
+                  screen.x * 0.30f);
+            if (g.state.can("compass") && ob.hasMarker) {
+                // north is +Z, east +X (yaw 0 looks east)
+                const float width = screen.x * 0.34f;
+                const float x0 = screen.x * 0.5f - width * 0.5f, y0 = margin;
+                dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x0 + width, y0 + fs * 1.5f),
+                                  kPlate, fs * 0.25f);
+                const auto at = [&](float bearing) {
+                    const float d = wrapAngle(bearing - m_camera.yaw);
+                    return x0 + width * 0.5f +
+                           std::clamp(d / 1.5707963f, -1.f, 1.f) * (width * 0.5f - fs);
+                };
+                const char* names[4] = { "E", "N", "W", "S" };
+                for (int i = 0; i < 4; ++i) {
+                    const float bearing = float(i) * 1.5707963f;
+                    if (std::abs(wrapAngle(bearing - m_camera.yaw)) > 1.5f)
+                        continue;
+                    dl->AddText(ImGui::GetFont(), fs,
+                                ImVec2(at(bearing) - fs * 0.3f, y0 + fs * 0.25f), kDim,
+                                names[i]);
+                }
+                const glm::vec3 to = ob.marker - g.player.pos;
+                const float x = at(std::atan2(to.z, to.x));
+                const float cy = y0 + fs * 0.75f;
+                dl->AddQuadFilled(ImVec2(x, cy - fs * 0.5f), ImVec2(x + fs * 0.35f, cy),
+                                  ImVec2(x, cy + fs * 0.5f), ImVec2(x - fs * 0.35f, cy),
+                                  kGold);
+                const int metres = int(std::lround(glm::length(glm::vec2(to.x, to.z))));
+                plate(dl, ImVec2(screen.x * 0.5f, y0 + fs * 1.8f), ImVec2(0.5f, 0.f),
+                      std::to_string(metres) + " m", fs * 0.85f, kGold);
+            }
+        }
+
+        std::string bag;
+        for (const std::string& id : g.state.inventory) {
+            const vf::game::ItemDef* item = g.data.item(id);
+            if (!bag.empty())
+                bag += "\n";
+            bag += item ? item->name : id;
+        }
+        for (const auto& [name, n] : g.state.resources)
+            bag += (bag.empty() ? "" : "\n") + name + "  " + std::to_string(n);
+        if (!bag.empty())
+            plate(dl, ImVec2(margin, screen.y - margin), ImVec2(0.f, 1.f), bag, fs * 0.9f,
+                  kDim);
+
+        std::string keys = "WASD walk   Shift run   Space jump   E use";
+        if (g.state.can("dig"))
+            keys += "   Left mouse dig";
+        if (g.state.can("torch"))
+            keys += "   L torch";
+        keys += "   Esc menu";
+        plate(dl, ImVec2(screen.x - margin, screen.y - margin), ImVec2(1.f, 1.f), keys,
+              fs * 0.75f, kDim, screen.x * 0.45f);
+
+        float y = screen.y * 0.70f;
+        for (const GameMessage& m : g.messages) {
+            y = plate(dl, ImVec2(screen.x * 0.5f, y), ImVec2(0.5f, 0.f), m.text, fs, kInk,
+                      screen.x * 0.55f).y + fs * 0.4f;
+        }
+        return;
+    }
+
+    // ---- menus ---------------------------------------------------------------
+    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), screen,
+                                                  IM_COL32(0, 0, 0, 110));
+    ImGui::SetNextWindowPos(ImVec2(screen.x * 0.5f, screen.y * 0.5f), ImGuiCond_Always,
+                            ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(std::min(screen.x * 0.7f, ImGui::GetFontSize() * 28.f),
+                                    0.f));
+    ImGui::Begin("##game-menu", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
+    const ImVec2 button(-1.f, ImGui::GetFontSize() * 1.8f);
+    const auto press = [&](const char* label, const char* action) {
+        if (ImGui::Button(label, button)) {
+            g.audio.play("click");
+            gameMenu(action);
+        }
+    };
+    const auto title = [&](const std::string& s) {
+        ImGui::PushStyleColor(ImGuiCol_Text, kGold);
+        ImGui::TextWrapped("%s", s.c_str());
+        ImGui::PopStyleColor();
+        ImGui::Separator();
+        ImGui::Spacing();
+    };
+    switch (g.screen) {
+    case GameScreen::Title:
+        ImGui::SetWindowFontScale(1.8f);
+        title(g.data.title);
+        ImGui::SetWindowFontScale(1.0f);
+        press(g.started ? "Continue  (E)" : "Start  (E)", "continue");
+        if (g.started)
+            press("New game", "newgame");
+        press("Options", "options");
+        press("Quit", "quit");
+        break;
+    case GameScreen::Intro:
+        title(g.data.title);
+        ImGui::TextWrapped("%s", g.data.intro.c_str());
+        ImGui::Spacing();
+        press("Begin  (E)", "begin");
+        break;
+    case GameScreen::Paused:
+        title("Paused");
+        press("Resume  (Esc)", "resume");
+        press("Options", "options");
+        if (ImGui::Button("Back to where you washed up", button)) {
+            g.audio.play("click");
+            gameReturnToStart();
+        }
+        press("New game", "newgame");
+        press("Main menu", "title");
+        press("Save and quit", "quit");
+        break;
+    case GameScreen::ConfirmNew:
+        title("Start over?");
+        ImGui::TextWrapped("The current save is set aside in the save folder.");
+        ImGui::Spacing();
+        press("Yes, start over", "yes");
+        press("No", "no");
+        break;
+    case GameScreen::Options:
+        title("Options");
+        drawGameOptions();
+        press("Back  (Esc)", "back");
+        break;
+    case GameScreen::Win:
+        title("The ship has seen you");
+        ImGui::TextWrapped("%s", g.winText.c_str());
+        ImGui::Spacing();
+        press("Keep exploring", "resume");
+        press("New game", "newgame");
+        press("Main menu", "title");
+        press("Save and quit", "quit");
+        break;
+    case GameScreen::Playing: break;
+    }
+    ImGui::End();
+}
+
+// The Options menu: fullscreen, quality presets, the individual rendering
+// switches and brightness. Every change shows at once.
+void App::drawGameOptions()
+{
+    GameRuntime& g = m_game;
+    struct Row {
+        const char* name;
+        const char* label;
+    };
+    const auto check = [&](const Row& row) {
+        bool value = *g.settings.option(row.name);
+        if (ImGui::Checkbox(row.label, &value)) {
+            g.audio.play("click");
+            gameMenu(std::string("toggle ") + row.name);
+        }
+    };
+    // compact rows: the whole menu must fit a 720p screen
+    const ImGuiStyle& style = ImGui::GetStyle();
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
+                        ImVec2(style.FramePadding.x, style.FramePadding.y * 0.4f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
+                        ImVec2(style.ItemSpacing.x, style.ItemSpacing.y * 0.6f));
+    check({ "fullscreen", "Fullscreen  (F11)" });
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Renderer");
+    struct Choice {
+        vf::game::Renderer renderer;
+        const char* label;
+    };
+    bool first = true;
+    for (const Choice& c : { Choice { vf::game::Renderer::Surfels, "Surfels" },
+                             Choice { vf::game::Renderer::Voxels, "Voxels" },
+                             Choice { vf::game::Renderer::Gaussians, "3DGS" } }) {
+        if (!first)
+            ImGui::SameLine();
+        first = false;
+        if (ImGui::RadioButton(c.label, g.settings.renderer == c.renderer)) {
+            g.audio.play("click");
+            gameMenu(std::string("renderer ") + vf::game::rendererName(c.renderer));
+        }
+    }
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Graphics quality");
+    const float third = (ImGui::GetContentRegionAvail().x -
+                         2.f * ImGui::GetStyle().ItemSpacing.x) / 3.f;
+    for (const Row& p : { Row { "preset low", "Low" }, Row { "preset medium", "Medium" },
+                          Row { "preset high", "High" } }) {
+        if (ImGui::Button(p.label, ImVec2(third, 0.f))) {
+            g.audio.play("click");
+            gameMenu(p.name);
+        }
+        ImGui::SameLine();
+    }
+    ImGui::NewLine();
+    if (ImGui::BeginTable("##render-options", 2, ImGuiTableFlags_SizingStretchSame)) {
+        for (const Row& row : {
+                 Row { "shadows", "Shadows" }, Row { "ao", "Ambient occlusion" },
+                 Row { "ssao", "Contact shading" }, Row { "reflections", "Reflections" },
+                 Row { "detail", "Surface detail" }, Row { "grass", "Grass and leaves" },
+                 Row { "grassShadows", "Grass shadows" }, Row { "taa", "Smooth edges (TAA)" },
+                 Row { "fog", "Mist" }, Row { "motionBlur", "Motion blur" },
+                 Row { "depthOfField", "Depth of field" } }) {
+            ImGui::TableNextColumn();
+            check(row);
+        }
+        ImGui::EndTable();
+    }
+    float exposure = g.settings.exposure;
+    ImGui::TextUnformatted("Brightness");
+    ImGui::SetNextItemWidth(-1.f);
+    if (ImGui::SliderFloat("##brightness", &exposure, 0.5f, 2.0f, "%.2f")) {
+        g.settings.exposure = exposure;
+        gameApplySettings();
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit())
+        vf::game::saveSettings(g.settingsFile, g.settings);
+    ImGui::Spacing();
+    ImGui::PopStyleVar(2);
+}
+
+} // namespace app
+} // namespace vf

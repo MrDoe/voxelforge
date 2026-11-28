@@ -41,6 +41,9 @@ Headless gates pin `VF_SCENERY=LakesideHamlet` so a user's pointer never
 redirects the test suite. The C++ test binary pins the same default before it
 loads the heightmap.
 
+A scenery that can be played also holds `game.json`; its saves go to
+`saves/` inside the folder, which git ignores ([Game mode](game.md)).
+
 ## Switching
 
 The World panel's **SCENERY** group is the primary switcher: pick a folder,

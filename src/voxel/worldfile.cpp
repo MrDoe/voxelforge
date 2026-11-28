@@ -947,6 +947,96 @@ bool loadLightManifest(const std::string& path, std::vector<LightSource>& out)
     return true;
 }
 
+LampTuning loadLampTuning(const std::string& path)
+{
+    LampTuning out;
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f)
+        return out;
+    std::string text;
+    char buf[4096];
+    size_t n;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0)
+        text.append(buf, n);
+    std::fclose(f);
+
+    Json j{ text };
+    if (!j.eat('{'))
+        return out;
+    while (!j.peek('}') && j.i < text.size()) {
+        std::string key;
+        if (!j.str(key) || !j.eat(':'))
+            break;
+        if (key == "lamps" && j.eat('{')) {
+            while (!j.peek('}') && j.i < text.size()) {
+                std::string k;
+                float v = 0.0f;
+                if (!j.str(k) || !j.eat(':'))
+                    return out;
+                if (k == "reach" && j.num(v) && v > 0.0f)
+                    out.reach = std::min(v, 8.0f);
+                else if (k == "body" && j.num(v) && v >= 0.0f)
+                    out.body = std::min(v, 2.0f);
+                else if (k == "day" && j.num(v))
+                    out.day = std::clamp(v, 0.0f, 1.0f);
+                else
+                    j.skipValue();
+                if (!j.eat(','))
+                    break;
+            }
+            break;
+        }
+        j.skipValue();
+        if (!j.eat(','))
+            break;
+    }
+    return out;
+}
+
+WindTuning loadWindTuning(const std::string& path)
+{
+    WindTuning out;
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f)
+        return out;
+    std::string text;
+    char buf[4096];
+    size_t n;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0)
+        text.append(buf, n);
+    std::fclose(f);
+
+    Json j{ text };
+    if (!j.eat('{'))
+        return out;
+    while (!j.peek('}') && j.i < text.size()) {
+        std::string key;
+        if (!j.str(key) || !j.eat(':'))
+            break;
+        if (key == "wind" && j.eat('{')) {
+            while (!j.peek('}') && j.i < text.size()) {
+                std::string k;
+                float v = 0.0f;
+                if (!j.str(k) || !j.eat(':'))
+                    return out;
+                if (k == "strength" && j.num(v))
+                    out.strength = std::clamp(v, 0.0f, 2.0f);
+                else if (k == "heading" && j.num(v))
+                    out.headingDeg = v;
+                else
+                    j.skipValue();
+                if (!j.eat(','))
+                    break;
+            }
+            break;
+        }
+        j.skipValue();
+        if (!j.eat(','))
+            break;
+    }
+    return out;
+}
+
 bool loadSunManifest(const std::string& path, float& elev, float& azim)
 {
     std::FILE* f = std::fopen(path.c_str(), "rb");

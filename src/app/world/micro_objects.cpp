@@ -78,6 +78,16 @@ void App::loadMicroObjects()
         return;
     }
     const std::string dir = std::filesystem::path(m_manifestPath).parent_path().string();
+    // run-only layers (game props) ride along after the manifest's own
+    layers.insert(layers.end(), m_extraMicroLayers.begin(), m_extraMicroLayers.end());
+    // a broken machine in the game: another file, standing still
+    for (auto& l : layers) {
+        const auto o = m_microOverrides.find(l.name);
+        if (o != m_microOverrides.end()) {
+            l.file = o->second.file;
+            l.behaviour = o->second.behaviour;
+        }
+    }
 
     std::vector<glm::vec3> occluderOffsets;
     std::vector<std::string> occluderFiles;
@@ -151,6 +161,28 @@ void App::loadMicroObjects()
                                                 l.rotX, l.rotZ, placed, minShift))
                 placed = data.voxels; // nothing to rotate (empty layer)
         }
+        // SIZE. A micro layer's "scale" grows the object about its base
+        // centre: the cells keep their lattice and simply become larger, so a
+        // lamp twice the size stays standing on the same spot. Everything built
+        // from the field below (shading, rig, collision, shadows) follows.
+        const float unit = data.meta.voxelSize;
+        const float scale = l.scale > 0.0f ? l.scale : 1.0f;
+        glm::vec3 grownBy { 0.0f };
+        if (scale != 1.0f && !placed.empty()) {
+            glm::ivec2 lo(INT32_MAX), hi(INT32_MIN);
+            for (const auto& r : placed) {
+                lo = glm::min(lo, glm::ivec2(r.x, r.z));
+                hi = glm::max(hi, glm::ivec2(r.x, r.z));
+            }
+            const glm::vec2 foot = glm::vec2(hi - lo + 1) * unit;
+            grownBy = glm::vec3(foot.x, 0.0f, foot.y) * (0.5f * (scale - 1.0f));
+            data.meta.voxelSize = unit * scale;
+            if (data.meta.voxelSize >= vf::voxel::VOXEL) {
+                spdlog::error("micro: layer '{}' scaled by {} reaches the world "
+                              "voxel size - refusing", l.file, scale);
+                continue;
+            }
+        }
         vf::voxel::MicroField field;
         std::string err;
         if (!vf::voxel::buildMicroField(placed, data.meta, field, &err)) {
@@ -165,7 +197,8 @@ void App::loadMicroObjects()
         glm::vec3 offset { l.pos[0], l.pos[1], l.pos[2] };
         // Keep the pivot fixed: the rotation moved the shape's min corner by
         // minShift cells, so the world offset moves with it.
-        offset += glm::vec3(minShift) * data.meta.voxelSize;
+        offset += glm::vec3(minShift) * unit;
+        offset -= grownBy;
         if (l.pos[0] == 0.0f && l.pos[1] == 0.0f && l.pos[2] == 0.0f) {
             const float h =
                 vf::voxel::sharedHeightmap().sample(offset.x + 0.5f * field.extent().x,
@@ -232,6 +265,14 @@ void App::loadMicroObjects()
                                                   up)) {
                         spdlog::error("micro: '{}': {}", l.file, merr);
                     } else {
+                        // the mesh grows with its field, from the same corner
+                        if (scale != 1.0f) {
+                            for (glm::vec3& v : mesh.rest)
+                                v *= scale;
+                            for (vf::voxel::MeshTri& t : mesh.tris)
+                                for (glm::vec3& v : t.v)
+                                    v *= scale;
+                        }
                         // PER-VERTEX APPEARANCE. The field's surface and the
                         // mesh's surface disagree by up to a cell, so a
                         // fragment-time lookup MISSES near every edge - and a
@@ -294,16 +335,31 @@ void App::loadMicroObjects()
         // layer invalidates it.
         {
             vf::voxel::MicroRig rig;
+            vf::voxel::MicroBehaviour kindOf;
+            const bool airborne = kindOf.configure(l.behaviour) &&
+                                  kindOf.kind != vf::voxel::MicroBehaviour::Kind::Grazer;
             const std::string rigPath = rigCachePath(dir, l.file);
             std::error_code ec;
             const uint64_t lsize = std::filesystem::file_size(path, ec);
-            const uint64_t lmtime = fileStamp(path);
+            // a rig derived at one size does not fit the object at another
+            uint64_t lmtime = fileStamp(path);
+            if (scale != 1.0f) {
+                uint32_t bits = 0;
+                std::memcpy(&bits, &scale, sizeof(bits));
+                lmtime ^= uint64_t(bits) * 0x9E3779B97F4A7C15ull;
+            }
             // The authored override (micro/<name>.rig.json) wins over the
             // binary cache when its signature matches: it carries the
             // adjustable bone radius and any hand edits. The cache is only a
             // convenience.
             std::string overridePath = rigPath + ".json";
-            if (!vf::voxel::readMicroRigOverride(overridePath, rig, lsize, lmtime)) {
+            if (kindOf.rigid) {
+                // moves as one piece: no skeleton at all
+            } else if (airborne) {
+                // a flyer's wings are measured, not derived; a spinner is rigid
+                if (kindOf.kind == vf::voxel::MicroBehaviour::Kind::Soar)
+                    rig = vf::voxel::makeFlyerRig(field);
+            } else if (!vf::voxel::readMicroRigOverride(overridePath, rig, lsize, lmtime)) {
                 if (!vf::voxel::readMicroRigCache(rigPath, rig, lsize, lmtime)) {
                     if (vf::voxel::deriveMicroRig(field, rig)) {
                         vf::voxel::writeMicroRigCache(rigPath, rig, lsize, lmtime);
@@ -417,6 +473,15 @@ void App::loadMicroObjects()
         }
     }
 
+    // A reload (a prop picked up, a machine repaired) must not send the
+    // animals back to where they started: keep their motion, matched by the
+    // object they belong to.
+    std::map<std::string, vf::voxel::MicroBehaviour> carried;
+    for (size_t i = 0; i < m_microBehaviours.size() && i < m_microBehaviourKeys.size(); ++i)
+        if (m_microBehaviours[i].active)
+            carried.emplace(m_microBehaviourKeys[i], m_microBehaviours[i]);
+    m_microBehaviourKeys.clear();
+
     // Second pass: NOW that no more fields can move, point the occluders at
     // them. See the reserve above.
     m_microBehaviours.clear();
@@ -436,16 +501,41 @@ void App::loadMicroObjects()
         // and stops to graze. The behaviour is a transform, not a re-bake, so
         // the object keeps its exact geometry while it moves.
         vf::voxel::MicroBehaviour b;
-        const bool wants = behaviourFiles[i] == "grazer";
+        const bool wants = b.configure(behaviourFiles[i]);
         b.active = wants;
         if (wants) {
             b.reset(oc.aabbMin, float(i) * 7.31f + 1.7f);
-            b.pivot = layerPivotWorld(oc.layerFile, b.pivot) ? b.pivot
-                                                             : oc.aabbMin;
+            if (b.kind == vf::voxel::MicroBehaviour::Kind::Grazer) {
+                b.pivot = layerPivotWorld(oc.layerFile, b.pivot) ? b.pivot
+                                                                 : oc.aabbMin;
+            } else {
+                // rotors and flyers turn about the middle of their cells
+                const vf::voxel::MicroField& f = m_microFields[i];
+                b.pivot = oc.worldOffset + f.origin +
+                          glm::vec3(f.solidMin + f.solidMax + 1) * (0.5f * f.voxel);
+            }
             // The rig the gait drives: the world that was just built carries
             // it (derived from the object's own voxels).
             if (i < microRigs.size())
                 b.rig = microRigs[i];
+            // a moving thing must not leave its shadow baked where it started
+            m_microOccluders[i].castsBaked = false;
+        }
+        const std::string key = oc.layerFile + "@" + std::to_string(oc.worldOffset.x) + "," +
+                                std::to_string(oc.worldOffset.z);
+        m_microBehaviourKeys.push_back(key);
+        if (const auto prev = carried.find(key);
+            wants && prev != carried.end() && prev->second.kind == b.kind) {
+            const vf::voxel::MicroBehaviour& was = prev->second;
+            b.state = was.state;
+            b.stateT = was.stateT;
+            b.gait = was.gait;
+            b.heading = was.heading;
+            b.wander = was.wander;
+            b.offset = was.offset;
+            b.rot = was.rot;
+            b.angle = was.angle;
+            b.airTime = was.airTime;
         }
         // A manifest-issued POSE (rigged movement) overrides the gait: the
         // bones hold the authored rotations.
@@ -564,6 +654,11 @@ void App::loadMicroObjects()
             }
         }
         m_microBehaviours.push_back(b);
+        // A traced object that never moves needs no skeleton on the GPU: every
+        // field sample would pay for bones that are all at rest.
+        if (!b.active && !m_studio.active && i < worlds.size() &&
+            (i >= meshes.size() || !meshes[i].active))
+            worlds[i].rig = {};
     }
     m_microSvoPass.setMicroWorlds(worlds);
     // Upload the mesh side-cars NOW that the worlds are compacted: a world
@@ -1048,6 +1143,19 @@ void App::updateMicroBehaviours(float dt)
             continue;
         }
 
+        // A rotor or a flyer meets neither the ground nor obstacles.
+        if (b.kind != vf::voxel::MicroBehaviour::Kind::Grazer) {
+            if (!frozen)
+                b.update(dt);
+            b.animateBones();
+            m_microSvoPass.setWorldAnimation(i, b.offset, b.rot, b.pivot, true);
+            if (!b.boneRot.empty())
+                m_microSvoPass.setBoneRotations(i, b.boneRot, b.boneXform);
+            if (fi >= 0)
+                m_furPass.setWorldAnimation(size_t(fi), b.offset, b.rot, b.pivot, true);
+            continue;
+        }
+
         // Snapshot the pose before update(): the state machine advances
         // regardless, but a REFUSED step must not move the animal (and must
         // not advance the gait, or the feet skate in place against a wall).
@@ -1324,7 +1432,12 @@ void App::updateMicroBehaviours(float dt)
                             posedLowest = minY;
                     }
                     const float bottom = b.offset.y + posedLowest;
-                    if (ground > bottom) {
+                    if (b.followGround) {
+                        // both ways, gently: a walker on a slope neither
+                        // sinks in nor floats off it
+                        const float need = ground + 0.002f - bottom;
+                        b.offset.y += std::clamp(need, -0.02f, 0.03f);
+                    } else if (ground > bottom) {
                         // Rate-limit the lift so a sudden step in the terrain
                         // (a slope under the footprint) eases the body up
                         // instead of snapping it - snapping reads as a jump.

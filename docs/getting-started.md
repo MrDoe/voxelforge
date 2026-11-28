@@ -50,6 +50,12 @@ picks an available model, then launches the app with `VF_LLM_URL/MODEL` set.
 See [Tooling → start.sh](tooling.md#start-sh) for its environment knobs.
 It also refuses to run without baked assets.
 
+## Playing the game
+
+`./play.sh` builds if needed and starts Castaway, the game on LighthouseIsle, in
+fullscreen. It has its own controls and menus; the table below is for the
+editor. See [Game mode](game.md).
+
 ## Controls
 
 | input | action |
@@ -129,6 +135,9 @@ All of these exit cleanly without a window manager (details in
 ./build/voxelforge --smoke 500                           # N frames + timings
 ./build/voxelforge --shot out.ppm --cam X Y Z TX TY TZ   # single frame
 ./build/voxelforge --probe X Y Z                         # field query, no GPU init
+VF_SAVE_DIR=/tmp/vf-save VF_GAME_SCRIPT=tests/game/castaway.script \
+    ./build/voxelforge --game --new-game \
+    --scenery LighthouseIsle --smoke 100000              # a scripted play-through
 ```
 
 ## Troubleshooting

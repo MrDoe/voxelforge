@@ -254,8 +254,6 @@ void App::uploadLightSources()
     if (!legacyAuthored.empty())
         spdlog::warn("lighting: ignoring {} authored point light(s); use visible "
                      "emissive geometry or sun/moon", legacyAuthored.size());
-    const std::vector<vf::voxel::LightSource> lightSources;
-
     const std::vector<glm::vec3> emission =
         buildEmissionTable(m_texBindings, m_texAtlas);
     // FLIP (UBO-256): the bake enumerates the STORE, not the field. Only
@@ -279,11 +277,11 @@ void App::uploadLightSources()
     vf::voxel::LightUBO ubo{};
     const int budget =
         std::clamp(m_lightBudget, 1, vf::voxel::kMaxLights);
-    const int n = vf::voxel::fillLightUBO(lightSources, clusters, budget,
-                                          ubo, true);
-
-    ubo.perPixelK =
-        std::clamp(m_lightK, 1, vf::voxel::worldfile::kLightKMax);
+    m_lampTuning = vf::voxel::worldfile::loadLampTuning(m_manifestPath);
+    collectMicroEmitters(emission);
+    const int n = fillSceneLights(clusters, ubo, true);
+    m_baseLights = ubo;
+    ++m_baseLightsSerial;
     m_svoPass.setLights(ubo);
     m_splatPass.setLights(ubo);
     m_microSvoPass.setLights(ubo);

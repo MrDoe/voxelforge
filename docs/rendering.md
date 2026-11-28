@@ -87,6 +87,11 @@ Don't "fix" either side casually; keep them in sync.
 
 `a.w` is reserved (past freeze-ripples bug); don't repurpose it.
 
+The ground-grass draw in `fur_pass.cpp` pushes its own copy of the block:
+`b.x` = wind strength and `b.yz` = wind heading (world x, z), and `misc.z` = the
+foliage opacity. `grass.vert` bends each blade from those and `misc.y`; with
+strength 0 the blade is drawn exactly as authored.
+
 ## Terrain sampling
 
 - `heightAt(xz)` — bilinear over `uHeight` `.r` (top surface world Y), giving
@@ -666,6 +671,12 @@ surfel count and the depth test rejects the dry cells before shading.
   highlight is screenshot-testable (`tests/live_edit_check.py`). The SVO
   backend has no equivalent per-surfel tint; the tile path (`VF_TILE=1`)
   does not implement it yet.
+
+**The sea beyond the world edge.** The voxel world is a square. Where its edge
+is already sea, the background shades the same water plane analytically out to
+the horizon (`openSea` in `common_splat.glsl`, and the SVO raymarcher's
+counterpart); no geometry is added, and an inland scenery keeps its sky. The sky
+that screen-space reflections fall back to is dimmed at dusk and night.
 
 ## Fur cards over the micro objects (`fur.vert` + `fur.frag` + `fur_composite.comp`)
 

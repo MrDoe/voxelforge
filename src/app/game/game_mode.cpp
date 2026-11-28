@@ -1,0 +1,978 @@
+// Game mode: start-up, the per-frame update that replaces the editor's camera
+// and input slices, interaction and the effects on the world. Every rule comes
+// from src/game/; every scenery fact comes from <scenery>/game.json.
+#include "app/app.hpp"
+
+#include "app/sun_angles.hpp"
+#include "app/ui/sun_time.hpp"
+#include "app/world/store_overlay.hpp"
+#include "game/dig.hpp"
+#include "voxel/micro_field.hpp"
+#include "voxel/picking.hpp"
+#include "voxel/worldfile.hpp"
+
+#include <imgui.h>
+#include <spdlog/spdlog.h>
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+
+namespace vf {
+namespace app {
+
+namespace {
+
+constexpr float kDigCooldown = 0.28f;  // seconds between spade strokes
+constexpr float kMessageTime = 7.0f;
+constexpr float kAutosaveEvery = 5.0f;
+constexpr float kPickPad = 0.12f;      // small items get this much aim slack (m)
+constexpr float kEdgeOfWorld = 0.5f * vf::voxel::WORLD - 0.8f;
+constexpr float kFallenOut = -0.5f * vf::voxel::WORLD + 3.0f;
+
+// Distance along the ray to a box, or a negative value for a miss.
+float rayBox(glm::vec3 ro, glm::vec3 rd, glm::vec3 lo, glm::vec3 hi)
+{
+    const glm::vec3 inv = glm::vec3(1.0f) / rd;
+    const glm::vec3 t0 = (lo - ro) * inv, t1 = (hi - ro) * inv;
+    const glm::vec3 a = glm::min(t0, t1), b = glm::max(t0, t1);
+    const float enter = std::max({ a.x, a.y, a.z });
+    const float leave = std::min({ b.x, b.y, b.z });
+    if (leave < std::max(enter, 0.0f))
+        return -1.0f;
+    return std::max(enter, 0.0f);
+}
+
+} // namespace
+
+bool App::initGame()
+{
+    if (!m_args.game)
+        return true;
+    GameRuntime& g = m_game;
+    g.root = vf::voxel::scenery::root();
+    std::string err;
+    if (!vf::game::loadGameData(g.root + "/game.json", g.data, err)) {
+        spdlog::critical("game: {} (try ./play.sh or --scenery LighthouseIsle)", err);
+        return false;
+    }
+    g.headless = m_args.selftest || m_args.smokeFrames > 0 || !m_args.shot.empty() ||
+                 !m_args.shots.empty();
+    const char* dir = getenv("VF_SAVE_DIR");
+    g.saveDir = (dir && *dir) ? dir : g.root + "/saves/slot1";
+
+    if (m_args.newGame && !vf::game::retireSave(g.saveDir, "old")) {
+        spdlog::critical("game: cannot set the old save aside - not starting over it");
+        return false;
+    }
+    bool fresh = false;
+    switch (vf::game::loadGame(g.saveDir, g.state)) {
+    case vf::game::LoadResult::Loaded:
+        spdlog::info("game: continuing the save in '{}'", g.saveDir);
+        break;
+    case vf::game::LoadResult::Corrupt:
+        spdlog::warn("game: the save in '{}' cannot be read - setting it aside",
+                     g.saveDir);
+        if (!vf::game::retireSave(g.saveDir, "unreadable"))
+            return false;
+        fresh = true;
+        break;
+    case vf::game::LoadResult::Outdated:
+        spdlog::warn("game: the island has changed since the save in '{}' - setting "
+                     "it aside and starting over", g.saveDir);
+        if (!vf::game::retireSave(g.saveDir, "old"))
+            return false;
+        fresh = true;
+        break;
+    case vf::game::LoadResult::None:
+        // terrain edits without a save belong to an unfinished start
+        if (!vf::game::retireSave(g.saveDir, "orphan"))
+            return false;
+        fresh = true;
+        break;
+    }
+    if (fresh) {
+        g.state = vf::game::GameState::newGame(g.data);
+        g.prepareWorld = true;
+        spdlog::info("game: new game, saving to '{}'", g.saveDir);
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(g.saveDir, ec);
+    if (ec) {
+        spdlog::critical("game: cannot create '{}': {}", g.saveDir, ec.message());
+        return false;
+    }
+    // terrain edits of this game live in the save slot, never in the editor's
+    // runtime_edits.vxw
+    setOverlayPathOverride(g.saveDir + "/" + vf::game::kEditsFile);
+    if (!gameRefreshProps())
+        return false;
+    g.state.advanceClock(g.data.clock, 0.f); // pull an odd saved time into the day
+    if (g.data.clock.enabled)
+        gameApplyClock(); // before the first load, which bakes the shadows
+    else if (g.state.night)
+        setSunAngles(kSunNightElev, kSunNightAzim);
+    g.scripted = getenv("VF_GAME_SCRIPT") != nullptr;
+    if (g.scripted && !gameLoadScript(getenv("VF_GAME_SCRIPT")))
+        return false;
+    g.active = true;
+    g.started = !fresh;
+    g.screen = g.scripted ? GameScreen::Playing : GameScreen::Title;
+    const char* slot = getenv("VF_SAVE_DIR");
+    g.settingsFile = (slot && *slot ? g.saveDir : g.root + "/saves") + "/settings.json";
+    m_editActive = false;
+    if (!g.headless)
+        g.audio.init();
+    return true;
+}
+
+// The sun follows the day clock; an explicit --sun wins (for screenshots).
+// Only the direction moves: sky, sunlight and moon follow at once, while the
+// baked shadows stay those of the time the world was loaded.
+void App::gameApplyClock()
+{
+    if (!m_game.data.clock.enabled || m_args.sunSet)
+        return;
+    float elev = 0.f, azim = 0.f;
+    sunAnglesForTime(m_game.state.clock, elev, azim);
+    setSunAngles(elev, azim);
+}
+
+// The props that are still lying around become extra micro layers. game.json
+// places a prop by its BASE CENTRE; the loader wants the min corner.
+bool App::gameRefreshProps()
+{
+    GameRuntime& g = m_game;
+    std::vector<vf::voxel::worldfile::WorldLayer> layers;
+    for (const vf::game::PropDef& p : g.data.props) {
+        const vf::game::ItemDef* item = g.data.itemForProp(p.id);
+        if (item && g.state.has("item:" + item->id))
+            continue;
+        vf::voxel::WorldFileData file;
+        vf::voxel::MicroField field;
+        std::string err;
+        if (!vf::voxel::worldfile::read(g.root + "/" + p.file, file) ||
+            !vf::voxel::buildMicroField(file.voxels, file.meta, field, &err)) {
+            spdlog::critical("game: prop '{}': cannot load '{}' {}", p.id, p.file, err);
+            return false;
+        }
+        const glm::vec3 ext = field.extent();
+        const glm::vec3 corner = p.pos - glm::vec3(0.5f * ext.x, 0.0f, 0.5f * ext.z);
+        vf::voxel::worldfile::WorldLayer l;
+        l.file = p.file;
+        l.role = "micro";
+        l.name = "game:" + p.id;
+        for (int c = 0; c < 3; ++c)
+            l.pos[c] = corner[c];
+        l.rotDeg = p.yawDeg;
+        l.rotX = p.tiltDeg;
+        l.scale = p.scale;
+        layers.push_back(std::move(l));
+    }
+    m_extraMicroLayers = std::move(layers);
+    m_microOverrides.clear();
+    for (const vf::game::MachineDef& m : g.data.machines)
+        if (!g.state.has(m.runsWhen))
+            m_microOverrides[m.layer] = { m.brokenFile, "" };
+    return true;
+}
+
+// Rebuild the micro objects after the set of props or machines changed. The
+// frames in flight still read the old buffers, hence the wait.
+void App::gameReloadMicro()
+{
+    vkDeviceWaitIdle(m_ctx.device());
+    gameRefreshProps();
+    loadMicroObjects();
+    uploadLightSources(); // a lamp among the micro objects may have changed
+    m_taaFirstFrame = true;
+}
+
+vf::game::CellQuery App::gameCellQuery()
+{
+    auto& store = m_layers.store();
+    const int n = store.latN();
+    return [&store, n](int x, int y, int z) {
+        vf::game::DigCell out;
+        if (x < 0 || y < 0 || z < 0 || x >= n || y >= n || z >= n)
+            return out;
+        const vf::voxel::StoreCell c = store.cellAt(x, y, z);
+        out.solid = c.solid;
+        out.object = c.obj;
+        out.mat = c.mat;
+        return out;
+    };
+}
+
+// World + the micro objects near `feet` (the full micro list is too much to
+// test at every sample point).
+vf::voxel::SolidTest App::gameSolid(glm::vec3 feet)
+{
+    std::vector<size_t> near;
+    const glm::vec3 lo = feet - glm::vec3(2.0f, 1.5f, 2.0f);
+    const glm::vec3 hi = feet + glm::vec3(2.0f, 3.5f, 2.0f);
+    for (size_t i = 0; i < m_microFields.size(); ++i) {
+        glm::vec3 a, b;
+        if (microWorldBounds(i, a, b) && glm::all(glm::lessThanEqual(a, hi)) &&
+            glm::all(glm::greaterThanEqual(b, lo)))
+            near.push_back(i);
+    }
+    return [this, near](const glm::vec3& p) {
+        if (worldSolidAt(p))
+            return true;
+        for (const size_t i : near)
+            if (microFieldSolidAt(i, p))
+                return true;
+        return false;
+    };
+}
+
+void App::gamePlacePlayer()
+{
+    GameRuntime& g = m_game;
+    g.player = {};
+    g.player.pos = g.state.pos;
+    if (!g.player.unstick(gameSolid(g.player.pos), g.data.player)) {
+        spdlog::warn("game: the saved position is inside solid ground - back to the start");
+        g.player.pos = g.data.spawn;
+        g.player.unstick(gameSolid(g.player.pos), g.data.player);
+    }
+    if (!m_args.camSet) {
+        m_camera.pos = g.player.eyePos(g.data.player);
+        m_camera.yaw = g.state.yaw;
+        m_camera.pitch = g.state.pitch;
+    }
+    m_taaFirstFrame = true;
+    g.worldReady = true;
+    spdlog::info("game: player at {:.2f} {:.2f} {:.2f}", g.player.pos.x,
+                 g.player.pos.y, g.player.pos.z);
+}
+
+// One batch of voxel edits through the brush's own path, then persisted.
+void App::gameCommit(std::vector<vf::voxel::StoreEdit>& edits)
+{
+    if (edits.empty())
+        return;
+    glm::vec2 lo(1e30f), hi(-1e30f);
+    for (const vf::voxel::StoreEdit& e : edits) {
+        const glm::vec3 w = vf::game::cellCentre({ e.x, e.y, e.z });
+        lo = glm::min(lo, glm::vec2(w.x, w.z));
+        hi = glm::max(hi, glm::vec2(w.x, w.z));
+    }
+    // ground foliage follows the new materials
+    m_foliagePaintDirty = true;
+    m_foliageRegion = glm::vec4(lo - 0.2f, hi + 0.2f);
+    commitStoreEdits(edits, 2, " game");
+    finishStroke();
+    queueOverlaySave();
+}
+
+namespace {
+
+std::vector<vf::voxel::StoreEdit> paintEdits(const std::vector<glm::ivec3>& cells, int mat)
+{
+    std::vector<vf::voxel::StoreEdit> out;
+    out.reserve(cells.size());
+    for (const glm::ivec3& c : cells) {
+        vf::voxel::StoreEdit e;
+        e.x = c.x;
+        e.y = c.y;
+        e.z = c.z;
+        e.mode = vf::voxel::StoreEdit::Mode::Paint;
+        e.mat = uint8_t(mat);
+        out.push_back(e);
+    }
+    return out;
+}
+
+} // namespace
+
+// Swap a region between its unlit and lit material.
+void App::gamePaintRegion(const std::string& id, bool lit)
+{
+    const vf::game::RegionDef* r = m_game.data.region(id);
+    if (!r)
+        return;
+    const auto cells = vf::game::planRegion(gameCellQuery(), vf::game::cellOf(r->min),
+                                            vf::game::cellOf(r->max),
+                                            lit ? r->unlit : r->lit);
+    if (cells.empty())
+        spdlog::warn("game: region '{}' holds no voxel of material {}", id,
+                     lit ? r->unlit : r->lit);
+    else
+        spdlog::info("game: region '{}' {} ({} voxels)", id, lit ? "lit" : "dark",
+                     cells.size());
+    auto edits = paintEdits(cells, lit ? r->lit : r->unlit);
+    gameCommit(edits);
+}
+
+// The game's changes to the authored world: lamps dark (or lit, when the save
+// says so) and marks painted.
+void App::gamePrepareWorld()
+{
+    GameRuntime& g = m_game;
+    for (const vf::game::RegionDef& r : g.data.regions)
+        gamePaintRegion(r.id, g.state.litRegions.count(r.id) != 0);
+    for (const vf::game::MarkDef& m : g.data.marks) {
+        const glm::ivec3 centre = vf::game::cellOf(m.center);
+        const int half = std::max(1, int(std::lround(m.half / vf::voxel::VOXEL)));
+        const int width = std::max(1, int(std::lround(m.width / vf::voxel::VOXEL)));
+        const auto cells =
+            m.shape == vf::game::MarkDef::Shape::Disk
+                ? vf::game::planDisk(gameCellQuery(), centre, half)
+                : vf::game::planCross(gameCellQuery(), centre, half, width);
+        spdlog::info("game: mark at {:.1f} {:.1f} {:.1f} ({} voxels)", m.center.x,
+                     m.center.y, m.center.z, cells.size());
+        auto edits = paintEdits(cells, m.mat);
+        gameCommit(edits);
+    }
+    g.prepareWorld = false;
+    gameSave();
+}
+
+void App::gameSave()
+{
+    GameRuntime& g = m_game;
+    // before the world is prepared there is nothing consistent to save
+    if (!g.active || !g.worldReady || g.prepareWorld || g.reloadPending)
+        return;
+    g.state.pos = g.player.pos;
+    if (!m_args.camSet) {
+        g.state.yaw = m_camera.yaw;
+        g.state.pitch = m_camera.pitch;
+    }
+    vf::game::saveGame(g.saveDir, g.state);
+    g.autosaveIn = kAutosaveEvery;
+}
+
+void App::gameMessage(const std::string& text)
+{
+    for (GameMessage& m : m_game.messages) {
+        if (m.text == text) {
+            m.ttl = kMessageTime;
+            return;
+        }
+    }
+    m_game.messages.push_back({ text, kMessageTime });
+    if (m_game.messages.size() > 3)
+        m_game.messages.erase(m_game.messages.begin());
+    spdlog::info("game: message \"{}\"", text);
+}
+
+void App::gameApply(const std::vector<vf::game::Effect>& effects)
+{
+    using Kind = vf::game::Effect::Kind;
+    GameRuntime& g = m_game;
+    bool sunChanged = false;
+    for (const vf::game::Effect& e : effects) {
+        switch (e.kind) {
+        case Kind::Sound: g.audio.play(e.arg); break;
+        case Kind::Message: gameMessage(e.arg); break;
+        case Kind::Light: gamePaintRegion(e.arg, true); break;
+        case Kind::Sun: sunChanged = true; break;
+        case Kind::Win:
+            g.winText = e.arg;
+            g.winDelay = 3.0f;
+            spdlog::info("game: won");
+            break;
+        case Kind::Flag: break;
+        }
+    }
+    gameSave();
+    // With a day clock the night simply comes on (advanceClock). Without one
+    // the sun jumps, which rebuilds the world to rebake its shadows. Last: the
+    // reload re-reads the overlay the effects above just queued.
+    if (sunChanged && !g.data.clock.enabled) {
+        setSunPhase(g.state.night);
+        g.reloadPending = true;
+    }
+}
+
+// What the crosshair is on, within reach and not behind geometry.
+void App::gameFindTargets()
+{
+    GameRuntime& g = m_game;
+    g.targetItem.clear();
+    g.targetInteract.clear();
+    g.prompt.clear();
+    const glm::vec3 ro = m_camera.pos;
+    const glm::vec3 rd = m_camera.forward();
+    const float reach = g.data.reach;
+    const vf::voxel::PickHit world =
+        vf::voxel::rayPickStore(m_layers.store(), ro, rd, reach + 2.0f);
+    const float worldT = world.hit ? world.dist : 1e9f;
+
+    float best = 1e9f;
+    for (const vf::game::ItemDef& item : g.data.items) {
+        if (g.state.has("item:" + item.id))
+            continue;
+        const vf::game::PropDef* prop = g.data.prop(item.prop);
+        for (const vf::voxel::MicroOccluder& o : m_microOccluders) {
+            if (!prop || o.layerFile != prop->file)
+                continue;
+            const glm::vec3 base(0.5f * (o.aabbMin.x + o.aabbMax.x), o.aabbMin.y,
+                                 0.5f * (o.aabbMin.z + o.aabbMax.z));
+            if (glm::distance(base, prop->pos) > 0.5f)
+                continue; // another instance of the same file
+            const float t = rayBox(ro, rd, o.aabbMin - kPickPad, o.aabbMax + kPickPad);
+            if (t >= 0.0f && t <= reach && t <= worldT + 0.05f && t < best) {
+                best = t;
+                g.targetItem = item.id;
+                g.prompt = item.prompt;
+            }
+        }
+    }
+    if (!g.targetItem.empty())
+        return;
+    for (const vf::game::InteractDef& it : g.data.interactables) {
+        if (g.state.has("done:" + it.id))
+            continue;
+        const glm::vec3 to = it.pos - ro;
+        const float t = glm::dot(to, rd);
+        if (t <= 0.0f || glm::length(to) > std::max(reach, it.radius + 1.0f))
+            continue;
+        if (glm::length(to - rd * t) > it.radius || worldT < t - it.radius - 0.1f ||
+            t >= best)
+            continue;
+        best = t;
+        g.targetInteract = it.id;
+        g.prompt = it.prompt;
+    }
+}
+
+std::vector<glm::vec3> App::gameVisibleItems()
+{
+    constexpr float kGlintRange = 7.0f;
+    std::vector<glm::vec3> out;
+    GameRuntime& g = m_game;
+    for (const vf::game::ItemDef& item : g.data.items) {
+        const vf::game::PropDef* prop = g.data.prop(item.prop);
+        if (!prop || g.state.has("item:" + item.id))
+            continue;
+        for (const vf::voxel::MicroOccluder& o : m_microOccluders) {
+            if (o.layerFile != prop->file)
+                continue;
+            const glm::vec3 at = 0.5f * (o.aabbMin + o.aabbMax);
+            const glm::vec3 to = at - m_camera.pos;
+            const float dist = glm::length(to);
+            if (dist > kGlintRange || dist < 0.1f ||
+                glm::distance(glm::vec2(at.x, at.z),
+                              glm::vec2(prop->pos.x, prop->pos.z)) > 0.5f)
+                continue;
+            // buried or behind a wall: no glint
+            const vf::voxel::PickHit hit =
+                vf::voxel::rayPickStore(m_layers.store(), m_camera.pos, to / dist, dist);
+            if (!hit.hit || hit.dist > dist - 0.25f)
+                out.push_back(glm::vec3(at.x, o.aabbMax.y, at.z));
+        }
+    }
+    return out;
+}
+
+void App::gameUse()
+{
+    GameRuntime& g = m_game;
+    std::vector<vf::game::Effect> effects;
+    if (!g.targetItem.empty()) {
+        const std::string id = g.targetItem;
+        if (!g.state.collect(g.data, id, effects))
+            return;
+        spdlog::info("game: picked up '{}'", id);
+        g.targetItem.clear();
+        g.prompt.clear();
+        gameReloadMicro(); // without the prop
+        gameApply(effects);
+    } else if (!g.targetInteract.empty()) {
+        const std::string id = g.targetInteract;
+        switch (g.state.interact(g.data, id, effects)) {
+        case vf::game::InteractResult::Missing:
+            g.audio.play("click");
+            gameMessage(g.data.interactable(id)->missing);
+            break;
+        case vf::game::InteractResult::Done:
+            spdlog::info("game: used '{}'", id);
+            g.targetInteract.clear();
+            g.prompt.clear();
+            // a repair swaps a broken machine for the running one
+            if (std::any_of(g.data.machines.begin(), g.data.machines.end(),
+                            [&](const vf::game::MachineDef& m) {
+                                return m.runsWhen == "done:" + id;
+                            }))
+                gameReloadMicro();
+            gameApply(effects);
+            break;
+        default: break;
+        }
+    }
+}
+
+void App::gameDig()
+{
+    GameRuntime& g = m_game;
+    if (!g.state.can("dig")) {
+        gameMessage("You have nothing to dig with.");
+        return;
+    }
+    const vf::voxel::PickHit hit = vf::voxel::rayPickStore(
+        m_layers.store(), m_camera.pos, m_camera.forward(), g.data.reach);
+    if (!hit.hit || hit.dist > g.data.reach)
+        return;
+    std::set<int> diggable;
+    for (const vf::game::SurfaceDef& s : g.data.surfaces)
+        if (s.diggable)
+            diggable.insert(s.mat);
+    const vf::game::DigPlan plan = vf::game::planDig(gameCellQuery(), hit.voxel,
+                                                     g.data.digDiameter, diggable);
+    if (plan.cells.empty()) {
+        g.audio.play("click");
+        if (plan.refused > 0)
+            gameMessage("The spade can't dig this.");
+        return;
+    }
+    std::vector<vf::voxel::StoreEdit> edits;
+    edits.reserve(plan.cells.size());
+    for (const glm::ivec3& c : plan.cells) {
+        vf::voxel::StoreEdit e;
+        e.x = c.x;
+        e.y = c.y;
+        e.z = c.z;
+        e.mode = vf::voxel::StoreEdit::Mode::Clear;
+        edits.push_back(e);
+    }
+    gameCommit(edits);
+    for (const auto& [mat, n] : plan.removed)
+        if (const vf::game::SurfaceDef* s = g.data.surface(mat))
+            g.state.resources[s->name] += n;
+    g.audio.play("dig");
+    spdlog::info("game: dug {} voxels", plan.cells.size());
+    gameSave();
+}
+
+void App::gameReturnToStart()
+{
+    GameRuntime& g = m_game;
+    g.player = {};
+    g.player.pos = g.data.spawn;
+    g.player.unstick(gameSolid(g.player.pos), g.data.player);
+    m_camera.pos = g.player.eyePos(g.data.player);
+    m_camera.yaw = glm::radians(g.data.spawnYawDeg);
+    m_camera.pitch = 0.0f;
+    g.screen = GameScreen::Playing;
+    m_taaFirstFrame = true;
+}
+
+void App::gameNewGame()
+{
+    GameRuntime& g = m_game;
+    m_overlayWriter.flush(); // nothing of the old game may land after the move
+    if (!vf::game::retireSave(g.saveDir, "old")) {
+        gameMessage("The old save could not be set aside.");
+        return;
+    }
+    g.state = vf::game::GameState::newGame(g.data);
+    g.prepareWorld = true;
+    g.worldReady = false;
+    g.screen = GameScreen::Intro;
+    g.started = false;
+    g.messages.clear();
+    g.winText.clear();
+    g.winDelay = -1.0f;
+    g.prompt.clear();
+    gameRefreshProps();
+    float elev = 0.f, azim = 0.f;
+    if (!m_args.sunSet &&
+        vf::voxel::worldfile::loadSunManifest(m_manifestPath, elev, azim))
+        setSunAngles(elev, azim);
+    else
+        setSunAngles(m_args.sunElev, m_args.sunAzim);
+    gameApplyClock();
+    // pristine terrain: drop the edited store and rebuild the world
+    m_layers.invalidateStore();
+    m_liveEditor.clear();
+    requestWorldReload();
+    g.reloadPending = true;
+    spdlog::info("game: starting over");
+}
+
+GameKeys App::gamePollKeys()
+{
+    GameKeys k;
+    if (m_game.headless)
+        return k;
+    const auto down = [&](int key) { return m_window.keyPressed(key); };
+    k.move.y = float(down(GLFW_KEY_W) || down(GLFW_KEY_UP)) -
+               float(down(GLFW_KEY_S) || down(GLFW_KEY_DOWN));
+    k.move.x = float(down(GLFW_KEY_D) || down(GLFW_KEY_RIGHT)) -
+               float(down(GLFW_KEY_A) || down(GLFW_KEY_LEFT));
+    k.run = down(GLFW_KEY_LEFT_SHIFT) || down(GLFW_KEY_RIGHT_SHIFT);
+    k.jump = down(GLFW_KEY_SPACE);
+    k.use = down(GLFW_KEY_E) || down(GLFW_KEY_ENTER);
+    k.torch = down(GLFW_KEY_L);
+    k.pause = down(GLFW_KEY_ESCAPE);
+    k.fullscreen = down(GLFW_KEY_F11);
+    // the button only digs while it belongs to the game, not to a menu
+    k.dig = m_window.mouseCaptured() && m_window.mouseDown(GLFW_MOUSE_BUTTON_LEFT);
+    return k;
+}
+
+void App::gameFootsteps(bool moving, bool run, float walkedBefore, float dt)
+{
+    GameRuntime& g = m_game;
+    const vf::game::Player& pl = g.player;
+    if (pl.jumped)
+        g.audio.play("jump");
+    if (pl.landed)
+        g.audio.play("land");
+    if (pl.inWater != g.wasInWater) {
+        g.audio.play("step_water");
+        g.wasInWater = pl.inWater;
+    }
+    if (pl.inWater) {
+        g.stepAccum += moving ? dt * 1.4f : 0.0f; // strokes by time
+    } else {
+        g.stepAccum += pl.walked - walkedBefore;
+    }
+    if (g.stepAccum < (run ? 1.9f : 1.45f) || (!pl.onGround && !pl.inWater))
+        return;
+    g.stepAccum = 0.0f;
+    if (pl.inWater) {
+        g.audio.play("step_water");
+        return;
+    }
+    std::string family = "wood"; // standing on a small object
+    const vf::game::CellQuery query = gameCellQuery();
+    for (float depth = 0.05f; depth <= 0.25f; depth += 0.1f) {
+        const glm::ivec3 c = vf::game::cellOf(pl.pos - glm::vec3(0.f, depth, 0.f));
+        const vf::game::DigCell cell = query(c.x, c.y, c.z);
+        if (!cell.solid)
+            continue;
+        const vf::game::SurfaceDef* s = g.data.surface(cell.mat);
+        family = s ? s->sound : "stone";
+        break;
+    }
+    g.audio.play("step_" + family);
+}
+
+// The carried torch is one more light at the head of the base set.
+void App::gameUpdateTorch()
+{
+    GameRuntime& g = m_game;
+    const bool want = g.state.torchOn && g.state.can("torch") && g.worldReady;
+    if (!want && !g.torchApplied && g.lightSerial == m_baseLightsSerial)
+        return;
+    vf::voxel::LightUBO ubo = m_baseLights;
+    if (want) {
+        const int count = std::min(ubo.count + 1, int(vf::voxel::kMaxLights));
+        for (int i = count - 1; i > 0; --i) {
+            ubo.posRadius[i] = ubo.posRadius[i - 1];
+            ubo.colorIntensity[i] = ubo.colorIntensity[i - 1];
+        }
+        const glm::vec3 p = m_camera.pos + m_camera.forward() * 0.35f +
+                            m_camera.right() * 0.25f - glm::vec3(0.f, 0.15f, 0.f);
+        const float flicker =
+            1.0f + 0.05f * std::sin(g.time * 11.0f) + 0.03f * std::sin(g.time * 27.0f);
+        ubo.posRadius[0] = glm::vec4(p, 8.0f);
+        ubo.colorIntensity[0] = glm::vec4(1.0f, 0.72f, 0.45f, 1.4f * flicker);
+        ubo.count = count;
+    }
+    m_svoPass.setLights(ubo);
+    m_splatPass.setLights(ubo);
+    m_microSvoPass.setLights(ubo);
+    m_furPass.setLights(ubo);
+    g.torchApplied = want;
+    g.lightSerial = m_baseLightsSerial;
+}
+
+void App::gameInitSettings()
+{
+    GameRuntime& g = m_game;
+    // start from what the engine does now (scenery "ui" block, env overrides)
+    vf::game::Settings& s = g.settings;
+    for (const char* name : { "shadows", "ao", "ssao", "reflections", "detail", "grass",
+                              "grassShadows" }) {
+        vf::game::Settings only;
+        bool* flag = only.option(name);
+        *flag = true;
+        const int withIt = only.renderFlags(0);
+        *flag = false;
+        const int bit = withIt & ~only.renderFlags(0);
+        *s.option(name) = (m_renderFlags & bit) != 0;
+    }
+    s.taa = m_taaEnabled;
+    s.fog = m_volFogEnabled;
+    s.motionBlur = m_motionBlurEnabled;
+    s.depthOfField = m_dofEnabled;
+    s.exposure = m_exposure;
+    s.renderer = m_renderMode == RenderMode::Svo   ? vf::game::Renderer::Voxels
+                 : m_renderMode == RenderMode::Dgs ? vf::game::Renderer::Gaussians
+                                                   : vf::game::Renderer::Surfels;
+    vf::game::loadSettings(g.settingsFile, s);
+    gameApplySettings();
+}
+
+void App::gameApplySettings()
+{
+    GameRuntime& g = m_game;
+    const vf::game::Settings& s = g.settings;
+    m_renderFlags = s.renderFlags(m_renderFlags);
+    if (m_taaEnabled != s.taa)
+        m_taaFirstFrame = true;
+    m_taaEnabled = s.taa;
+    m_volFogEnabled = s.fog;
+    m_motionBlurEnabled = s.motionBlur;
+    m_dofEnabled = s.depthOfField;
+    m_exposure = s.exposure;
+    RenderMode mode = s.renderer == vf::game::Renderer::Voxels      ? RenderMode::Svo
+                      : s.renderer == vf::game::Renderer::Gaussians ? RenderMode::Dgs
+                                                                    : RenderMode::Splats;
+    // 3DGS creates its render targets on first use (as the editor's F key does)
+    if (mode == RenderMode::Dgs && !ensureOitTargets()) {
+        spdlog::error("game: 3DGS is not available - using surfels");
+        mode = RenderMode::Splats;
+        g.settings.renderer = vf::game::Renderer::Surfels;
+    }
+    if (mode != m_renderMode) {
+        m_renderMode = mode;
+        m_taaFirstFrame = true;
+    }
+    // never for a run that nobody is looking at, or one with its own size
+    if (!g.headless && !g.scripted && !m_args.windowed)
+        m_window.setFullscreen(s.fullscreen);
+}
+
+bool App::gameMenu(const std::string& action)
+{
+    GameRuntime& g = m_game;
+    const GameScreen at = g.screen;
+    const auto changed = [&]() {
+        gameApplySettings();
+        vf::game::saveSettings(g.settingsFile, g.settings);
+    };
+    if (action == "quit") {
+        g.quit = true;
+    } else if (action == "continue" && at == GameScreen::Title) {
+        g.screen = g.started ? GameScreen::Playing : GameScreen::Intro;
+    } else if (action == "begin" && at == GameScreen::Intro) {
+        g.screen = GameScreen::Playing;
+        g.started = true;
+    } else if (action == "resume" &&
+               (at == GameScreen::Paused || at == GameScreen::Win)) {
+        g.screen = GameScreen::Playing;
+    } else if (action == "title" &&
+               (at == GameScreen::Paused || at == GameScreen::Win)) {
+        gameSave();
+        g.started = true;
+        g.screen = GameScreen::Title;
+    } else if (action == "options" &&
+               (at == GameScreen::Title || at == GameScreen::Paused)) {
+        g.optionsBack = at;
+        g.screen = GameScreen::Options;
+    } else if (action == "newgame" && (at == GameScreen::Title || at == GameScreen::Paused ||
+                                       at == GameScreen::Win)) {
+        if (at == GameScreen::Title && !g.started) {
+            g.screen = GameScreen::Intro; // nothing to lose
+        } else {
+            g.confirmBack = at == GameScreen::Title ? GameScreen::Title : GameScreen::Paused;
+            g.screen = GameScreen::ConfirmNew;
+        }
+    } else if (action == "yes" && at == GameScreen::ConfirmNew) {
+        gameNewGame();
+    } else if (action == "no" && at == GameScreen::ConfirmNew) {
+        g.screen = g.confirmBack;
+    } else if (action == "back" && at == GameScreen::Options) {
+        g.screen = g.optionsBack;
+    } else if (action.rfind("preset ", 0) == 0 && at == GameScreen::Options) {
+        const std::string which = action.substr(7);
+        if (which != "low" && which != "medium" && which != "high")
+            return false;
+        g.settings.apply(which == "low"      ? vf::game::Preset::Low
+                         : which == "medium" ? vf::game::Preset::Medium
+                                             : vf::game::Preset::High);
+        changed();
+    } else if (action.rfind("renderer ", 0) == 0 && at == GameScreen::Options) {
+        if (!g.settings.setRenderer(action.substr(9)))
+            return false;
+        changed();
+    } else if (action.rfind("toggle ", 0) == 0) {
+        bool* flag = g.settings.option(action.substr(7));
+        if (!flag)
+            return false;
+        *flag = !*flag;
+        changed();
+    } else {
+        return false;
+    }
+    return true;
+}
+
+void App::updateGame(float dt)
+{
+    GameRuntime& g = m_game;
+    if (g.scripted)
+        dt = 1.0f / 60.0f; // a script replays identically at any frame rate
+    if (!m_layers.loaded() || g.reloadPending) {
+        double dx = 0, dy = 0;
+        m_window.getMouseDelta(dx, dy);
+        return;
+    }
+    if (!g.worldReady) {
+        gamePlacePlayer();
+        // A save without its terrain file (deleted, or moved aside as
+        // unreadable by the overlay loader) must get the game's own world
+        // changes back: the marks and the lamps' state.
+        std::error_code ec;
+        if (!std::filesystem::exists(g.saveDir + "/" + vf::game::kEditsFile, ec))
+            g.prepareWorld = true;
+        if (g.prepareWorld) {
+            gamePrepareWorld();
+        } else {
+            // lamps lit in the save: the start-up light set may predate them
+            vkDeviceWaitIdle(m_ctx.device());
+            uploadLightSources();
+        }
+        gameUpdateTorch();
+        return;
+    }
+    g.time += dt;
+    // time stands still on the title, in the menus and during the intro
+    if (g.screen == GameScreen::Playing || g.screen == GameScreen::Win) {
+        g.state.advanceClock(g.data.clock, dt);
+        gameApplyClock();
+    }
+    GameKeys keys = g.scripted ? gameScriptKeys(dt) : gamePollKeys();
+    if (g.quit)
+        return;
+    const bool useEdge = keys.use && !g.prevUse;
+    const bool torchEdge = keys.torch && !g.prevTorch;
+    const bool pauseEdge = keys.pause && !g.prevPause;
+    const bool jumpEdge = keys.jump;
+    const bool fullscreenEdge = keys.fullscreen && !g.prevFullscreen;
+    g.prevUse = keys.use;
+    g.prevTorch = keys.torch;
+    g.prevPause = keys.pause;
+    g.prevFullscreen = keys.fullscreen;
+    if (fullscreenEdge)
+        gameMenu("toggle fullscreen");
+
+    if (pauseEdge) {
+        if (g.screen == GameScreen::Playing) {
+            g.screen = GameScreen::Paused;
+            gameSave();
+        } else if (g.screen == GameScreen::ConfirmNew) {
+            gameMenu("no");
+        } else if (g.screen == GameScreen::Options) {
+            gameMenu("back");
+        } else if (g.screen != GameScreen::Title) {
+            g.screen = GameScreen::Playing;
+        }
+    } else if (g.screen == GameScreen::Intro && (useEdge || jumpEdge)) {
+        gameMenu("begin");
+        return; // the key that closed the panel does nothing else
+    } else if (g.screen == GameScreen::Title && useEdge) {
+        gameMenu("continue");
+        return;
+    }
+    // Losing the window pauses, so a captured pointer is never held hostage.
+    // A script needs no pointer and must not take the user's.
+    const bool interactive = !g.headless && !g.scripted;
+    const bool focused = glfwGetWindowAttrib(m_window.handle(), GLFW_FOCUSED) != 0;
+    if (interactive && g.screen == GameScreen::Playing && !focused)
+        g.screen = GameScreen::Paused;
+
+    const bool capture = interactive && focused && g.screen == GameScreen::Playing;
+    if (m_window.mouseCaptured() != capture)
+        m_window.setMouseCaptured(capture);
+    ImGuiIO& io = ImGui::GetIO();
+    if (capture)
+        io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
+    else
+        io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
+    double dx = 0, dy = 0;
+    m_window.getMouseDelta(dx, dy);
+    if (capture)
+        vf::Camera::applyLook(m_camera.yaw, m_camera.pitch, float(dx), float(dy));
+
+    if (g.screen == GameScreen::Playing) {
+        vf::game::PlayerInput in;
+        in.move = keys.move;
+        in.run = keys.run;
+        in.jump = keys.jump;
+        in.yaw = m_camera.yaw;
+        const float walkedBefore = g.player.walked;
+        const vf::voxel::SolidTest solid = gameSolid(g.player.pos);
+        // geometry can arrive around the body (a layer hot-reload): lift it out
+        if (vf::game::boxBlocked(solid, g.player.pos, g.data.player.radius,
+                                 g.data.player.height))
+            g.player.unstick(solid, g.data.player);
+        g.player.step(solid, in, g.data.player, dt);
+        g.player.pos.x = std::clamp(g.player.pos.x, -kEdgeOfWorld, kEdgeOfWorld);
+        g.player.pos.z = std::clamp(g.player.pos.z, -kEdgeOfWorld, kEdgeOfWorld);
+        if (g.player.pos.y < kFallenOut) {
+            spdlog::warn("game: fell out of the world - back to the start");
+            gameReturnToStart();
+        }
+        if (!m_args.camSet)
+            m_camera.pos = g.player.eyePos(g.data.player);
+        gameFootsteps(glm::length(keys.move) > 0.1f, keys.run, walkedBefore, dt);
+        gameFindTargets();
+        if (useEdge)
+            gameUse();
+        if (torchEdge && g.state.can("torch")) {
+            g.state.torchOn = !g.state.torchOn;
+            g.audio.play("click");
+            spdlog::info("game: torch {}", g.state.torchOn ? "on" : "off");
+        }
+        g.digCooldown -= dt;
+        if (keys.dig && g.digCooldown <= 0.0f && !g.reloadPending) {
+            gameDig();
+            g.digCooldown = kDigCooldown;
+        }
+        g.autosaveIn -= dt;
+        if (g.autosaveIn <= 0.0f)
+            gameSave();
+        for (GameMessage& m : g.messages)
+            m.ttl -= dt;
+        std::erase_if(g.messages, [](const GameMessage& m) { return m.ttl <= 0.0f; });
+        if (g.winDelay >= 0.0f && !g.reloadPending) {
+            g.winDelay -= dt;
+            if (g.winDelay < 0.0f)
+                g.screen = GameScreen::Win;
+        }
+    }
+    g.prevDig = keys.dig;
+    g.gullIn -= dt;
+    if (g.gullIn <= 0.f) {
+        g.gullIn = 5.f + 7.f * std::abs(std::sin(g.time * 12.9f));
+        const bool near = std::any_of(
+            m_microBehaviours.begin(), m_microBehaviours.end(),
+            [&](const vf::voxel::MicroBehaviour& b) {
+                return b.active && b.kind == vf::voxel::MicroBehaviour::Kind::Soar &&
+                       glm::distance(b.pivot + b.offset, m_camera.pos) < 35.f;
+            });
+        if (near && g.screen == GameScreen::Playing)
+            g.audio.play("gull");
+    }
+    // surf is louder near the water
+    const float above = std::max(0.0f, g.player.pos.y - g.data.player.waterLevel);
+    g.audio.loop("waves", 0.12f + 0.45f * std::clamp(1.0f - above / 8.0f, 0.0f, 1.0f));
+    g.audio.setVolume(g.screen == GameScreen::Playing ? 1.0f : 0.4f);
+    gameUpdateTorch();
+}
+
+void App::shutdownGame()
+{
+    GameRuntime& g = m_game;
+    if (!g.active)
+        return;
+    gameSave();
+    m_overlayWriter.flush();
+    g.audio.shutdown();
+    if (g.scripted && !g.script.passed) {
+        if (!g.script.finished)
+            spdlog::error("game script: FAIL - the run ended before the script did");
+        g.exitStatus = 1;
+    }
+}
+
+} // namespace app
+} // namespace vf

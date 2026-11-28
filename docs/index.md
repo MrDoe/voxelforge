@@ -21,6 +21,10 @@ pixel-level zooms and measured timings.*
 
 1. [Getting started](getting-started.md) — build, bake assets, controls, troubleshooting
 
+**I want to play the game**
+
+1. [Game mode](game.md) — start Castaway with `./play.sh`; controls, options, saves
+
 **I want to drive the world with AI**
 
 1. [AI editing](ai-editing.md) — chat backend config, MCP server protocol and tool reference
@@ -43,6 +47,8 @@ pixel-level zooms and measured timings.*
 | document | audience | contents |
 |---|---|---|
 | [`getting-started.md`](getting-started.md) | users, new devs | requirements, build, asset bake, controls, headless modes, troubleshooting |
+| [`game.md`](game.md) | players, game authors | `--game`, Castaway, controls, saves, the `game.json` format, scenery lights, wind and moving objects, `test-game` |
+| [`lighthouse_isle.md`](lighthouse_isle.md) | scenery authors | the LighthouseIsle landform, objects, animals and re-baking |
 | [`architecture.md`](architecture.md) | contributors | data flow, per-module responsibilities, synthesis pipeline, hot-reload model, frame loop |
 | [`world-format.md`](world-format.md) | contributors | VXW v1 binary spec, `VoxelRecord`, manifest schema, layer merge semantics, `worldfile` API |
 | [`rendering.md`](rendering.md) | contributors | descriptor/bindings, `GpuWorld` handle encoding, brick packing, push block, textures, shading overview |

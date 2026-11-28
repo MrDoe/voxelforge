@@ -171,6 +171,13 @@ the temporary scenery. `test_store` separately pins that an above-water
 emissive stamp creates one cluster while an identical submerged stamp creates
 none.
 
+**Currently failing:** the night-time SSR sky is now dimmed, and this check's
+`project()` is turned 180 degrees, so its "floor" region lies on the hillside
+above the panel. It passed on the daytime sky reflected there and now reports
+"open emissive reflection is not visible". With the sign corrected the
+visibility test passes and the wall-leak limit fails, as it also does without
+the dimming; the region and limit still have to be decided.
+
 ## Test groups
 
 | Group | Use for | Includes |
@@ -186,6 +193,7 @@ none.
 | `test-effects` | SSAO/post effects | full SSAO check + fast variant + reflection/occlusion check |
 | `test-textures` | atlas/material textures | full texture check + fast variant + emissive reflection check |
 | `test-fog` | volumetric fog | full fog check + fast variant |
+| `test-game` | game mode (`src/game/`, `src/audio/`, `src/app/game/`, `game.json`, LighthouseIsle) | game unit tests + `game_check.py` (scripted play-through; fails if a scenery file changes) |
 | `test-smoke` | quick cross-area sanity | all fast variants; `test-fast` is an alias |
 
 The CTest entries remain individually discoverable with `ctest -N`, but they

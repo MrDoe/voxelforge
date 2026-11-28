@@ -221,6 +221,19 @@ bool App::microFootprintBlocked(int index, glm::vec3 offset, int* why)
         return true;
     }
 
+    // The player is an obstacle too: an animal must not walk into the body
+    // and shove it onto its back.
+    if (m_game.active) {
+        const glm::vec3 p = m_game.player.pos;
+        const float reach = radius + m_game.data.player.radius;
+        if (std::abs(p.y - (ground > -1e8f ? ground : lo.y)) < 1.8f &&
+            (p.x - cx) * (p.x - cx) + (p.z - cz) * (p.z - cz) < reach * reach) {
+            if (why)
+                *why = 3;
+            return true;
+        }
+    }
+
     // Test just above the object's own base: low enough to catch a fence or
     // the foot of a wall, high enough that the heightfield it stands on is
     // never the thing that refuses the step.
@@ -237,9 +250,9 @@ bool App::microFootprintBlocked(int index, glm::vec3 offset, int* why)
     // Any staged Move/Rotate preview switches the filter OFF, because
     // microFieldSolidAt then applies a transform this box does not model -
     // and a preview only exists during a drag, where the extra tests cost
-    // nothing that matters. Over 16 micro objects the filter also gives up
+    // nothing that matters. Over 32 micro objects the filter also gives up
     // (the sample array is fixed) rather than silently dropping one.
-    constexpr size_t kMaxCand = 16;
+    constexpr size_t kMaxCand = 32; // = the micro pass's world limit
     size_t cand[kMaxCand];
     int candN = 0;
     const bool preview = m_moveStaged || m_moving || m_rotating ||

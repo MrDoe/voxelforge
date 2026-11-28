@@ -136,6 +136,8 @@ int App::grassCardLayerAt(float x, float z, int /*hintMat*/,
 
 bool App::rebuildGrassCards()
 {
+    const auto wind = vf::voxel::worldfile::loadWindTuning(m_manifestPath);
+    m_furPass.setWind(wind.strength, wind.headingDeg);
     if ((m_renderFlags & (1 << 13)) == 0) {
         m_grassCardsCache.clear();
         m_furPass.setGrassCards({});

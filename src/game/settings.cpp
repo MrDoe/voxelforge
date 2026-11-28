@@ -1,0 +1,165 @@
+#include "game/settings.hpp"
+
+#include "game/json.hpp"
+#include "voxel/worldfile.hpp"
+
+#include <spdlog/spdlog.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <filesystem>
+
+namespace fs = std::filesystem;
+
+namespace vf::game {
+
+namespace {
+
+struct Switch {
+    const char* name;
+    bool Settings::* field;
+    int flag; // render-flag bit this switch owns, 0 = not a render flag
+};
+
+constexpr Switch kSwitches[] = {
+    { "fullscreen", &Settings::fullscreen, 0 },
+    { "shadows", &Settings::shadows, 1 << 1 },
+    { "ao", &Settings::ao, 1 << 0 },
+    { "ssao", &Settings::ssao, 1 << 6 },
+    { "reflections", &Settings::reflections, 1 << 5 },
+    { "detail", &Settings::detail, 1 << 7 },
+    { "grass", &Settings::grass, 1 << 13 },
+    { "grassShadows", &Settings::grassShadows, 1 << 14 },
+    { "taa", &Settings::taa, 0 },
+    { "fog", &Settings::fog, 0 },
+    { "motionBlur", &Settings::motionBlur, 0 },
+    { "depthOfField", &Settings::depthOfField, 0 },
+};
+
+constexpr Renderer kRenderers[] = { Renderer::Surfels, Renderer::Voxels,
+                                    Renderer::Gaussians };
+
+} // namespace
+
+const char* rendererName(Renderer r)
+{
+    switch (r) {
+    case Renderer::Surfels: return "surfels";
+    case Renderer::Voxels: return "voxels";
+    case Renderer::Gaussians: return "3dgs";
+    }
+    return "surfels";
+}
+
+bool* Settings::option(const std::string& name)
+{
+    for (const Switch& s : kSwitches)
+        if (name == s.name)
+            return &(this->*s.field);
+    return nullptr;
+}
+
+bool Settings::setRenderer(const std::string& name)
+{
+    for (Renderer r : kRenderers)
+        if (name == rendererName(r)) {
+            renderer = r;
+            return true;
+        }
+    return false;
+}
+
+void Settings::apply(Preset p)
+{
+    const bool medium = p != Preset::Low, high = p == Preset::High;
+    shadows = true;
+    ao = true;
+    ssao = medium;
+    reflections = medium;
+    detail = medium;
+    grass = medium;
+    grassShadows = high;
+    taa = high;
+    fog = false;
+    motionBlur = false;
+    depthOfField = false;
+}
+
+int Settings::renderFlags(int base) const
+{
+    for (const Switch& s : kSwitches) {
+        if (!s.flag)
+            continue;
+        base = this->*s.field ? base | s.flag : base & ~s.flag;
+    }
+    return base;
+}
+
+std::string Settings::toJson() const
+{
+    Json root = Json::makeObject();
+    for (const Switch& s : kSwitches)
+        root.set(s.name, Json::makeBool(this->*s.field));
+    root.set("renderer", Json::makeString(rendererName(renderer)));
+    root.set("exposure", Json::makeNumber(exposure));
+    return root.dump();
+}
+
+bool Settings::fromJson(const std::string& text)
+{
+    Json root;
+    std::string err;
+    if (!Json::parse(text, root, err) || root.type != Json::Type::Object)
+        return false;
+    for (const Switch& s : kSwitches)
+        if (const Json* v = root.find(s.name))
+            this->*s.field = v->boolean(this->*s.field);
+    if (const Json* v = root.find("renderer"))
+        setRenderer(v->str());
+    if (const Json* v = root.find("exposure"))
+        exposure = std::clamp(float(v->num(exposure)), 0.5f, 2.0f);
+    return true;
+}
+
+bool saveSettings(const std::string& file, const Settings& s)
+{
+    std::error_code ec;
+    fs::create_directories(fs::path(file).parent_path(), ec);
+    const std::string tmp = vf::voxel::worldfile::tempPathFor(file);
+    std::FILE* f = std::fopen(tmp.c_str(), "wb");
+    if (!f) {
+        spdlog::error("game: cannot write '{}'", tmp);
+        return false;
+    }
+    const std::string text = s.toJson();
+    bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
+    ok = (std::fclose(f) == 0) && ok;
+    if (ok)
+        fs::rename(tmp, file, ec);
+    if (!ok || ec) {
+        spdlog::error("game: saving '{}' failed", file);
+        fs::remove(tmp, ec);
+        return false;
+    }
+    return true;
+}
+
+bool loadSettings(const std::string& file, Settings& s)
+{
+    std::FILE* f = std::fopen(file.c_str(), "rb");
+    if (!f)
+        return false;
+    std::string text;
+    char buf[2048];
+    size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0)
+        text.append(buf, n);
+    std::fclose(f);
+    if (!s.fromJson(text)) {
+        spdlog::warn("game: '{}' cannot be read - using the defaults", file);
+        return false;
+    }
+    return true;
+}
+
+} // namespace vf::game

@@ -1012,8 +1012,8 @@ layout(std140, set = 0, binding = 25) uniform LightUBO {
     vec4 lightColorIntensity[256]; // x/y/z = linear-ish colour, w = intensity
     int  lightCount;
     int  lightK;   // per-pixel nearest-K, 1..8 (CPU-clamped)
-    int  _lightPad1;
-    int  _lightPad2;
+    int  lightBodyCm; // the shadow ray stops this far short of a light (cm)
+    int  lightDayDimPct; // share of a lamp that open daylight removes
 } lights;
 
 // Defined later by common_svo.glsl / common_splat.glsl.
@@ -1041,10 +1041,22 @@ float aoShEnclosure(float ao, float sh)
     return clamp((1.0 - ao) * (1.0 - sh), 0.0, 1.0);
 }
 
-vec3 applyLights(vec3 p, vec3 n, vec3 V, vec2 reflRough, vec3 alb)
+// How much of a lamp's light is left once daylight has taken its share: all of
+// it at night and in enclosed space, 1 - lightDayDimPct in the open under a
+// high sun. The ramp follows the sun's height, so lamps come on gradually
+// through the evening.
+float lampGain(float enclosed)
+{
+    float day = smoothstep(0.0, 0.35, kSunDir.y);
+    return 1.0 - float(lights.lightDayDimPct) * 0.01 * day * (1.0 - enclosed);
+}
+
+vec3 applyLights(vec3 p, vec3 n, vec3 V, vec2 reflRough, vec3 alb,
+                 float enclosed)
 {
     int count = clamp(lights.lightCount, 0, 256);
-    if (count <= 0)
+    float gain = lampGain(enclosed);
+    if (count <= 0 || gain <= 0.0)
         return vec3(0.0);
     // Adjustable cost control: shade at most K nearest in-range lights.
     // Phase 1 is pure ALU (distance + facing); only the K winners pay the
@@ -1104,10 +1116,12 @@ vec3 applyLights(vec3 p, vec3 n, vec3 V, vec2 reflRough, vec3 alb)
         // reading the sun march has when the bit is clear.
         float vis = 1.0;
         if ((gRenderFlags & 2) != 0) {
+            // a lamp's own glass and post must not shadow what is under it
+            float reach = max(dist - float(lights.lightBodyCm) * 0.01, 0.06);
 #ifdef SPLAT_BACKEND
-            vis = lightVisibilitySPlat(ro, l, dist);
+            vis = lightVisibilitySPlat(ro, l, reach);
 #else
-            vis = lightVisibilitySvo(ro, l, dist);
+            vis = lightVisibilitySvo(ro, l, reach);
 #endif
         }
         if (vis <= 0.0)
@@ -1117,7 +1131,7 @@ vec3 applyLights(vec3 p, vec3 n, vec3 V, vec2 reflRough, vec3 alb)
                         lights.lightColorIntensity[i].w;
         total += (alb * ndl * 0.55 + spec * ndl) * colLight * atten * vis;
     }
-    return total;
+    return total * gain;
 }
 
 // 3-tap analytic-sky irradiance: full hemisphere integral approximated by

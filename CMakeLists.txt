@@ -44,6 +44,16 @@ if(NOT glm_POPULATED)
     target_include_directories(vf_glm INTERFACE ${glm_SOURCE_DIR})
 endif()
 
+FetchContent_Declare(miniaudio GIT_REPOSITORY https://github.com/mackron/miniaudio.git
+                     GIT_TAG 0.11.21 GIT_SHALLOW TRUE)
+FetchContent_GetProperties(miniaudio)
+if(NOT miniaudio_POPULATED)
+    FetchContent_Populate(miniaudio)
+    add_library(vf_miniaudio INTERFACE)
+    target_include_directories(vf_miniaudio SYSTEM INTERFACE ${miniaudio_SOURCE_DIR})
+    target_link_libraries(vf_miniaudio INTERFACE ${CMAKE_DL_LIBS})
+endif()
+
 FetchContent_Declare(vma GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git
                      GIT_TAG v3.1.0 GIT_SHALLOW TRUE)
 FetchContent_GetProperties(vma)
@@ -109,6 +119,15 @@ target_include_directories(vf_core PUBLIC src PRIVATE ${CMAKE_CURRENT_SOURCE_DIR
 target_compile_definitions(vf_core PUBLIC
     VOXELFORGE_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
 target_link_libraries(vf_core PUBLIC vf_glm spdlog::spdlog vf_platform)
+
+# ---- game logic (pure: no Vulkan, no window; unit-tested directly) -------------
+add_library(vf_game STATIC src/game/json.cpp
+                          src/game/game_data.cpp
+                          src/game/player.cpp
+                          src/game/game_state.cpp src/game/dig.cpp src/game/settings.cpp
+                          src/audio/synth.cpp)
+target_include_directories(vf_game PUBLIC src)
+target_link_libraries(vf_game PUBLIC vf_core)
 
 # ---- heightmap + world assets ---------------------------------------------------
 # Name of the shipped default scenery. Keep in sync with
@@ -236,6 +255,7 @@ add_custom_target(vf_shaders ALL DEPENDS ${VF_SHADER_SPVS})
 
 # ---- app ------------------------------------------------------------------------
 add_executable(voxelforge
+    # game mode: app/game/ over the pure rules in the vf_game library
     src/app/main.cpp
     src/app/chat_ui.cpp
     # One translation unit per subsystem; see src/app/app.hpp for the map.
@@ -248,6 +268,7 @@ add_executable(voxelforge
     src/app/world/store_overlay.cpp
     src/app/world/surfel_stream.cpp
     src/app/world/micro_objects.cpp
+    src/app/world/lamps.cpp
     src/app/world/ui_settings.cpp
     src/app/textures/texture_bindings.cpp
     src/app/edit/live_edit.cpp
@@ -281,10 +302,15 @@ add_executable(voxelforge
     src/app/frame/record_fx.cpp
     src/app/frame/record_studio.cpp
     src/app/frame/selftest.cpp
-    src/app/frame/profiler.cpp)
+    src/app/frame/profiler.cpp
+    src/app/game/game_mode.cpp
+    src/app/game/game_hud.cpp
+    src/app/game/game_script.cpp
+    src/audio/audio_engine.cpp)
 target_compile_definitions(voxelforge PRIVATE
     VOXELFORGE_SHADER_DIR="${CMAKE_CURRENT_BINARY_DIR}/shaders")
-target_link_libraries(voxelforge PRIVATE vf_render vf_core imgui_core)
+target_link_libraries(voxelforge PRIVATE vf_render vf_game vf_core imgui_core
+                                         vf_miniaudio)
 add_dependencies(voxelforge vf_shaders)
 add_custom_target(world DEPENDS ${VF_HEIGHTMAP_PNG} ${VF_WORLD_LAYERS})
 
@@ -299,6 +325,9 @@ add_executable(vf_tests tests/main.cpp tests/test_camera.cpp
                         tests/test_box_select.cpp tests/test_micro.cpp
                         tests/test_collision.cpp tests/test_selector.cpp
                         tests/test_mcp_tools.cpp tests/test_mcp_builders.cpp
+                        tests/test_game_data.cpp tests/test_game_player.cpp
+                        tests/test_game_state.cpp tests/test_game_dig.cpp
+                        tests/test_game_audio.cpp tests/test_game_settings.cpp
                         # The app's pure leaf logic, compiled in directly: before
                         # the src/app split these lived in the same translation
                         # unit as main() and could not be reached from a test.
@@ -308,7 +337,7 @@ add_executable(vf_tests tests/main.cpp tests/test_camera.cpp
                         src/app/chat_ui.cpp
                         src/ai/ollama_client.cpp
                         tests/test_app_opencode.cpp)
-target_link_libraries(vf_tests PRIVATE vf_core vf_doctest imgui_core)
+target_link_libraries(vf_tests PRIVATE vf_game vf_core vf_doctest imgui_core)
 target_compile_definitions(vf_tests PRIVATE DOCTEST_CONFIG_NO_MULTITHREADING)
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 set(GROUP_GATE ${CMAKE_CURRENT_SOURCE_DIR}/tests/group_gate.py)
@@ -333,6 +362,19 @@ add_test(NAME unit_worldfile_tests
 add_test(NAME unit_app_tests
     COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} unit,app
             $<TARGET_FILE:vf_tests> --source-file=*test_app_*)
+
+# Game mode: the pure rules (vf_tests) and the scripted headless playthrough.
+add_test(NAME unit_game_tests
+    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} unit,game
+            $<TARGET_FILE:vf_tests> --source-file=*test_game_*)
+add_test(NAME game_check
+    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} game
+            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/game_check.py
+            $<TARGET_FILE:voxelforge>)
+set_tests_properties(unit_game_tests
+    PROPERTIES LABELS "unit;game" SKIP_RETURN_CODE 77)
+set_tests_properties(game_check
+    PROPERTIES LABELS "game" SKIP_RETURN_CODE 77)
 
 # vf_mcp v2 functional gates: scratch scenery, hermetic /tmp overlays. They
 # invoke the tools over stdio and the app headlessly, so they need vf_mcp AND
@@ -585,6 +627,8 @@ vf_add_test_group(app vf_tests)
 vf_add_test_group(surfel vf_tests voxelforge)
 vf_add_test_group(store vf_tests voxelforge)
 vf_add_test_group(world vf_tests)
+# Game mode (--game): unit rules + tests/game_check.py.
+vf_add_test_group(game vf_tests voxelforge)
 vf_add_test_group(mcp vf_mcp voxelforge)
 vf_add_test_group(live-edit vf_tests voxelforge)
 # Brush preview only (no unit binary needed - it is all rendered frames).

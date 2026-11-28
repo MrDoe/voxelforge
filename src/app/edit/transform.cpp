@@ -231,13 +231,8 @@ void App::refreshPreviewLights()
             return;
         // Preview ended: splat rejoins the base set the SVO pass never left.
         ensureDerivedBase();
-        const int budget = std::clamp(m_lightBudget, 1, vf::voxel::kMaxLights);
         vf::voxel::LightUBO ubo{};
-        const std::vector<vf::voxel::LightSource> noAuthored;
-        vf::voxel::fillLightUBO(noAuthored, m_derivedClusters, budget, ubo,
-                                false);
-        ubo.perPixelK =
-            std::clamp(m_lightK, 1, vf::voxel::worldfile::kLightKMax);
+        fillSceneLights(m_derivedClusters, ubo, false);
         m_splatPass.setLights(ubo);
         m_microSvoPass.setLights(ubo);
         m_furPass.setLights(ubo);
@@ -264,11 +259,8 @@ void App::refreshPreviewLights()
             }
         }
     }
-    const int budget = std::clamp(m_lightBudget, 1, vf::voxel::kMaxLights);
     vf::voxel::LightUBO ubo{};
-    const std::vector<vf::voxel::LightSource> noAuthored;
-    vf::voxel::fillLightUBO(noAuthored, shifted, budget, ubo, false);
-    ubo.perPixelK = std::clamp(m_lightK, 1, vf::voxel::worldfile::kLightKMax);
+    fillSceneLights(shifted, ubo, false);
     // The world SVO backend ignores the world geometry preview, so it keeps
     // the base set. Splat, micro and fur all can show the preview and receive
     // the shifted set. Shadows follow for free: the direct term marches

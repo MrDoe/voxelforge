@@ -203,6 +203,12 @@ void App::applyWorldReload()
     m_liveEditor.clear();
     m_overlayLoaded = false;
     loadStoreOverlay();
+    if (m_game.active) {
+        // The lights above were derived before the overlay came back, so a
+        // lamp the game switched on would glow without lighting anything.
+        uploadLightSources();
+        m_game.reloadPending = false; // game mode waits for this swap
+    }
     rescanWorldLayers(); // layers dropped into the scenery while running show up too
     // Keep m_rotateLayer alive across the rebuild: it is the selected
     // interaction target, not a transient mouse-down state.

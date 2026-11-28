@@ -115,6 +115,68 @@ int MicroRig::boneAt(glm::vec3 p) const
 }
 
 
+MicroRig makeFlyerRig(const MicroField& field)
+{
+    MicroRig out;
+    if (field.size3() == 0 || field.solidMax.x < field.solidMin.x)
+        return out;
+    const glm::vec3 lo = field.origin + glm::vec3(field.solidMin) * field.voxel;
+    const glm::vec3 hi = field.origin + glm::vec3(field.solidMax + 1) * field.voxel;
+    const glm::vec3 c = 0.5f * (lo + hi);
+    const float half = 0.5f * (hi.x - lo.x);
+    const float body = 0.12f * half;
+
+    // where the body and the wing plates sit, from their own cells
+    float bodyY = 0.f, wingY = 0.f, wingLo = 1e30f, wingHi = -1e30f;
+    int bodyN = 0, wingN = 0;
+    for (int z = field.solidMin.z; z <= field.solidMax.z; ++z)
+        for (int y = field.solidMin.y; y <= field.solidMax.y; ++y)
+            for (int x = field.solidMin.x; x <= field.solidMax.x; ++x) {
+                if (!field.solid[field.idx(x, y, z)])
+                    continue;
+                const glm::vec3 p = field.origin + (glm::vec3(x, y, z) + 0.5f) * field.voxel;
+                const float dx = std::abs(p.x - c.x);
+                if (dx < body) {
+                    bodyY += p.y;
+                    ++bodyN;
+                } else if (dx > 0.4f * half) {
+                    wingY += p.y;
+                    wingLo = std::min(wingLo, p.z);
+                    wingHi = std::max(wingHi, p.z);
+                    ++wingN;
+                }
+            }
+    if (!bodyN || !wingN)
+        return out;
+    bodyY /= float(bodyN);
+    wingY /= float(wingN);
+    const float wingZ = 0.5f * (wingLo + wingHi);
+
+    out.center = c;
+    out.forward = glm::vec3(0.f, 0.f, 1.f);
+    out.length = hi.z - lo.z;
+    MicroBone spine;
+    spine.role = BoneRole::Spine;
+    spine.a = glm::vec3(c.x, bodyY, lo.z);
+    spine.b = glm::vec3(c.x, bodyY, hi.z);
+    spine.radius = std::max(body, 2.f * field.voxel);
+    spine.name = "spine";
+    spine.id = 1;
+    out.bones.push_back(spine);
+    for (const float side : { -1.f, 1.f }) {
+        MicroBone w;
+        w.role = BoneRole::Wing;
+        w.parent = 0;
+        w.a = glm::vec3(c.x + side * body, wingY, wingZ);
+        w.b = glm::vec3(c.x + side * half, wingY, wingZ);
+        w.radius = std::max(0.25f * (wingHi - wingLo + field.voxel), 2.f * field.voxel);
+        w.name = "wing";
+        w.id = uint32_t(out.bones.size() + 1);
+        out.bones.push_back(w);
+    }
+    return out;
+}
+
 bool deriveMicroRig(const MicroField& field, MicroRig& out)
 {
     out = MicroRig();
@@ -385,6 +447,7 @@ bool deriveMicroRig(const MicroField& field, MicroRig& out)
             case BoneRole::Tail:  out.bones[i].name = "tail";  break;
             case BoneRole::Neck:  out.bones[i].name = "neck" + std::to_string(b.parent); break;
             case BoneRole::Leg:   out.bones[i].name = "leg" + std::to_string(b.legIndex); break;
+            case BoneRole::Wing:  out.bones[i].name = "wing"; break;
         }
     }
 
@@ -477,6 +540,7 @@ bool readMicroRigCache(const std::string& path, MicroRig& out, uint64_t layerSiz
                     case BoneRole::Tail:  out.bones[i].name = "tail";  break;
                     case BoneRole::Neck:  out.bones[i].name = "neck";  break;
                     case BoneRole::Leg:   out.bones[i].name = "leg" + std::to_string(out.bones[i].legIndex); break;
+                    case BoneRole::Wing:  out.bones[i].name = "wing"; break;
                 }
                 // The ORDER is part of the format: a bone's parent must come
                 // BEFORE it, because the chain is composed in one forward
@@ -618,6 +682,7 @@ BoneRole parseRole(const std::string& s) {
     if (s == "head") return BoneRole::Head;
     if (s == "tail") return BoneRole::Tail;
     if (s == "neck") return BoneRole::Neck;
+    if (s == "wing") return BoneRole::Wing;
     return BoneRole::Spine;
 }
 
@@ -628,6 +693,7 @@ const char* roleName(BoneRole r) {
         case BoneRole::Head:  return "head";
         case BoneRole::Tail:  return "tail";
         case BoneRole::Neck:  return "neck";
+        case BoneRole::Wing:  return "wing";
     }
     return "spine";
 }
@@ -720,6 +786,7 @@ bool readMicroRigOverride(const std::string& path, MicroRig& out,
                 case BoneRole::Tail:  out.bones[i].name = "tail";  break;
                 case BoneRole::Neck:  out.bones[i].name = "neck";  break;
                 case BoneRole::Leg:   out.bones[i].name = "leg" + std::to_string(out.bones[i].legIndex); break;
+                case BoneRole::Wing:  out.bones[i].name = "wing"; break;
             }
         }
     }

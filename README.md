@@ -5,6 +5,9 @@ AI build for you — without touching source code. Everything is data: terrain,
 objects, and anything the AI places live in `.vxw` files that hot-reload while
 the program runs.
 
+A scenery can also be played as a first-person game: see
+[Castaway](#castaway-the-game).
+
 Two renderers ship side by side. The default is a Gaussian-surfel rasterizer
 (smooth, fast, the one you'll actually look at); the other is a chunked SVO
 sphere tracer kept as the pixel reference. Press `F` to flip between them on
@@ -52,7 +55,32 @@ nothing to install by hand. The asset bake is a separate step on purpose — see
 [Getting started](docs/getting-started.md) for requirements, build options and
 the one-shot `start.sh` launcher.
 
-## Controls
+## Castaway, the game
+
+Voxelforge runs games that are defined by data in a scenery folder. The first
+one, **Castaway**, plays on LighthouseIsle: you wash ashore in the evening and
+have to light the lighthouse before a passing ship is gone. How to get there is
+yours to find out.
+
+```sh
+./play.sh               # build if needed, continue or start the game
+./play.sh --new-game    # set the current save aside and start over
+./play.sh --windowed    # stay in a window (the game opens in fullscreen)
+```
+
+| input | action |
+|---|---|
+| `WASD` or arrows, mouse | walk, look |
+| `Shift` / `Space` | run / jump, swim up |
+| `E` or `Enter` | pick up, use |
+| left mouse button (held) | dig, once you have the tool for it |
+| `L` | torch, once you have one |
+| `Esc` / `F11` | pause menu / fullscreen |
+
+The main menu also holds the display and rendering options. Saves, options, the
+`game.json` format and testing are described in [Game mode](docs/game.md).
+
+## Editor controls
 
 | input | action |
 |---|---|
@@ -98,8 +126,11 @@ Full developer documentation lives in [`docs/`](docs/index.md):
 | doc | contents |
 |---|---|
 | [`docs/getting-started.md`](docs/getting-started.md) | build, asset bake, controls, headless modes, troubleshooting |
+| [`docs/game.md`](docs/game.md) | game mode and Castaway: playing, saves, the `game.json` format, testing |
 | [`docs/architecture.md`](docs/architecture.md) | data flow, module tour, synthesis & hot-reload model |
 | [`docs/world-format.md`](docs/world-format.md) | VXW binary spec, manifest schema, layer merge rules |
+| [`docs/sceneries.md`](docs/sceneries.md) | scenery folders and how to switch between them |
+| [`docs/lighthouse_isle.md`](docs/lighthouse_isle.md) | the island scenery: landform, objects, animals, re-baking |
 | [`docs/rendering.md`](docs/rendering.md) | GPU contract: handles, brick packing, push block, textures |
 | [`docs/rendering-comparison.md`](docs/rendering-comparison.md) | surfels vs SVO side by side: screenshots, zooms, timings |
 | [`docs/ai-editing.md`](docs/ai-editing.md) | chat backend, tool normalization, MCP protocol reference |

@@ -226,7 +226,8 @@ void App::drawPanelAnimate()
                           rig.bones[i].role == vf::voxel::BoneRole::Spine ? "spine" :
                           rig.bones[i].role == vf::voxel::BoneRole::Leg ? "leg" :
                           rig.bones[i].role == vf::voxel::BoneRole::Head ? "head" :
-                          rig.bones[i].role == vf::voxel::BoneRole::Tail ? "tail" : "neck");
+                          rig.bones[i].role == vf::voxel::BoneRole::Tail ? "tail" :
+                          rig.bones[i].role == vf::voxel::BoneRole::Wing ? "wing" : "neck");
             if (ImGui::Selectable(label, sel))
                 m_studio.selectedBone = (int)i;
         }

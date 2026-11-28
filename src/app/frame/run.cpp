@@ -203,6 +203,8 @@ int App::run(const Args& args)
                          vf::voxel::scenery::root() + "/world.json");
         return 1;
     }
+    if (!initGame())
+        return 1;
     if (!initWindow(args)) {
         spdlog::critical("window init failed");
         return 1;
@@ -238,6 +240,8 @@ int App::run(const Args& args)
     // Seed the seen-snapshots from the ACTUAL post-env state: a live apply
     // then only follows a real file change, never re-wins over an env flag.
     resetUiSettingsState();
+    if (m_game.active)
+        gameInitSettings(); // the player's choices win over the scenery's
 
     auto last = std::chrono::steady_clock::now();
     while (!m_window.shouldClose()) {
@@ -320,15 +324,26 @@ int App::run(const Args& args)
         // see the same value for the same frame, so it travels in fx instead
         // of each slice re-reading io.WantTextInput while the UI is rebuilt
         // in between.
-        fx.textCaptures = updateCamera(dt);
-        processInput(fx.textCaptures, rotateLiveTest);
-        runPostInputTestHooks(testRotateLive);
-        updateBrushPreview();
-        handleHotkeys(fx.textCaptures, fx.headlessRun);
+        if (m_game.active) {
+            // game mode owns input: no editor camera, brush or hotkeys
+            fx.textCaptures = false;
+            updateGame(dt);
+            if (m_game.quit)
+                break;
+        } else {
+            fx.textCaptures = updateCamera(dt);
+            processInput(fx.textCaptures, rotateLiveTest);
+            runPostInputTestHooks(testRotateLive);
+            updateBrushPreview();
+            handleHotkeys(fx.textCaptures, fx.headlessRun);
+        }
 
         FrameSync& fr = waitFrameSlot();
-        const int rc = fx.headlessRun ? recordHeadlessFrame(fr)
-                                      : recordInteractiveFrame(fr, fx);
+        // VF_HUD_SHOT needs the interactive path (it draws the UI); in an
+        // automated run that path renders into the unmapped window.
+        const int rc = fx.headlessRun && !fx.hudShotFrame
+                           ? recordHeadlessFrame(fr)
+                           : recordInteractiveFrame(fr, fx);
         if (rc == kFrameDone)
             continue;
         if (rc == kFrameExit)
@@ -340,6 +355,7 @@ int App::run(const Args& args)
     }
 
     vkDeviceWaitIdle(m_ctx.device());
+    shutdownGame();
     if (m_uiSampler) {
         vkDestroySampler(m_ctx.device(), m_uiSampler, nullptr);
         m_uiSampler = VK_NULL_HANDLE;
@@ -348,7 +364,7 @@ int App::run(const Args& args)
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
     destroy();
-    return 0;
+    return m_game.exitStatus;
 }
 
 } // namespace app

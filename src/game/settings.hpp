@@ -1,0 +1,50 @@
+#pragma once
+// The player's display settings: fullscreen and the live rendering options of
+// the Options menu. Kept next to the saves (never in the scenery's manifest),
+// so starting a new game keeps them.
+#include <string>
+
+namespace vf::game {
+
+enum class Preset { Low, Medium, High };
+
+// How the world is drawn: Gaussian surfels, the voxel raymarcher, or the 3DGS
+// transmittance composite over the surfels.
+enum class Renderer { Surfels, Voxels, Gaussians };
+// The name in settings.json and scripts: "surfels", "voxels", "3dgs".
+const char* rendererName(Renderer r);
+
+struct Settings {
+    Renderer renderer = Renderer::Surfels;
+    bool fullscreen = true;
+    bool shadows = true;
+    bool ao = true;          // ambient occlusion
+    bool ssao = true;        // contact shading
+    bool reflections = true;
+    bool detail = true;      // surface detail normals
+    bool grass = true;       // grass and leaf cards
+    bool grassShadows = true;
+    bool taa = false;        // temporal anti-aliasing
+    bool fog = false;        // volumetric mist
+    bool motionBlur = false;
+    bool depthOfField = false;
+    float exposure = 1.15f;  // brightness
+
+    // The switch a name in settings.json / a script refers to; null if none.
+    bool* option(const std::string& name);
+    // False for an unknown name; the renderer then stays as it is.
+    bool setRenderer(const std::string& name);
+    void apply(Preset p); // quality only: not the renderer
+    // `base` with the bits these options own set from them (see the shader's
+    // render flags).
+    int renderFlags(int base) const;
+
+    std::string toJson() const;
+    // False for text that is not a JSON object; the values then stay as they are.
+    bool fromJson(const std::string& text);
+};
+
+bool saveSettings(const std::string& file, const Settings& s); // temp + rename
+bool loadSettings(const std::string& file, Settings& s);
+
+} // namespace vf::game

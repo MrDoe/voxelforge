@@ -23,6 +23,11 @@ public:
     void getMouseDelta(double& dx, double& dy) const;
     glm::ivec2 framebufferSize() const;
 
+    // Borderless-style fullscreen on the monitor the window is on, at its
+    // current video mode; false returns to the previous window.
+    void setFullscreen(bool on);
+    bool fullscreen() const { return glfwGetWindowMonitor(m_window) != nullptr; }
+
     bool resized() const { return m_resized; }
     void clearResized() { m_resized = false; }
 
@@ -37,6 +42,7 @@ private:
     GLFWwindow* m_window = nullptr;
     bool m_resized = false;
     bool m_mouseCaptured = false;
+    int m_windowX = 80, m_windowY = 80, m_windowW = 1600, m_windowH = 900;
     mutable double m_lastMouseX = 0.0, m_lastMouseY = 0.0;
 };
 

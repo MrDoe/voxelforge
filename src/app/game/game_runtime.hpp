@@ -1,0 +1,103 @@
+#pragma once
+// The live state of game mode, held by App as `m_game`. The rules live in
+// src/game/ (pure, unit-tested); the files in src/app/game/ connect them to
+// the engine:
+//   game_mode.cpp    start-up, the per-frame update, interaction and effects
+//   game_hud.cpp     what is drawn over the view, and the menus
+//   game_script.cpp  a scripted, deterministic playthrough (VF_GAME_SCRIPT)
+#include "audio/audio_engine.hpp"
+#include "game/game_state.hpp"
+#include "game/settings.hpp"
+
+#include <glm/glm.hpp>
+
+#include <string>
+#include <vector>
+
+namespace vf {
+namespace app {
+
+enum class GameScreen { Title, Intro, Playing, Paused, ConfirmNew, Options, Win };
+
+// What the player is asking for this frame. Movement is held state; the
+// actions are edges the update consumes once.
+struct GameKeys {
+    glm::vec2 move { 0.f };
+    bool run = false, jump = false;
+    bool use = false, dig = false, torch = false, pause = false;
+    bool fullscreen = false;
+};
+
+// One scripted playthrough (see game_script.cpp for the commands).
+struct GameScript {
+    struct Step {
+        int line = 0;
+        std::string text;
+    };
+    std::vector<Step> steps;
+    size_t at = 0;
+    float elapsed = 0.f;   // simulated seconds in the current step
+    int tick = 0;          // frames in the current step
+    int count = 0;         // repetitions done (dig N)
+    glm::vec2 lastPos { 0.f };
+    float stuckFor = 0.f;
+    bool finished = false;
+    bool passed = false;
+};
+
+struct GameMessage {
+    std::string text;
+    float ttl = 0.f;
+};
+
+struct GameRuntime {
+    bool active = false;
+    bool worldReady = false;  // the player has been placed in the loaded world
+    bool prepareWorld = false;// a new game still has to paint beacon + marks
+    bool quit = false;
+    int exitStatus = 0;
+
+    vf::game::GameData data;
+    vf::game::GameState state;
+    vf::game::Player player;
+    std::string root;         // scenery folder
+    std::string saveDir;
+
+    GameScreen screen = GameScreen::Intro;
+    // where Options and "start over?" return to
+    GameScreen optionsBack = GameScreen::Paused;
+    GameScreen confirmBack = GameScreen::Paused;
+    bool started = false;     // there is progress to continue
+    vf::game::Settings settings;
+    std::string settingsFile;
+    bool prevFullscreen = false;
+    // crosshair targets, refreshed every playing frame
+    std::string targetItem, targetInteract, prompt;
+    std::vector<GameMessage> messages;
+    std::string winText;
+
+    // input edges
+    bool prevUse = false, prevDig = false, prevTorch = false, prevPause = false;
+    float digCooldown = 0.f;
+    float stepAccum = 0.f;    // metres walked since the last footstep
+    float autosaveIn = 5.f;
+    float gullIn = 3.f;       // seconds until a nearby gull calls again
+    float time = 0.f;
+    bool wasInWater = false;
+    float winDelay = -1.f;    // seconds until the win panel, < 0 = none
+
+    // a sun change asked for a world reload that has not landed yet
+    bool reloadPending = false;
+    // light upload bookkeeping (torch over the base set)
+    uint64_t lightSerial = 0;
+    bool torchApplied = false;
+
+    GameScript script;
+    bool scripted = false;
+    bool headless = false;
+
+    vf::audio::AudioEngine audio;
+};
+
+} // namespace app
+} // namespace vf

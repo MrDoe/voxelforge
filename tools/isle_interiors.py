@@ -13,8 +13,8 @@ each mesh building:
   3. write isle_interiors: a stone FOOTING under every building (v3 rule:
      the landscape bakes no pads — each building brings its own base), house
      floor rug, hearth + ember fire, table, stools, bed, chest, shelf,
-     hanging lamp; barn hay mounds + barrels + crates + lantern; windmill
-     sacks, wallot gear, ladder. Furniture is placed from the measured
+     hanging lamp; barn hay mounds + barrels + crates + lantern. (The wind
+     pump is authored whole by isle_nature.py.) Furniture is placed from the measured
      interior center.
 
 Also owns the manifest "lights" key: authored lights fill the UBO before
@@ -200,33 +200,6 @@ def main():
                           amp=9, s=50)
         L.put(c[0], c[1] + 9, c[2], WHITEHOT, (255, 240, 218), refl=40,
               rough=150, s=51)
-
-    # ---------------- windmill ---------------------------------------------
-    b = bounds_of("isle_windmill")
-    if b:
-        cx = (b["x"][0] + b["x"][1]) / 2.0
-        cz = (b["z"][0] + b["z"][1]) / 2.0
-        fy = b["y"][0] + 0.10
-        cut_door("isle_windmill", cx, b["y"][0], b["z"][0], 0.5, 1.9)
-        footing(L, b, fy, 60)
-        pts["windmill"] = (cx, cz, fy)
-        for k, (sx, sz) in enumerate([(cx - 1.0, cz + 0.8), (cx + 0.9, cz + 1.0),
-                                      (cx + 0.3, cz - 1.0)]):
-            c = cell(sx, fy, sz)
-            L.blob(c[0], c[1] + 2, c[2], 3.0, THATCH, (176, 158, 116),
-                   squash=0.8, amp=10, s=60 + k)   # flour sacks
-        c = cell(cx, fy + 2.2, cz)
-        for dx in range(-6, 7):                     # wallot gear ring
-            for dz in range(-6, 7):
-                dd = math.hypot(dx, dz)
-                if 4.5 < dd <= 6.2:
-                    L.put(c[0] + dx, c[1], c[2] + dz, WOOD, (86, 64, 40), s=64)
-        for dy in range(-14, 0):                    # upright axle below
-            L.put(c[0], c[1] + dy, c[2], WOOD, (78, 58, 38), s=65)
-        for dy in range(0, 26):                     # ladder to the loft
-            L.put(c[0] - 9, c[1] + dy, c[2] + 6, WOOD, (92, 70, 46), s=66)
-            if dy % 5 == 0:
-                L.put(c[0] - 8, c[1] + dy, c[2] + 6, WOOD, (92, 70, 46), s=67)
 
     L.write()
 

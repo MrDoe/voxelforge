@@ -19,12 +19,16 @@
 //              overlays, and the gizmo screen maths
 //   frame/     startup, the frame loop and its slices, the headless capture
 //              path, the photorealism chain, the selftest, the profiler
+//   game/      game mode (--game): the first-person update, interaction, HUD
+//              and the scripted playthrough over the rules in src/game/
 //
 // frame/run.cpp is the orchestrator; every other file is one slice it calls. The
 // member groups below are labelled with the file that defines them, so a state
 // you need to change always names its home.
 
+#include "app/game/game_runtime.hpp"
 #include "core/camera.hpp"
+#include "game/dig.hpp"
 #include "core/log.hpp"
 #include "platform/window.hpp"
 #include "rhi/context.hpp"
@@ -893,6 +897,13 @@ private:
     // (microsecond lookups, always current); only exposed, above-water
     // emissive cells are legal point-light sources.
     std::vector<vf::voxel::VoxelField::EmissiveCluster> m_derivedClusters;
+    // lamps among the micro objects, and the scenery's lamp tuning (lamps.cpp)
+    std::vector<vf::voxel::VoxelField::EmissiveCluster> m_microClusters;
+    vf::voxel::worldfile::LampTuning m_lampTuning;
+    void collectMicroEmitters(const std::vector<glm::vec3>& emission);
+    int fillSceneLights(
+        const std::vector<vf::voxel::VoxelField::EmissiveCluster>& world,
+        vf::voxel::LightUBO& ubo, bool warn);
     std::vector<int> m_lastChangedChunks;
     // Preview overlay state (refreshPreviewLights): true while the splat
     // pass holds the shifted set and the SVO pass the base set. Cleared by
@@ -1328,6 +1339,59 @@ public:
     // applyEditLive() — the SAME path the GUI brush uses — so undo, surfel /
     // SVO patches, height-texture and water follow without a second truth.
     void consumeMcpIntents();
+
+    // ---- game mode (game/*.cpp) --------------------------------------------
+    GameRuntime m_game;
+    // Micro layers that exist only for this run (game props), appended to the
+    // manifest's by loadMicroObjects.
+    std::vector<vf::voxel::worldfile::WorldLayer> m_extraMicroLayers;
+    std::vector<std::string> m_microBehaviourKeys; // parallel to m_microBehaviours
+    // layer name -> replacement file and behaviour (broken machines in game mode)
+    struct MicroOverride {
+        std::string file, behaviour;
+    };
+    std::map<std::string, MicroOverride> m_microOverrides;
+    // The light set the world derived last; game mode puts the torch over it.
+    vf::voxel::LightUBO m_baseLights {};
+    uint64_t m_baseLightsSerial = 0;
+    // Before the world loads: read game.json and the save slot. False = abort.
+    bool initGame();
+    // The frame slice that replaces camera, editor input and hotkeys.
+    void updateGame(float dt);
+    void shutdownGame();
+    void drawGameHud(); // game/game_hud.cpp
+    bool gameRefreshProps();
+    void gameReloadMicro();
+    void gameApplyClock();
+    // Read the saved display settings over the engine's own values and apply
+    // them; every change is applied and saved at once.
+    void gameInitSettings();
+    void gameApplySettings();
+    // What a menu button (or a scripted "menu ..." command) does. False for an
+    // action that does not exist on the current screen.
+    bool gameMenu(const std::string& action);
+    void drawGameOptions();
+    vf::game::CellQuery gameCellQuery();
+    vf::voxel::SolidTest gameSolid(glm::vec3 feet);
+    void gamePlacePlayer();
+    void gameCommit(std::vector<vf::voxel::StoreEdit>& edits);
+    void gamePaintRegion(const std::string& id, bool lit);
+    void gamePrepareWorld();
+    void gameSave();
+    void gameMessage(const std::string& text);
+    void gameApply(const std::vector<vf::game::Effect>& effects);
+    void gameFindTargets();
+    // Base centres (raised to mid-height) of loose items nearby and in sight.
+    std::vector<glm::vec3> gameVisibleItems();
+    void gameUse();
+    void gameDig();
+    void gameReturnToStart();
+    void gameNewGame();
+    GameKeys gamePollKeys();
+    void gameFootsteps(bool moving, bool run, float walkedBefore, float dt);
+    void gameUpdateTorch();
+    bool gameLoadScript(const char* path); // game/game_script.cpp
+    GameKeys gameScriptKeys(float dt);
     };
 
 } // namespace app

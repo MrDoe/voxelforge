@@ -64,6 +64,13 @@ layout(set = 0, binding = 14, rgba16f) uniform highp image2D uOutGNorm;
 // camera sails straight past a vase half a metre away and the trace reports a
 // miss. Returning the exact box distance makes the outside case a valid
 // conservative step instead.
+// How far a posed surface can leave the object's rest box: a swinging wing or
+// a bowing neck reaches out, a rigid object does not.
+float microReach(int w)
+{
+    return int(wt.uWorlds[w].bones.x) > 0 ? 0.45 : 0.0;
+}
+
 float microMapWorld(int w, vec3 p, float voxel, int gridN, uint gridBase)
 {
     // The field lives in the BAKED frame, so the live transform previews map
@@ -85,6 +92,16 @@ float microMapWorld(int w, vec3 p, float voxel, int gridN, uint gridBase)
     // would deform a point that is not deformed (see microWorldIsMesh).
     if (!microWorldIsMesh(w)) {
         p = microShadeToBaked(w, p);
+        // Beyond everything a pose can reach, the distance to that box is
+        // answer enough - and costs no bone maths.
+        const float reach = microReach(w);
+        if (reach > 0.0) {
+            const vec3 away = max(wt.uWorlds[w].lo.xyz - reach - p,
+                                  p - wt.uWorlds[w].hi.xyz - reach);
+            const float d = length(max(away, vec3(0.0)));
+            if (d > 0.0)
+                return max(d, 1e-4);
+        }
         // The SKELETON: the field is the REST POSE, so the animated surface is
         // found by sampling through the bone's INVERSE rotation. The bone of a
         // point is the bone whose segment is nearest it.
@@ -297,6 +314,10 @@ bool microSurface(vec3 p, vec3 rd, out vec3 albedo, out vec2 rr, out uint matId)
         // bone matters here too: the material lookup is a lookup in the
         // REST POSE's grid, so the point has to be unboned as well.
         vec3 rest = microShadeToBaked(w, p);
+        const float reach = microReach(w) + 0.02;
+        if (any(lessThan(rest, wt.uWorlds[w].lo.xyz - reach)) ||
+            any(greaterThan(rest, wt.uWorlds[w].hi.xyz + reach)))
+            continue;
         rest = microUnbone(w, rest, microBoneAt(w, rest));
         if (microCellAppearance(w, rest, microDirToBaked(w, rd), albedo, rr, matId))
             return true;
@@ -340,12 +361,26 @@ bool microTrace(vec3 ro, vec3 rd, float tMax, out float tHit, out int outWorld)
         // floor big enough to overshoot, the sample never lands inside the
         // object and the hit is never detected.
         const float minStep = 0.25 * voxel;
+        // March only the stretch of the ray that can touch this world: its box,
+        // grown by the pose's reach, in the baked frame. Most pixels miss it
+        // altogether, and a distant object is reached without spending the
+        // step budget on the empty air in front of it.
+        const float grow = microReach(w) + 2.0 * voxel;
+        const vec3 bo = microShadeToBaked(w, ro);
+        const vec3 inv = 1.0 / microDirToBaked(w, rd);
+        const vec3 ta = (wt.uWorlds[w].lo.xyz - grow - bo) * inv;
+        const vec3 tb = (wt.uWorlds[w].hi.xyz + grow - bo) * inv;
+        const vec3 tn = min(ta, tb), tf = max(ta, tb);
+        const float tEnter = max(max(tn.x, tn.y), tn.z);
+        const float tExit = min(min(tf.x, tf.y), tf.z);
+        if (tExit < max(tEnter, 0.0) || tEnter > bestT)
+            continue;
         if (microMapWorld(w, ro, voxel, gridN, gridBase) < 0.0)
             continue; // the camera is inside this world; it cannot be seen
-        float t = minStep;
+        float t = max(tEnter, minStep);
         float prevT = t;
         for (int i = 0; i < 128; ++i) {
-            if (t > bestT)
+            if (t > bestT || t > tExit)
                 break;
             const float d = microMapWorld(w, ro + rd * t, voxel, gridN, gridBase);
             // STRICTLY INSIDE, not "within eps of the surface". Outside the
@@ -578,10 +613,11 @@ vec3 shadeMicroLit(int w, vec3 p, vec3 occlP, vec3 n, vec3 rd, vec3 alb, vec2 rr
     amb += moonLight(n, ao) * skyAmb;
     vec3 irr = irradianceVolume(p);
     float fold = clamp(-n.y, 0.0, 1.0);
-    vec3 bounce = any(greaterThan(irr, vec3(0.0)))
-                      ? alb * irr * (0.3 + 0.7 * ao) * skyAmb
-                      : (alb * 0.65 + vec3(0.10, 0.09, 0.07)) * fold *
-                            (0.3 + 0.7 * ao) * skyAmb;
+    // daylight takes the lamps' share of the bounce too, back to the stand-in
+    vec3 standIn = (alb * 0.65 + vec3(0.10, 0.09, 0.07)) * fold;
+    vec3 bounce = (any(greaterThan(irr, vec3(0.0)))
+                       ? mix(standIn, alb * irr, lampGain(enclosed))
+                       : standIn) * (0.3 + 0.7 * ao) * skyAmb;
     vec3 V = -rd;
     vec3 hv = normalize(kSunDir + V);
     float vdh = max(dot(V, hv), 0.0);
@@ -602,7 +638,7 @@ vec3 shadeMicroLit(int w, vec3 p, vec3 occlP, vec3 n, vec3 rd, vec3 alb, vec2 rr
         col += sunCol() * causticAt(p.xz, pc.misc.y) * ndl * sh * 0.25 *
                exp(-depth * 0.55);
     }
-    col += applyLights(p, n, V, rr, alb);
+    col += applyLights(p, n, V, rr, alb, enclosed);
     col += emissiveTerm(p, n, mId, alb);
     return col;
 }

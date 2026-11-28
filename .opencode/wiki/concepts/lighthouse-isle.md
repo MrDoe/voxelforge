@@ -142,8 +142,10 @@ repo's own `fetch_textures.py` pattern (mean-matched to the palette identity).
 The isle is the testbed for the photoreal flags: scenery-local photo albedo
 via its own manifest `textures` table (resolved by `scenery::resolveShared`
 before the shared library), wet-shoreline soil (render bit 12), backlit
-foliage transmission (bit 11), the emissive lighthouse lantern auto-deriving a
-point light ([[concepts/enclosed-space-lighting]]), auto-exposure and
+foliage transmission (bit 11), the emissive lighthouse lamp deriving a point
+light ([[concepts/enclosed-space-lighting]]; true since the 2026-11-28 tower
+rebuild - before it the lantern glass was sealed inside a solid shell and never
+glowed), auto-exposure and
 linear-HDR FX. Hero flags: `VF_RENDER_FLAGS=2559 VF_AUTOEXPOSE=1 VF_LINEAR_FX=1`.
 
 Removing one of the ~44 trees from the dense `isle_forest` /

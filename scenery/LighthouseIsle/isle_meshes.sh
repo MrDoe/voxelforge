@@ -19,7 +19,6 @@ V=build/vf_mesh2vox
 
 $V models/isle_house.obj     --out isle_house     --fit 7.6  --ground -12,-6    --rot-y 18  --shell
 $V models/isle_barn.obj      --out isle_barn      --fit 8.0  --ground -8.5,-2.5 --rot-y 6   --shell
-$V models/isle_windmill.obj  --out isle_windmill  --fit 8.5  --ground 18,-2     --rot-y 200 --shell
 $V models/isle_sailing.obj   --out isle_sailing   --fit 15   --at 35,-1.3,-13   --rot-y 55  --shell
 $V models/isle_rowboat.obj   --out isle_rowboat   --fit 3.2  --at -0.7,-1.15,-23.6 --rot-y 25 --shell
 
@@ -36,7 +35,7 @@ python3 tools/isle_interiors.py
 # records" remap line means the mapping MOVED, not that it worked.
 O=scenery/LighthouseIsle/bin/isle_opendoor
 S=scenery/LighthouseIsle
-for f in isle_house isle_barn isle_windmill isle_sailing isle_rowboat; do
+for f in isle_house isle_barn isle_sailing isle_rowboat; do
     $O $S/$f.vxw --remap 10,16 --remap 22,7
 done
 

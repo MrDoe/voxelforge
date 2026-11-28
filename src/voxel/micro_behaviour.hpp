@@ -25,11 +25,35 @@
 
 #include <glm/glm.hpp>
 
+#include <string>
 #include <vector>
 
 namespace vf::voxel {
 
 struct MicroBehaviour {
+    // WHAT KIND of motion. A grazer walks the ground and minds obstacles (all
+    // of the above); a spinner turns about an axis through its centre (a
+    // windmill rotor); a soarer circles in the air, flapping now and then.
+    enum class Kind { Grazer, Spin, Soar };
+    Kind kind = Kind::Grazer;
+    glm::vec3 spinAxis { 0.f, 0.f, 1.f };
+    float turnRate = 0.f;   // Spin: radians per second
+    float orbit = 0.f;      // Soar: the circle's radius (m), flown at `speed`
+    float startAngle = 0.f; // Soar: where on the circle it starts (rad)
+    float angle = 0.f;      // Spin / Soar: the current turn (rad)
+    float airTime = 0.f;    // Spin / Soar: seconds in motion
+
+    bool rigid = false;        // no skeleton: the body moves as one piece
+    bool followGround = false; // walks down slopes as well as up
+
+    // Configure from a manifest "behaviour" string:
+    //   grazer [speed radius stride]
+    //   scuttle speed radius       (a small rigid walker, e.g. a crab)
+    //   spin ax ay az degreesPerSecond
+    //   soar radius speed [startDegrees]
+    // False when it names no motion performed here.
+    bool configure(const std::string& spec);
+
     enum class State {
         Walk,   // it wanders, with a gait
         Graze,  // it has stopped and is grazing
@@ -180,6 +204,8 @@ struct MicroBehaviour {
 
     // Advance by dt seconds and recompute the transform.
     void update(float dt);
+    // The Spin / Soar part of update().
+    void updateAirborne(float dt);
 
     // The GAIT: the legs swing in diagonal pairs, the head nods, the tail
     // sways. It is driven by the rig's roles, so it works on any rig - an

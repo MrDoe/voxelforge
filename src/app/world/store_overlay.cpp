@@ -14,8 +14,19 @@ namespace app {
 
 // Live-edit store overlay path: assets/runtime_edits.vxw, overridable so
 // headless checks can keep a session's painting untouched (VF_OVERLAY_PATH).
+namespace {
+std::string g_overlayOverride; // see setOverlayPathOverride
+}
+
+void setOverlayPathOverride(const std::string& path)
+{
+    g_overlayOverride = path;
+}
+
 std::string overlayPath()
 {
+    if (!g_overlayOverride.empty())
+        return g_overlayOverride;
     if (const char* p = getenv("VF_OVERLAY_PATH"); p && *p)
         return p;
     // the live-edit session belongs to the CURRENT scenery
@@ -94,7 +105,7 @@ void App::loadStoreOverlay()
     // shot). Saving is then BLOCKED when the skipped file is the default one:
     // the writer persists only this run's edits, so the first stroke used to
     // replace the whole unloaded session. VF_OVERLAY_PATH re-enables saving.
-    if (getenv("VF_NO_OVERLAY")) {
+    if (getenv("VF_NO_OVERLAY") && g_overlayOverride.empty()) {
         const char* ov = getenv("VF_OVERLAY_PATH");
         if (!(ov && *ov) && std::filesystem::exists(path, ec))
             m_overlaySaveBlocked = true;

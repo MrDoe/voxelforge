@@ -82,7 +82,8 @@ void App::pollWorldAndTextures(float dt)
     // vf_mcp live-lane intents run AFTER any reload so a stamp always edits
     // the freshly adopted store, never a stale one. They go through
     // applyEditLive — the GUI brush's own implementation.
-    if (m_layers.loaded())
+    // (not in game mode: intents are editor commands and write result files)
+    if (m_layers.loaded() && !m_game.active)
         consumeMcpIntents();
 
     // texture hot-swap: a picker edit (write world.json + re-upload) or an

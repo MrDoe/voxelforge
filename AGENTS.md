@@ -791,7 +791,7 @@ one costs a whole turn, because the bad call is rejected before any work runs.
 - Build first with `ninja -C build`, then run only the focused group(s) that
   cover the changed files: `ninja -C build test-unit`, `test-app`, `test-surfel`,
   `test-store`, `test-world`, `test-live-edit`, `test-visual`, `test-effects`,
-  `test-textures`, `test-fog`, `test-preview`, `test-micro`, or `test-smoke`
+  `test-textures`, `test-fog`, `test-preview`, `test-micro`, `test-game`, or `test-smoke`
   (`test-fast` is an alias).
   **Never run bare `ctest --test-dir build` or an all-tests target.** All CTest
   entries are guarded by `tests/group_gate.py`; without an explicitly enabled
@@ -992,6 +992,38 @@ one costs a whole turn, because the bad call is rejected before any work runs.
 - `tools/heightmap_gen.cpp` — offline baker; classifies terrain materials
   against lattice geometry (`latSlope`) so baked materials match what the GPU
   renders. `tools/scene_slice.cpp` — ASCII cross-sections of the field.
+
+## Game mode — `--game` (docs/game.md)
+- `./play.sh` runs Castaway on LighthouseIsle. Rules are pure and unit-tested in
+  `src/game/` (+ `src/audio/synth.cpp`), library `vf_game`; the engine binding is
+  `src/app/game/`. `frame/run.cpp` calls `updateGame` INSTEAD of `updateCamera`,
+  `processInput`, the brush preview and the hotkeys, so a new editor input path
+  needs no game guard - but anything run outside that branch does.
+- Everything scenery-specific is `scenery/<name>/game.json` (the data-only rule
+  applies). Game props are run-only micro layers (`App::m_extraMicroLayers`),
+  never `world.json` entries.
+- **Game mode must not touch editor data**: terrain edits go to the save slot via
+  `setOverlayPathOverride`, MCP intents are not consumed, and
+  `tests/game_check.py` fails if any file in the scenery changes.
+- Edits go through `commitStoreEdits` + `finishStroke` + `queueOverlaySave`
+  (`App::gameCommit`). A world reload (new game; a clockless sun change) sets
+  `m_game.reloadPending`, which holds the game until `applyWorldReload` has
+  re-applied the overlay; nothing may be saved from the old store meanwhile.
+- The day clock moves only `m_sunDir` (`gameApplyClock`); baked sun shadows stay
+  those of the load.
+- The torch is prepended to `App::m_baseLights` and uploaded to all four light
+  consumers; set `m_baseLights`/`m_baseLightsSerial` wherever a derived light
+  set is uploaded. Every light upload goes through `App::fillSceneLights`
+  (`app/world/lamps.cpp`), which adds the micro objects' lamps.
+- Lamps the game switches are world `regions` (emissive material swapped) and
+  `machines` (a micro layer swapped for its dark file).
+- Micro tracing must stay bounded: `microTrace` only marches the stretch of a
+  ray that can touch a world's box, and far points skip bone maths. Marching
+  every world from the camera cost 90 ms a frame with 25 objects.
+- Water-volume cells must encode a distance of at least 1 (`layered_world.cpp`):
+  0 reads as solid and the water marker (mat 9) then glows after a live edit.
+- Gate: `ninja -C build test-game`. Moving props or buildings of the isle means
+  updating the waypoints in `tests/game/castaway.script`.
 
 ## Micro-voxel objects — separate SVO worlds
 - A high-detail object (a 30 cm vase at 5 mm) gets **its own lattice, its own

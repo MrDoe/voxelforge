@@ -50,6 +50,14 @@ struct Args {
     // Overrides the last-used pointer WITHOUT writing it (a CLI run is not
     // a switch; the interactive app keeps its own memory).
     std::string scenery;
+    // --game: play the scenery's game.json (first person) instead of editing.
+    // --new-game: set the current save slot aside and start over (implies
+    // --game).
+    bool game = false;
+    bool newGame = false;
+    // --windowed keeps the game in a window; an explicit --width/--height does
+    // too.
+    bool windowed = false;
 };
 
 Args parseArgs(int argc, char** argv);

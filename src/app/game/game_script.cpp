@@ -1,0 +1,301 @@
+// A scripted playthrough: VF_GAME_SCRIPT=<file>, one command per line. It
+// drives the same per-frame input the keyboard does, with a fixed 60 Hz step,
+// so a headless run (--game --smoke N) can prove a quest is completable on
+// foot. The run ends with "game script: PASS" or "game script: FAIL line N"
+// and the exit status follows.
+//
+//   walk X Z [TIMEOUT]     steer there on foot (jumps when stuck)
+//   teleport X Y Z         move the feet (set-up only)
+//   lookat X Y Z           aim the view at a point
+//   use                    press the use key
+//   dig N                  N spade strokes
+//   clock HH:MM            set the time of day (expect clock FROM TO)
+//   menu ACTION            press a menu button (expect setting NAME on|off,
+//                          expect renderer surfels|voxels|3dgs)
+//   torch                  press the torch key
+//   pause                  press the menu key (opens / closes the menu)
+//   wait SECONDS
+//   settle                 wait for a pending world reload
+//   newgame                the menu's "New game" (follow with settle, use)
+//   log                    print the player's position and the prompt
+//   expect flag F | noflag F | near X Z R | height LO HI | prompt TEXT |
+//          noprompt | resource NAME MIN | nodig | screen NAME |
+//          solid X Y Z | air X Y Z | material X Y Z M |
+//          light X Y Z R | nolight X Y Z R   (a lamp shining within R)
+#include "app/app.hpp"
+
+#include "app/ui/sun_time.hpp"
+#include "game/dig.hpp"
+
+#include <spdlog/spdlog.h>
+
+#include <cmath>
+#include <fstream>
+#include <sstream>
+
+namespace vf {
+namespace app {
+
+namespace {
+
+const char* screenName(GameScreen s)
+{
+    switch (s) {
+    case GameScreen::Title: return "title";
+    case GameScreen::Options: return "options";
+    case GameScreen::Intro: return "intro";
+    case GameScreen::Playing: return "playing";
+    case GameScreen::Paused: return "paused";
+    case GameScreen::ConfirmNew: return "confirm";
+    case GameScreen::Win: return "win";
+    }
+    return "?";
+}
+
+} // namespace
+
+bool App::gameLoadScript(const char* path)
+{
+    std::ifstream in(path ? path : "");
+    if (!in) {
+        spdlog::critical("game script: cannot open '{}'", path ? path : "");
+        return false;
+    }
+    std::string line;
+    for (int n = 1; std::getline(in, line); ++n) {
+        if (const size_t hash = line.find('#'); hash != std::string::npos)
+            line.erase(hash);
+        if (line.find_first_not_of(" \t\r") != std::string::npos)
+            m_game.script.steps.push_back({ n, line });
+    }
+    spdlog::info("game script: {} steps from '{}'", m_game.script.steps.size(), path);
+    return true;
+}
+
+GameKeys App::gameScriptKeys(float dt)
+{
+    GameRuntime& g = m_game;
+    GameScript& s = g.script;
+    GameKeys keys;
+    if (s.finished)
+        return keys;
+    if (s.at >= s.steps.size()) {
+        s.finished = s.passed = true;
+        g.quit = true;
+        spdlog::info("game script: PASS ({} steps)", s.steps.size());
+        return keys;
+    }
+    const GameScript::Step step = s.steps[s.at];
+    std::istringstream is(step.text);
+    std::string cmd;
+    is >> cmd;
+    const glm::vec3 feet = g.player.pos;
+    bool done = false;
+    std::string failure;
+
+    if (cmd == "walk") {
+        glm::vec2 target(0.f);
+        float timeout = 30.f;
+        is >> target.x >> target.y;
+        if (!is)
+            failure = "walk needs X Z";
+        is >> timeout;
+        const glm::vec2 d = target - glm::vec2(feet.x, feet.z);
+        if (failure.empty() && glm::length(d) < 0.3f) {
+            done = true;
+        } else if (failure.empty() && s.elapsed > timeout) {
+            failure = "did not arrive";
+        } else if (failure.empty()) {
+            m_camera.yaw = std::atan2(d.y, d.x);
+            m_camera.pitch = 0.f;
+            keys.move = { 0.f, 1.f };
+            keys.run = glm::length(d) > 2.5f;
+            if (s.tick == 0)
+                s.lastPos = { feet.x, feet.z };
+            s.stuckFor += dt;
+            if (s.stuckFor > 0.8f) {
+                if (glm::distance(s.lastPos, glm::vec2(feet.x, feet.z)) < 0.2f)
+                    keys.jump = true;
+                s.lastPos = { feet.x, feet.z };
+                s.stuckFor = 0.f;
+            }
+            if (g.player.inWater)
+                keys.jump = true; // swim up and over the shore
+        }
+    } else if (cmd == "teleport") {
+        glm::vec3 p(0.f);
+        is >> p.x >> p.y >> p.z;
+        g.player = {};
+        g.player.pos = p;
+        m_camera.pos = g.player.eyePos(g.data.player);
+        done = bool(is);
+        if (!done)
+            failure = "teleport needs X Y Z";
+    } else if (cmd == "lookat") {
+        glm::vec3 p(0.f);
+        is >> p.x >> p.y >> p.z;
+        const glm::vec3 d = p - g.player.eyePos(g.data.player);
+        m_camera.yaw = std::atan2(d.z, d.x);
+        m_camera.pitch = std::clamp(
+            std::atan2(d.y, std::sqrt(d.x * d.x + d.z * d.z)), -1.55f, 1.55f);
+        // one frame to aim, so the next command sees the new target
+        done = s.tick >= 1;
+        if (!is)
+            failure = "lookat needs X Y Z";
+    } else if (cmd == "use") {
+        keys.use = s.tick == 1;
+        done = s.tick >= 2;
+    } else if (cmd == "torch") {
+        keys.torch = s.tick == 1;
+        done = s.tick >= 2;
+    } else if (cmd == "pause") {
+        keys.pause = s.tick == 1;
+        done = s.tick >= 2;
+    } else if (cmd == "dig") {
+        int n = 1;
+        is >> n;
+        if (g.digCooldown <= 0.f && s.count < n) {
+            keys.dig = true;
+            ++s.count;
+        }
+        done = s.count >= n && !keys.dig && g.digCooldown <= 0.f;
+    } else if (cmd == "wait") {
+        float t = 0.f;
+        is >> t;
+        done = s.elapsed >= t;
+    } else if (cmd == "menu") {
+        std::string action;
+        std::getline(is >> std::ws, action);
+        done = gameMenu(action);
+        if (!done)
+            failure = "no such menu action on this screen";
+    } else if (cmd == "clock") {
+        std::string at;
+        float hours = 0.f;
+        is >> at;
+        done = parseSunTime(at.c_str(), hours);
+        if (done) {
+            g.state.clock = hours;
+            gameApplyClock();
+        } else {
+            failure = "clock needs HH:MM";
+        }
+    } else if (cmd == "newgame") {
+        gameNewGame();
+        done = true;
+    } else if (cmd == "settle") {
+        done = !g.reloadPending && g.worldReady && s.tick >= 10;
+    } else if (cmd == "log") {
+        spdlog::info("game script: at {:.2f} {:.2f} {:.2f} screen {} prompt \"{}\"",
+                     feet.x, feet.y, feet.z, screenName(g.screen), g.prompt);
+        done = true;
+    } else if (cmd == "expect") {
+        std::string what, arg;
+        is >> what;
+        bool ok = false;
+        if (what == "flag" || what == "noflag") {
+            is >> arg;
+            ok = g.state.has(arg) == (what == "flag");
+        } else if (what == "near") {
+            glm::vec2 c(0.f);
+            float r = 0.f;
+            is >> c.x >> c.y >> r;
+            ok = glm::distance(c, glm::vec2(feet.x, feet.z)) <= r;
+        } else if (what == "height") {
+            float lo = 0.f, hi = 0.f;
+            is >> lo >> hi;
+            ok = feet.y >= lo && feet.y <= hi;
+        } else if (what == "prompt") {
+            std::getline(is >> std::ws, arg);
+            ok = !arg.empty() && g.prompt.find(arg) != std::string::npos;
+        } else if (what == "noprompt") {
+            ok = g.prompt.empty();
+        } else if (what == "resource") {
+            int min = 0;
+            is >> arg >> min;
+            const auto it = g.state.resources.find(arg);
+            ok = it != g.state.resources.end() && it->second >= min;
+        } else if (what == "clock") {
+            std::string from, to;
+            float lo = 0.f, hi = 0.f;
+            is >> from >> to;
+            ok = parseSunTime(from.c_str(), lo) && parseSunTime(to.c_str(), hi) &&
+                 g.state.clock >= lo - 1e-3f && g.state.clock <= hi + 1e-3f;
+            if (!ok) {
+                char now[8] = "";
+                formatSunTime(g.state.clock, now, sizeof(now));
+                spdlog::info("game script: it is {}", now);
+            }
+        } else if (what == "nodig") {
+            ok = g.state.resources.empty();
+        } else if (what == "solid" || what == "air" || what == "material") {
+            glm::vec3 at(0.f);
+            int mat = -1;
+            is >> at.x >> at.y >> at.z;
+            if (what == "material")
+                is >> mat;
+            const glm::ivec3 c = vf::game::cellOf(at);
+            const vf::game::DigCell cell = gameCellQuery()(c.x, c.y, c.z);
+            ok = bool(is) && (what == "air" ? !cell.solid
+                              : cell.solid && (mat < 0 || cell.mat == mat));
+            if (!ok)
+                spdlog::info("game script: cell is {} material {}",
+                             cell.solid ? "solid" : "air", cell.mat);
+        } else if (what == "light" || what == "nolight") {
+            glm::vec3 at(0.f);
+            float r = 0.f;
+            is >> at.x >> at.y >> at.z >> r;
+            bool found = false;
+            for (int i = 0; i < m_baseLights.count; ++i)
+                found |= glm::distance(glm::vec3(m_baseLights.posRadius[i]), at) <= r;
+            ok = bool(is) && found == (what == "light");
+        } else if (what == "setting") {
+            std::string name, value;
+            is >> name >> value;
+            const bool* flag = g.settings.option(name);
+            ok = flag && *flag == (value == "on");
+        } else if (what == "renderer") {
+            // both the stored choice and what the engine actually draws with
+            is >> arg;
+            const RenderMode drawn = arg == "voxels" ? RenderMode::Svo
+                                     : arg == "3dgs" ? RenderMode::Dgs
+                                                     : RenderMode::Splats;
+            ok = arg == vf::game::rendererName(g.settings.renderer) &&
+                 m_renderMode == drawn;
+        } else if (what == "screen") {
+            is >> arg;
+            ok = arg == screenName(g.screen);
+        } else {
+            failure = "unknown expectation";
+        }
+        done = ok;
+        if (!ok && failure.empty())
+            failure = "expectation not met";
+    } else {
+        failure = "unknown command";
+    }
+
+    if (!failure.empty()) {
+        spdlog::error("game script: FAIL line {} '{}': {} (at {:.2f} {:.2f} {:.2f}, "
+                      "prompt \"{}\", screen {})",
+                      step.line, step.text, failure, feet.x, feet.y, feet.z, g.prompt,
+                      screenName(g.screen));
+        s.finished = true;
+        g.quit = true;
+        g.exitStatus = 1;
+        return {};
+    }
+    s.elapsed += dt;
+    ++s.tick;
+    if (done) {
+        ++s.at;
+        s.elapsed = 0.f;
+        s.tick = 0;
+        s.count = 0;
+        s.stuckFor = 0.f;
+    }
+    return keys;
+}
+
+} // namespace app
+} // namespace vf

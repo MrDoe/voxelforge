@@ -1,0 +1,62 @@
+#pragma once
+// The walking body of game mode: an upright box that falls, walks, climbs
+// steps, jumps and swims against a point solidity predicate (the same oracle
+// the fly camera uses, see voxel/collision.hpp). It knows nothing about the
+// world's storage, so the unit tests pin it against analytic geometry.
+//
+// `pos` is the FEET centre. Collision samples the centre of every 0.1 m cell
+// the box overlaps, which is exact for world voxels. Movement is cut into
+// sub-steps of at most kSubStep so no frame hitch can tunnel through a floor
+// one voxel thick.
+#include "voxel/collision.hpp"
+
+#include <glm/glm.hpp>
+
+namespace vf::game {
+
+struct PlayerParams {
+    float height = 1.7f;
+    float radius = 0.25f;     // half width of the body box
+    float eye = 1.6f;         // eye height above the feet
+    float walkSpeed = 3.0f;   // m/s
+    float runSpeed = 5.5f;
+    float jumpSpeed = 4.8f;
+    float gravity = 14.0f;
+    float stepHeight = 0.45f; // climbed without jumping
+    float waterLevel = -0.9f;
+};
+
+struct PlayerInput {
+    glm::vec2 move { 0.f }; // x = strafe right, y = forward; length <= 1
+    bool run = false;
+    bool jump = false;
+    float yaw = 0.f;        // camera yaw (radians, 0 = +X)
+};
+
+inline constexpr float kSubStep = 0.05f;
+
+bool boxBlocked(const vf::voxel::SolidTest& solid, glm::vec3 feet, float radius,
+                float height);
+
+struct Player {
+    glm::vec3 pos { 0.f };
+    glm::vec3 vel { 0.f };
+    bool onGround = false;
+    bool inWater = false;
+    bool landed = false;      // set for the one step() that touched down
+    bool jumped = false;      // set for the one step() that left the ground
+    float walked = 0.f;       // horizontal metres on the ground (footsteps)
+
+    void step(const vf::voxel::SolidTest& solid, const PlayerInput& in,
+              const PlayerParams& p, float dt);
+    glm::vec3 eyePos(const PlayerParams& p) const
+    {
+        return pos + glm::vec3(0.f, p.eye, 0.f);
+    }
+    // Lift a body that starts inside geometry straight up until it is free.
+    // False when no free spot exists within `maxRise` metres.
+    bool unstick(const vf::voxel::SolidTest& solid, const PlayerParams& p,
+                 float maxRise = 12.f);
+};
+
+} // namespace vf::game

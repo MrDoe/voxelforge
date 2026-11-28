@@ -23,10 +23,14 @@ Args parseArgs(int argc, char** argv)
             a.selftest = true;
         else if (s == "--smoke")
             a.smokeFrames = next(240);
-        else if (s == "--width")
+        else if (s == "--width") {
             a.width = next(a.width);
-        else if (s == "--height")
+            a.windowed = true;
+        } else if (s == "--height") {
             a.height = next(a.height);
+            a.windowed = true;
+        } else if (s == "--windowed")
+            a.windowed = true;
         else if (s == "--shot" && i + 1 < argc)
             a.shot = argv[++i];
         else if (s == "--shotlist" && i + 1 < argc) {
@@ -103,6 +107,8 @@ Args parseArgs(int argc, char** argv)
         } else if ((s=="--llm-url" || s=="--ollama-url") && i+1<argc) a.llmUrl = argv[++i];
         else if ((s=="--llm-model" || s=="--ollama-model") && i+1<argc) a.llmModel = argv[++i];
         else if (s == "--scenery" && i + 1 < argc) a.scenery = argv[++i];
+        else if (s == "--game") a.game = true;
+        else if (s == "--new-game") a.game = a.newGame = true;
     }
     if (const char* e = getenv("VF_LLM_URL")) a.llmUrl = e;
     if (const char* e = getenv("VF_LLM_MODEL")) a.llmModel = e;

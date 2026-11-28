@@ -210,8 +210,12 @@ void fillBrick(const BuildCtx& c, uint32_t* data, int bx0, int by0, int bz0)
                         w[1] = paletteWordHi(h.mat, h.obj, h.tex);
                     }
                 } else if (worldYc < WATER_LEVEL) {
-                    // water volume (shader-only surface at y = WATER_LEVEL)
-                    int sraw = h.d > 32.0f * VOXEL ? 32 : int(h.d / VOXEL);
+                    // water volume (shader-only surface at y = WATER_LEVEL).
+                    // Water is AIR: the distance is at least 1, because 0
+                    // reads as solid (raw <= 0) and a solid cell of the water
+                    // marker (mat 9, an emitter) lights up the moment a live
+                    // edit re-surfels the shore.
+                    int sraw = h.d > 32.0f * VOXEL ? 32 : std::max(1, int(h.d / VOXEL));
                     w[0] = c.waterLo | (uint32_t(sraw & 0xFF) << 24);
                     w[1] = c.waterHi;
                 } else {

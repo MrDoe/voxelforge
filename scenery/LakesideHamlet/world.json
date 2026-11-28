@@ -293,7 +293,7 @@
       "rot": 0.0,
       "rotX": 0.0,
       "rotZ": 0.0,
-      "enabled": true
+      "enabled": false
     },
     {
       "file": "micro/urn.vxw",
@@ -307,7 +307,7 @@
       "rot": 0.0,
       "rotX": 0.0,
       "rotZ": 0.0,
-      "enabled": true
+      "enabled": false
     },
     {
       "file": "micro/alpaca.vxw",
@@ -318,7 +318,7 @@
         -0.25,
         18.5
       ],
-      "rot": 0.0,
+      "rot": 90.0,
       "rotX": 0.0,
       "rotZ": 0.0,
       "enabled": true,

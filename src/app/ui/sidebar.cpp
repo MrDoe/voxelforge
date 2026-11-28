@@ -20,6 +20,10 @@ namespace app {
 
 void App::drawHud()
 {
+    if (m_game.active) {
+        drawGameHud(); // no editor chrome while playing
+        return;
+    }
     drawSidebar();
     drawSceneOverlays();
 }

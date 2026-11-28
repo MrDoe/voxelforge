@@ -100,6 +100,13 @@ public:
     // authored card alpha). A grass-draw uniform: no card rebuild, and the
     // fur coat is untouched.
     void setFoliageOpacity(float v) { m_foliageOpacity = v; }
+    // Wind over the ground grass: strength 0 is still air; the heading is in
+    // degrees, 0 = +x (east), 90 = +z (north).
+    void setWind(float strength, float headingDeg)
+    {
+        const float a = glm::radians(headingDeg);
+        m_wind = glm::vec4(strength, std::cos(a), std::sin(a), 0.0f);
+    }
 
     // Record the dispatch. Must run AFTER the micro overlay has written the
     // G-buffer for this frame: the G-buffer is the depth reference this pass
@@ -157,6 +164,7 @@ private:
     VkSampler m_irrSampler = VK_NULL_HANDLE;
     float m_sss = 0.0f; // backlit translucency strength; 0 keeps the old look
     float m_foliageOpacity = 1.0f; // ground foliage-card alpha; 1 = authored look
+    glm::vec4 m_wind { 0.0f, 1.0f, 0.0f, 0.0f }; // strength, heading x, heading z
 
     VkImageView m_heightView = VK_NULL_HANDLE;
     VkImageView m_objVolView = VK_NULL_HANDLE;

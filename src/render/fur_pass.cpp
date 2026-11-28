@@ -1122,6 +1122,7 @@ void FurPass::record(VkCommandBuffer cmd, const RaymarchPush& push)
             // composite keep the original push / their own cp.misc.z = m_sss.
             RaymarchPush gp = push;
             gp.misc.z = m_foliageOpacity;
+            gp.b = m_wind; // neither grass stage reads b
             vkCmdPushConstants(cmd, m_layout,
                                VkShaderStageFlags(VK_SHADER_STAGE_VERTEX_BIT |
                                                   VK_SHADER_STAGE_FRAGMENT_BIT),

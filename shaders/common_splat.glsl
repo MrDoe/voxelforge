@@ -255,10 +255,11 @@ vec3 shadeSurfel(vec3 p, vec3 rd, vec3 alb, vec2 rr, vec3 ro, vec3 n,
     // volume, so a ceiling halo would mean "drop the fallback for pure
     // replace", not "turn the gain down".
     vec3 irr = irradianceVolume(p);
-    vec3 bounce = any(greaterThan(irr, vec3(0.0)))
-                      ? alb * irr * (0.3 + 0.7 * ao) * skyAmb
-                      : (alb * 0.65 + vec3(0.10, 0.09, 0.07)) * fold *
-                            (0.3 + 0.7 * ao) * skyAmb;
+    // daylight takes the lamps' share of the bounce too, back to the stand-in
+    vec3 standIn = (alb * 0.65 + vec3(0.10, 0.09, 0.07)) * fold;
+    vec3 bounce = (any(greaterThan(irr, vec3(0.0)))
+                       ? mix(standIn, alb * irr, lampGain(enclosed))
+                       : standIn) * (0.3 + 0.7 * ao) * skyAmb;
 
     vec3 V = -rd;
     vec3 h = normalize(kSunDir + V);
@@ -307,7 +308,7 @@ vec3 col = alb * (1.0 - fAvg) * (sunCol() * ndl * sh + amb + bounce)
         col += sunCol() * causticAt(p.xz, pc.misc.y) * ndl * sh
                * 0.25 * exp(-depth * 0.55);
     }
-    col += applyLights(p, n, V, rr, alb);
+    col += applyLights(p, n, V, rr, alb, enclosed);
     col += emissiveTerm(p, n, mId, alb);
     return col;
 }
@@ -386,6 +387,10 @@ vec3 splatReflectObjects(vec3 pw, vec3 R)
     return vec3(-1.0);
 }
 
+// How far the open sea beyond the world has gone flat (0 inside the world).
+// Ripples a fraction of a metre wide turn into moire at the horizon.
+float gSeaCalm = 0.0;
+
 // Animated ripple normal shared by every water path (same formula as the
 // SVO main's inline block) plus a fine chop layer for sun glitter.
 vec3 waterRippleN(vec3 p)
@@ -401,7 +406,7 @@ vec3 waterRippleN(vec3 p)
 // Returns rgb; alpha (absorption) via outA.
 vec3 shadeWaterSplat(vec3 pw, vec3 rd, vec3 ro, float tWater, out float outA)
 {
-    vec3 n = waterRippleN(pw);
+    vec3 n = normalize(mix(waterRippleN(pw), vec3(0.0, 1.0, 0.0), gSeaCalm));
     bool fromBelow = ro.y < kWaterLevel;
     vec3 nFace = fromBelow ? -n : n;
     float ndv = max(dot(-rd, nFace), 0.0);
@@ -458,4 +463,29 @@ vec3 shadeWaterSplat(vec3 pw, vec3 rd, vec3 ro, float tWater, out float outA)
     float depth = max(kWaterLevel - bedH, 0.0);
     outA = clamp(0.35 + depth * 0.9, 0.0, 0.97);
     return col;
+}
+
+// THE SEA TO THE HORIZON. The voxel world is a square and its water ends at
+// the edge, so the background paints the rest: the same plane and the same
+// shading, analytically, with nothing added to the world. Only a coast that is
+// already sea at the edge continues (heightAt clamps to the nearest edge), so
+// an inland scenery keeps its sky.
+vec3 openSea(vec3 ro, vec3 rd, vec3 sky)
+{
+    if (ro.y <= kWaterLevel || rd.y > -1e-5)
+        return sky;
+    float t = (kWaterLevel - ro.y) / rd.y;
+    vec3 pw = ro + rd * t;
+    // inside the square the water surfels cover the pixel; start just short of
+    // the edge so no seam of sky shows between the two
+    float outside = max(abs(pw.x), abs(pw.z)) - 0.5 * pc.b.x;
+    if (outside < -0.3 || !underWater(pw.xz))
+        return sky;
+    gSeaCalm = smoothstep(0.0, 60.0, outside);
+    float alpha = 1.0;
+    vec3 water = shadeWaterSplat(pw, rd, ro, t, alpha);
+    vec3 bed = shadeFloorSplat(vec3(pw.x, heightAt(pw.xz), pw.z), rd);
+    gSeaCalm = 0.0;
+    // the last sliver below the horizon melts into the sky
+    return mix(sky, mix(bed, water, alpha), smoothstep(0.0, 0.012, -rd.y));
 }

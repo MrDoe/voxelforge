@@ -552,10 +552,9 @@ void App::refreshLiveLights()
     // lights are deliberately excluded; truncation is silent here because
     // the bake path owns the loud warning.
     vf::voxel::LightUBO ubo{};
-    const std::vector<vf::voxel::LightSource> noAuthored;
-    const int n = vf::voxel::fillLightUBO(noAuthored, merged, budget, ubo, false);
-    ubo.perPixelK =
-        std::clamp(m_lightK, 1, vf::voxel::worldfile::kLightKMax);
+    const int n = fillSceneLights(merged, ubo, false);
+    m_baseLights = ubo;
+    ++m_baseLightsSerial;
     m_svoPass.setLights(ubo);
     m_splatPass.setLights(ubo);
     const auto t1 = std::chrono::steady_clock::now();

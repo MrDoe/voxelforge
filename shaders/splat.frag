@@ -133,6 +133,8 @@ void main()
         vec3 col = skyColor(rd);
         bool uw = ((gRenderFlags & 8) != 0) && ro.y < kWaterLevel && underWater(ro.xz);
         gUnderwater = uw;
+        if (!uw && (gRenderFlags & 8) != 0)
+            col = openSea(ro, rd, col);
         if (uw) {
             // camera submerged staring at sky: tint like the SVO miss branch
             float t0, t1;

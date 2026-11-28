@@ -68,6 +68,81 @@ const float kWaterLevel = -0.9;
 #include "common_svo.glsl"
 #include "common_surfel.glsl"
 
+// How far the open sea beyond the world has gone flat (0 inside the world).
+float gSeaCalm = 0.0;
+
+// The water seen at `pw` on the global plane, `tWater` along the ray.
+vec3 waterColor(vec3 ro, vec3 rd, vec3 pw, float tWater)
+{
+    vec3 p = pw;
+    // ripple normal (animated in real seconds via pc.misc.y)
+    float r1 = sin(p.x*4.5 + pc.misc.y*0.45)*0.5 + sin(p.z*6.0 - p.x*2.5)*0.5;
+    float r2 = sin(p.x*9.5 + pc.misc.y*0.8 + p.z*3.5)*0.3 + sin(p.z*13.0 - p.x*6.0 + pc.misc.y*0.3)*0.3;
+    vec3 n = normalize(vec3(r1*0.04 + r2*0.05, 1.0, sin(p.x*7.0 - p.z*11.0)*0.06 + cos(p.x*11.0 + p.z*5.0)*0.045));
+    n = normalize(mix(n, vec3(0.0, 1.0, 0.0), gSeaCalm));
+    vec3 col;
+    bool fromBelow = ro.y < kWaterLevel;
+    vec3 nFace = fromBelow ? -n : n;
+    float ndv = max(dot(-rd, nFace), 0.0);
+    float fres = 0.02 + 0.98*pow(1.0 - ndv, 5.0);
+    float sunGlint = pow(max(dot(reflect(rd, nFace), kSunDir), 0.0), 420.0);
+    // live shadow on the water surface (terrain + object occluders)
+    float wsh = softShadow(pw + nFace * 0.3, kSunDir);
+
+    if (fromBelow) {
+        // internal reflection dives back down into the water/bed
+        vec3 R = reflect(rd, nFace);
+        vec3 rc = skyColor(vec3(R.x, -abs(R.y), R.z));
+        float rth;
+        if (exactSVOHit(pw, R, 0.02, 200.0, rth))
+            rc = shadeFloor(pw + R * rth, R);
+        vec3 skyT = skyColor(vec3(rd.x, abs(rd.y), rd.z));
+        skyT *= vec3(0.55, 0.80, 0.85);
+        col = mix(skyT, rc * mix(vec3(0.45,0.55,0.55), vec3(1.0), wsh), fres)
+              + sunCol() * sunGlint * 3.0 * wsh;
+    } else {
+        vec3 R = reflect(rd, n);
+        R.y = abs(R.y);
+        vec3 rc = skyColor(R);
+        float rth;
+        if (exactSVOHit(pw, R, 0.02, 200.0, rth))
+            rc = shadeFloor(pw + R * rth, R);
+        col = mix(vec3(0.04,0.10,0.09), rc * mix(vec3(0.45,0.55,0.55), vec3(1.0), wsh), clamp(fres+0.25,0.0,1.0))
+              + sunCol() * sunGlint * 3.0 * wsh;
+    }
+    // shoreline foam: thin streaks hugging the waterline
+    float bedH = heightAt(pw.xz);
+    float shoreF = 1.0 - smoothstep(0.02, 0.26, kWaterLevel - bedH);
+    float fp = vnoise(pw.xz * 3.7 + vec2(pc.misc.y * 0.35, -pc.misc.y * 0.22));
+    fp = smoothstep(0.66, 0.90, fp + 0.28 * shoreF - 0.20);
+    col = mix(col, vec3(0.92, 0.94, 0.95), fp * shoreF * 0.50);
+    // refracted-sun caustic web at the surface; same formula and
+    // scale as the splat backend's shadeWaterSplat, so the two
+    // backends stay in sync (the bed is hidden past ~0.7 m by the
+    // absorption alpha, so the web has to be composited here)
+    col += sunCol() * causticAt(pw.xz, pc.misc.y) * 0.85 * exp(-max(kWaterLevel - bedH, 0.0) * 0.45);
+    col = mix(col, fogColor(rd, pw), 1.0-exp(-tWater*0.004));
+    return col;
+}
+
+// THE SEA TO THE HORIZON: past the square voxel world, rays that would meet the
+// water plane show it, where the nearest edge is sea (same rule as openSea in
+// common_splat.glsl).
+vec3 openSea(vec3 ro, vec3 rd, vec3 sky)
+{
+    if ((gRenderFlags & 8) == 0 || ro.y <= kWaterLevel || rd.y > -1e-5)
+        return sky;
+    float t = (kWaterLevel - ro.y) / rd.y;
+    vec3 pw = ro + rd * t;
+    float outside = max(abs(pw.x), abs(pw.z)) - 0.5 * pc.b.x;
+    if (outside < -0.3 || !underWater(pw.xz))
+        return sky;
+    gSeaCalm = smoothstep(0.0, 60.0, outside);
+    vec3 col = waterColor(ro, rd, pw, t);
+    gSeaCalm = 0.0;
+    return mix(sky, col, smoothstep(0.0, 0.012, -rd.y));
+}
+
 void main()
 {
     kSunDir = normalize(pc.sunDir.xyz);
@@ -89,7 +164,7 @@ void main()
     vec3 gWorld = vec3(0.0); // G-buffer: world-space hit position
     float t0, t1;
     if (!rayAABB(ro, 1.0 / rd, t0, t1)) {
-        col = skyColor(rd);
+        col = openSea(ro, rd, skyColor(rd));
     } else {
         float t = max(t0, 0.0);
         bool hit = false;
@@ -123,51 +198,7 @@ void main()
             vec3 p = ro + rd * t;
 
             if (waterView) {
-                // ripple normal (animated in real seconds via pc.misc.y)
-                float r1 = sin(p.x*4.5 + pc.misc.y*0.45)*0.5 + sin(p.z*6.0 - p.x*2.5)*0.5;
-                float r2 = sin(p.x*9.5 + pc.misc.y*0.8 + p.z*3.5)*0.3 + sin(p.z*13.0 - p.x*6.0 + pc.misc.y*0.3)*0.3;
-                vec3 n = normalize(vec3(r1*0.04 + r2*0.05, 1.0, sin(p.x*7.0 - p.z*11.0)*0.06 + cos(p.x*11.0 + p.z*5.0)*0.045));
-                bool fromBelow = ro.y < kWaterLevel;
-                vec3 nFace = fromBelow ? -n : n;
-                float ndv = max(dot(-rd, nFace), 0.0);
-                float fres = 0.02 + 0.98*pow(1.0 - ndv, 5.0);
-                float sunGlint = pow(max(dot(reflect(rd, nFace), kSunDir), 0.0), 420.0);
-                // live shadow on the water surface (terrain + object occluders)
-                float wsh = softShadow(pw + nFace * 0.3, kSunDir);
-
-                if (fromBelow) {
-                    // internal reflection dives back down into the water/bed
-                    vec3 R = reflect(rd, nFace);
-                    vec3 rc = skyColor(vec3(R.x, -abs(R.y), R.z));
-                    float rth;
-                    if (exactSVOHit(pw, R, 0.02, 200.0, rth))
-                        rc = shadeFloor(pw + R * rth, R);
-                    vec3 skyT = skyColor(vec3(rd.x, abs(rd.y), rd.z));
-                    skyT *= vec3(0.55, 0.80, 0.85);
-                    col = mix(skyT, rc * mix(vec3(0.45,0.55,0.55), vec3(1.0), wsh), fres)
-                          + sunCol() * sunGlint * 3.0 * wsh;
-                } else {
-                    vec3 R = reflect(rd, n);
-                    R.y = abs(R.y);
-                    vec3 rc = skyColor(R);
-                    float rth;
-                    if (exactSVOHit(pw, R, 0.02, 200.0, rth))
-                        rc = shadeFloor(pw + R * rth, R);
-                    col = mix(vec3(0.04,0.10,0.09), rc * mix(vec3(0.45,0.55,0.55), vec3(1.0), wsh), clamp(fres+0.25,0.0,1.0))
-                          + sunCol() * sunGlint * 3.0 * wsh;
-                }
-                // shoreline foam: thin streaks hugging the waterline
-                float bedH = heightAt(pw.xz);
-                float shoreF = 1.0 - smoothstep(0.02, 0.26, kWaterLevel - bedH);
-                float fp = vnoise(pw.xz * 3.7 + vec2(pc.misc.y * 0.35, -pc.misc.y * 0.22));
-                fp = smoothstep(0.66, 0.90, fp + 0.28 * shoreF - 0.20);
-                col = mix(col, vec3(0.92, 0.94, 0.95), fp * shoreF * 0.50);
-                // refracted-sun caustic web at the surface; same formula and
-                // scale as the splat backend's shadeWaterSplat, so the two
-                // backends stay in sync (the bed is hidden past ~0.7 m by the
-                // absorption alpha, so the web has to be composited here)
-                col += sunCol() * causticAt(pw.xz, pc.misc.y) * 0.85 * exp(-max(kWaterLevel - bedH, 0.0) * 0.45);
-                col = mix(col, fogColor(rd, pw), 1.0-exp(-tWater*0.004));
+                col = waterColor(ro, rd, pw, tWater);
             } else {
                 col = shadeTerrain(p, rd, brickAlbedo(p), brickReflectivity(p), ro);
                 float fog = 1.0 - exp(-max(t - t0, 0.0) * 0.0012);
@@ -185,6 +216,8 @@ void main()
             }
         } else {
             col = skyColor(rd);
+            if (!gUnderwater)
+                col = openSea(ro, rd, col);
             if (gUnderwater) {
                 float tExit = (rd.y > 0.001) ? (kWaterLevel - ro.y)/rd.y : t1;
                 float tU = max(0.0, min(tExit, t1));

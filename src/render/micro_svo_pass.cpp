@@ -36,7 +36,8 @@ std::vector<uint8_t> loadSpirv(const std::string& path)
 
 // Mirrors the std140 MicroWorld struct in micro_overlay.comp: geo, base, lo, hi
 // - four 16-byte slots per world. kMicroMaxWorlds is the shader's table size.
-constexpr int kMicroMaxWorlds = 16;
+// 32 rows are ~45 KB of uniform buffer; init() checks the device limit.
+constexpr int kMicroMaxWorlds = 32;
 // One bone: the segment it occupies, and its CHAINED transform - a rigid
 // one (R*p + t), because the composition of two pivot-rotations is not a
 // pivot-rotation, and a child that turns about a rest joint while the parent
@@ -737,7 +738,18 @@ bool MicroSvoPass::init(const Context& ctx)
     if (vkAllocateDescriptorSets(dev, &ai, &m_set) != VK_SUCCESS)
         return false;
 
-    // world table: 16 rows of 64 B + the 16 B count word
+    // world table: kMicroMaxWorlds rows + the 16 B count word
+    {
+        VkPhysicalDeviceProperties props {};
+        vkGetPhysicalDeviceProperties(ctx.physicalDevice(), &props);
+        const size_t need = sizeof(MicroWorldRow) * kMicroMaxWorlds + 16;
+        if (props.limits.maxUniformBufferRange < need) {
+            spdlog::error("micro: world table needs {} B of uniform range, the device "
+                          "offers {}",
+                          need, props.limits.maxUniformBufferRange);
+            return false;
+        }
+    }
     m_worldTable = makeBuffer(ctx, sizeof(MicroWorldRow) * kMicroMaxWorlds + 16,
                               VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                               VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);

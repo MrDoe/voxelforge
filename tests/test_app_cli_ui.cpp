@@ -137,6 +137,25 @@ TEST_CASE("args ignores an unknown flag instead of aborting")
 
 // ---------------------------------------------------------------- sidebar ---
 
+TEST_CASE("args --game and --new-game select game mode")
+{
+    CHECK_FALSE(parse({ "voxelforge" }).game);
+    const Args g = parse({ "voxelforge", "--game" });
+    CHECK(g.game);
+    CHECK_FALSE(g.newGame);
+    const Args n = parse({ "voxelforge", "--new-game" });
+    CHECK(n.game);
+    CHECK(n.newGame);
+}
+
+TEST_CASE("args: --windowed or an explicit size keeps the game in a window")
+{
+    CHECK_FALSE(parse({ "voxelforge", "--game" }).windowed);
+    CHECK(parse({ "voxelforge", "--game", "--windowed" }).windowed);
+    CHECK(parse({ "voxelforge", "--width", "800" }).windowed);
+    CHECK(parse({ "voxelforge", "--height", "600" }).windowed);
+}
+
 TEST_CASE("brush names round-trip through the headless hooks")
 {
     // brushFromName is what VF_TEST_EDIT="x,y,z,<name>" parses, and brushName

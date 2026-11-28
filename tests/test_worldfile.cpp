@@ -930,6 +930,78 @@ TEST_CASE("sun manifest requires both keys and tolerates garbage")
     fs::remove_all(dir);
 }
 
+TEST_CASE("worldfile: the lamps block sets how strong lamps stay in daylight")
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "vf_lamp_tuning_test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const fs::path p = dir / "world.json";
+    const auto load = [&](const char* json) {
+        std::ofstream(p) << json;
+        return worldfile::loadLampTuning(p.string());
+    };
+
+    // absent = unchanged, so a scenery without the key renders as before
+    CHECK(load(R"({ "layers": [] })").day == doctest::Approx(1.0f));
+    CHECK(load(R"({ "lamps": { "reach": 2.0 } })").day == doctest::Approx(1.0f));
+
+    const auto t = load(R"({ "lamps": { "reach": 2.0, "day": 0.1, "body": 0.45 } })");
+    CHECK(t.day == doctest::Approx(0.1f));
+    CHECK(t.reach == doctest::Approx(2.0f));
+    CHECK(t.body == doctest::Approx(0.45f));
+
+    // 0 is meaningful (no lamp light in the open); out of range is clamped
+    CHECK(load(R"({ "lamps": { "day": 0 } })").day == doctest::Approx(0.0f));
+    CHECK(load(R"({ "lamps": { "day": 3 } })").day == doctest::Approx(1.0f));
+    CHECK(load(R"({ "lamps": { "day": -1, "body": 0.3 } })").day ==
+          doctest::Approx(0.0f));
+    CHECK(load(R"({ "lamps": { "day": -1, "body": 0.3 } })").body ==
+          doctest::Approx(0.3f));
+
+    fs::remove_all(dir);
+}
+
+TEST_CASE("worldfile: the wind block moves a scenery's grass and is off when absent")
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "vf_wind_tuning_test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const fs::path p = dir / "world.json";
+    const auto load = [&](const char* json) {
+        std::ofstream(p) << json;
+        return worldfile::loadWindTuning(p.string());
+    };
+
+    // absent = still air, so a scenery without the key renders as before
+    CHECK(load(R"({ "layers": [] })").strength == doctest::Approx(0.0f));
+
+    const auto w = load(R"({ "lamps": { "day": 0.1 }, "wind": { "strength": 1.0, "heading": 20 } })");
+    CHECK(w.strength == doctest::Approx(1.0f));
+    CHECK(w.headingDeg == doctest::Approx(20.0f));
+
+    // a heading is optional and any angle is valid; strength is clamped
+    CHECK(load(R"({ "wind": { "strength": 0.5 } })").headingDeg == doctest::Approx(0.0f));
+    CHECK(load(R"({ "wind": { "heading": -90, "strength": 9 } })").strength ==
+          doctest::Approx(2.0f));
+    CHECK(load(R"({ "wind": { "heading": -90, "strength": 9 } })").headingDeg ==
+          doctest::Approx(-90.0f));
+    CHECK(load(R"({ "wind": { "strength": -1 } })").strength == doctest::Approx(0.0f));
+
+    // rewriting the layer list keeps the block
+    std::ofstream(p) << R"({ "wind": { "strength": 0.8, "heading": 135 }, "layers": [] })";
+    std::vector<worldfile::WorldLayer> layers(1);
+    layers[0].file = "a.vxw";
+    layers[0].name = "a";
+    layers[0].role = "object";
+    REQUIRE(worldfile::writeManifest(p.string(), layers));
+    CHECK(worldfile::loadWindTuning(p.string()).strength == doctest::Approx(0.8f));
+    CHECK(worldfile::loadWindTuning(p.string()).headingDeg == doctest::Approx(135.0f));
+
+    fs::remove_all(dir);
+}
+
 TEST_CASE("writeLightManifest round-trips and preserves every key it does not own")
 {
     namespace fs = std::filesystem;
