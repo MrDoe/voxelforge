@@ -57,6 +57,7 @@
     { "file": "micro/isle_gull_5.vxw", "role": "micro", "name": "isle_gull_5",  "pos": [-14.74, 10.50, -19.45], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "soar 8.5 4.0 140" }
   ],
   "wind": { "strength": 1.0, "heading": 20 },
+  "furMaterials": [21, 31, 32, 33],
   "lamps": { "reach": 2.0, "body": 0.45, "day": 0.1 },
   "lights": [
   {
@@ -151,6 +152,10 @@
     { "file": "textures/isle_steam_copper.png", "mat": 28, "scale": 0.8 },
     { "file": "textures/isle_steam_roof.png", "mat": 29, "scale": 1.6 },
     { "file": "textures/isle_steam_floor.png", "mat": 30, "scale": 0.8 },
+    { "file": "textures/isle_goat_tan.png", "mat": 31, "scale": 0.4 },
+    { "file": "textures/isle_goat_cream.png", "mat": 32, "scale": 0.4 },
+    { "file": "textures/isle_goat_brown.png", "mat": 33, "scale": 0.4 },
+    { "file": "textures/isle_sheep_skin.png", "mat": 34, "scale": 0.3 },
     { "file": "textures/dark_green_grass_dense_natural_meadow_topdown_vie_1_seamless.png", "mat": 0, "scale": 2.60, "card": "nandina" },
     { "file": "textures/coastal_grass_sandy_soil_sparse_green_tufts_beach__1_seamless.png", "mat": 1, "scale": 2.60, "card": "nandina" },
     { "file": "textures/soil_dark.png", "mat": 2, "scale": 1.80 },

@@ -77,7 +77,8 @@ yours to find out.
 | `L` | torch, once you have one |
 | `Esc` / `F11` | pause menu / fullscreen |
 
-The main menu also holds the display and rendering options. Saves, options, the
+The main menu also holds the display options and the choice of renderer
+(surfels, voxels, 3DGS). Saves, options, the
 `game.json` format and testing are described in [Game mode](docs/game.md).
 
 ## Editor controls

@@ -144,6 +144,7 @@ Scenery-wide keys beside `layers` (all optional):
 |---|---|
 | `lamps` | `{ "reach", "body", "day" }`: scales the radius of lights derived from emitters, stops a light's shadow ray `body` metres short of the lamp's own glass, and leaves only the share `day` (0..1) of a lamp's light in the open under a high sun. Absent = no change |
 | `wind` | `{ "strength", "heading" }`: ground grass sways in gusts over a steady breeze. `strength` 0..2, `heading` in degrees (0 = east, 90 = north). Absent = still air |
+| `furMaterials` | material ids that grow a fur coat on micro objects, e.g. `[21, 31]`; a material without a bound texture keeps the cell's own colour. Absent = the engine's list (21, fleece) |
 
 Micro-actor keys (`role: "micro"` only). A micro layer is a **separate SVO
 world**, so it never enters the record merge, `VoxelField` or `ChunkStore`:

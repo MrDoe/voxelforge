@@ -262,6 +262,9 @@ int App::run(const Args& args)
         if (!fx.headlessRun)
             m_animTime += dt;
 
+        if (m_game.active)
+            gameWatchPicture(
+                std::chrono::duration<double>(now.time_since_epoch()).count());
         if (m_window.resized()) {
             m_window.clearResized();
             handleResize();

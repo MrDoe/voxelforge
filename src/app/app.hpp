@@ -1367,6 +1367,7 @@ public:
     // them; every change is applied and saved at once.
     void gameInitSettings();
     void gameApplySettings();
+    void gameWatchPicture(double now); // leave a fullscreen that shows nothing
     // What a menu button (or a scripted "menu ..." command) does. False for an
     // action that does not exist on the current screen.
     bool gameMenu(const std::string& action);

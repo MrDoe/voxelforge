@@ -251,7 +251,8 @@ void App::drawGameOptions()
         const char* label;
     };
     const auto check = [&](const Row& row) {
-        bool value = *g.settings.option(row.name);
+        const bool* flag = g.settings.option(row.name);
+        bool value = *flag && !(flag == &g.settings.fullscreen && g.fullscreenRefused);
         if (ImGui::Checkbox(row.label, &value)) {
             g.audio.play("click");
             gameMenu(std::string("toggle ") + row.name);
@@ -259,6 +260,22 @@ void App::drawGameOptions()
     };
     // compact rows: the whole menu must fit a 720p screen
     const ImGuiStyle& style = ImGui::GetStyle();
+    // label and slider on one line; shown at once, saved when let go
+    const auto slider = [&](const char* label, const char* id, float& value, float lo,
+                            float hi) {
+        const float column =
+            ImGui::CalcTextSize("Brightness").x + 2.f * ImGui::GetStyle().ItemSpacing.x;
+        const float left = ImGui::GetCursorPosX();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(label);
+        ImGui::SameLine(left + column);
+        ImGui::SetNextItemWidth(-1.f);
+        if (ImGui::SliderFloat(id, &value, lo, hi, "%.2f",
+                               ImGuiSliderFlags_AlwaysClamp))
+            gameApplySettings();
+        if (ImGui::IsItemDeactivatedAfterEdit())
+            vf::game::saveSettings(g.settingsFile, g.settings);
+    };
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
                         ImVec2(style.FramePadding.x, style.FramePadding.y * 0.4f));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
@@ -282,6 +299,11 @@ void App::drawGameOptions()
             gameMenu(std::string("renderer ") + vf::game::rendererName(c.renderer));
         }
     }
+    // the voxel raymarcher draws no splats
+    ImGui::BeginDisabled(g.settings.renderer == vf::game::Renderer::Voxels);
+    slider("Splat size", "##splat-size", g.settings.splatSize,
+           vf::game::Settings::kMinSplatSize, vf::game::Settings::kMaxSplatSize);
+    ImGui::EndDisabled();
     ImGui::Spacing();
     ImGui::TextUnformatted("Graphics quality");
     const float third = (ImGui::GetContentRegionAvail().x -
@@ -302,21 +324,14 @@ void App::drawGameOptions()
                  Row { "detail", "Surface detail" }, Row { "grass", "Grass and leaves" },
                  Row { "grassShadows", "Grass shadows" }, Row { "taa", "Smooth edges (TAA)" },
                  Row { "fog", "Mist" }, Row { "motionBlur", "Motion blur" },
-                 Row { "depthOfField", "Depth of field" } }) {
+                 Row { "depthOfField", "Depth of field" },
+                 Row { "animalFur", "Animal fur" } }) {
             ImGui::TableNextColumn();
             check(row);
         }
         ImGui::EndTable();
     }
-    float exposure = g.settings.exposure;
-    ImGui::TextUnformatted("Brightness");
-    ImGui::SetNextItemWidth(-1.f);
-    if (ImGui::SliderFloat("##brightness", &exposure, 0.5f, 2.0f, "%.2f")) {
-        g.settings.exposure = exposure;
-        gameApplySettings();
-    }
-    if (ImGui::IsItemDeactivatedAfterEdit())
-        vf::game::saveSettings(g.settingsFile, g.settings);
+    slider("Brightness", "##brightness", g.settings.exposure, 0.5f, 2.0f);
     ImGui::Spacing();
     ImGui::PopStyleVar(2);
 }

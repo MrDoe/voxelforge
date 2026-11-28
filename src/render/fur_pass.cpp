@@ -943,7 +943,7 @@ void FurPass::record(VkCommandBuffer cmd, const RaymarchPush& push)
     // No fur -> nothing to draw and nothing to composite. This is the whole
     // cost of the feature when it is off, and it guarantees the frame is
     // byte-identical to the frame without it.
-    const bool hasFur = m_objectCount != 0 && m_cardCount != 0;
+    const bool hasFur = m_coats && m_objectCount != 0 && m_cardCount != 0;
     const bool hasGrassCards = m_grassCount != 0 && m_grassDrawPipe != VK_NULL_HANDLE;
     if ((!hasFur && !hasGrassCards) || !m_compPipe || !m_set)
         return;

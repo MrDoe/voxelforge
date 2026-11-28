@@ -20,8 +20,11 @@ TOOL = os.path.join(ROOT, "build", "vf_microvox")
 
 # palette ids: 6 wood (textured), 21 fleece (textured). A textured material
 # ignores the cell colour, so painted parts use slot 24, which the isle leaves
-# unbound.
+# unbound. The goats' hair and the sheep's skin take their look from the
+# textures bound to 31-34 (tools/isle_animal_textures.py); the manifest's
+# "furMaterials" lists the hair slots, so those grow a coat in that texture.
 WOOD, PLAIN, FLEECE = 6, 24, 21
+TAN, CREAM, BROWN, SKIN = 31, 32, 33, 34
 
 
 class Cells:
@@ -202,15 +205,15 @@ def sheep(seed):
     face = [(66, 54, 46), (52, 44, 40), (92, 74, 60)][seed % 3]
     c.ball((0.0, 0.55, -0.02), (0.235, 0.23, 0.38), FLEECE, wool, 8, seed, bumps=0.22)
     c.limb((0.0, 0.62, 0.24), (0.0, 0.76, 0.43), 0.13, 0.085, FLEECE, wool, 8, seed + 1)
-    c.ball((0.0, 0.79, 0.52), (0.09, 0.10, 0.145), PLAIN, face, 5, seed + 2)
+    c.ball((0.0, 0.79, 0.52), (0.09, 0.10, 0.145), SKIN, face, 5, seed + 2)
     c.ball((0.0, 0.87, 0.47), (0.085, 0.055, 0.075), FLEECE, wool, 8, seed + 3, bumps=0.2)
     mirrored(lambda s: c.limb((s * 0.07, 0.83, 0.47), (s * 0.19, 0.80, 0.45), 0.032, 0.018,
-                              PLAIN, face, 4, seed + 4))
+                              SKIN, face, 4, seed + 4))
     mirrored(lambda s: c.ball((s * 0.082, 0.815, 0.575), (0.018, 0.018, 0.018), PLAIN,
                               (12, 10, 10), 0, seed + 5))
     for z in (-0.23, 0.22):
         mirrored(lambda s: c.limb((s * 0.12, 0.42, z), (s * 0.125, 0.02, z), 0.055, 0.042,
-                                  PLAIN, face, 5, seed + 6))
+                                  SKIN, face, 5, seed + 6))
         mirrored(lambda s: c.ball((s * 0.125, 0.025, z + 0.012), (0.05, 0.03, 0.058), PLAIN,
                                   (30, 26, 24), 3, seed + 7))
     c.ball((0.0, 0.58, -0.42), (0.07, 0.085, 0.07), FLEECE, wool, 8, seed + 8)
@@ -221,27 +224,28 @@ def goat(seed):
     c = Cells(0.015)
     coat = [(172, 128, 86), (206, 196, 178)][seed % 2]
     patch = [(236, 228, 212), (96, 74, 56)][seed % 2]
+    coat_mat, patch_mat = [(TAN, CREAM), (CREAM, BROWN)][seed % 2]
     dark, horn = (58, 46, 36), (112, 100, 84)
-    c.ball((0.0, 0.57, -0.02), (0.165, 0.175, 0.35), PLAIN, coat, 10, seed)
-    c.ball((0.05 if seed % 2 else -0.05, 0.62, -0.12), (0.15, 0.13, 0.17), PLAIN, patch, 8, seed + 1)
-    c.limb((0.0, 0.62, 0.24), (0.0, 0.88, 0.40), 0.095, 0.058, PLAIN, coat, 8, seed + 2)
-    c.ball((0.0, 0.91, 0.47), (0.068, 0.072, 0.115), PLAIN, coat, 8, seed + 3)
-    c.ball((0.0, 0.88, 0.57), (0.045, 0.042, 0.055), PLAIN, patch, 5, seed + 4)
-    c.limb((0.0, 0.85, 0.52), (0.0, 0.76, 0.50), 0.026, 0.008, PLAIN, patch, 5, seed + 5)
+    c.ball((0.0, 0.57, -0.02), (0.165, 0.175, 0.35), coat_mat, coat, 10, seed)
+    c.ball((0.05 if seed % 2 else -0.05, 0.62, -0.12), (0.15, 0.13, 0.17), patch_mat, patch, 8, seed + 1)
+    c.limb((0.0, 0.62, 0.24), (0.0, 0.88, 0.40), 0.095, 0.058, coat_mat, coat, 8, seed + 2)
+    c.ball((0.0, 0.91, 0.47), (0.068, 0.072, 0.115), coat_mat, coat, 8, seed + 3)
+    c.ball((0.0, 0.88, 0.57), (0.045, 0.042, 0.055), patch_mat, patch, 5, seed + 4)
+    c.limb((0.0, 0.85, 0.52), (0.0, 0.76, 0.50), 0.026, 0.008, patch_mat, patch, 5, seed + 5)
     mirrored(lambda s: c.limb((s * 0.045, 0.97, 0.46), (s * 0.095, 1.09, 0.36), 0.026, 0.014,
                               PLAIN, horn, 6, seed + 6))
     mirrored(lambda s: c.limb((s * 0.095, 1.09, 0.36), (s * 0.115, 1.08, 0.27), 0.015, 0.008,
                               PLAIN, horn, 6, seed + 7))
     mirrored(lambda s: c.limb((s * 0.06, 0.93, 0.43), (s * 0.17, 0.90, 0.40), 0.026, 0.012,
-                              PLAIN, dark, 4, seed + 8))
+                              BROWN, dark, 4, seed + 8))
     mirrored(lambda s: c.ball((s * 0.062, 0.935, 0.515), (0.015, 0.015, 0.015), PLAIN,
                               (14, 12, 10), 0, seed + 9))
     for z in (-0.24, 0.20):
         mirrored(lambda s: c.limb((s * 0.095, 0.46, z), (s * 0.10, 0.02, z), 0.045, 0.028,
-                                  PLAIN, coat, 7, seed + 10))
+                                  coat_mat, coat, 7, seed + 10))
         mirrored(lambda s: c.ball((s * 0.10, 0.025, z + 0.008), (0.036, 0.028, 0.044), PLAIN,
                                   dark, 3, seed + 11))
-    c.limb((0.0, 0.66, -0.35), (0.0, 0.78, -0.42), 0.04, 0.012, PLAIN, coat, 6, seed + 12)
+    c.limb((0.0, 0.66, -0.35), (0.0, 0.78, -0.42), 0.04, 0.012, coat_mat, coat, 6, seed + 12)
     return c
 
 

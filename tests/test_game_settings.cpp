@@ -1,6 +1,7 @@
 // The player's display settings (game/settings.hpp).
 #include <doctest/doctest.h>
 
+#include <game/present_watch.hpp>
 #include <game/settings.hpp>
 
 #include <filesystem>
@@ -102,4 +103,79 @@ TEST_CASE("game settings: the renderer is one of three, saved and kept by preset
     CHECK(back.renderer == Renderer::Voxels);
     REQUIRE(back.fromJson("{ \"renderer\": \"nope\" }"));
     CHECK(back.renderer == Renderer::Voxels);
+}
+
+TEST_CASE("game settings: the splat size is saved, bounded and kept by presets")
+{
+    Settings s;
+    CHECK(s.splatSize == doctest::Approx(1.0f));
+    s.splatSize = 1.4f;
+    Settings back;
+    REQUIRE(back.fromJson(s.toJson()));
+    CHECK(back.splatSize == doctest::Approx(1.4f));
+    back.apply(Preset::Low);
+    CHECK(back.splatSize == doctest::Approx(1.4f));
+    REQUIRE(back.fromJson("{ \"shadows\": false }"));
+    CHECK(back.splatSize == doctest::Approx(1.4f));
+    // the same range as the editor's slider
+    REQUIRE(back.fromJson("{ \"splatSize\": 9 }"));
+    CHECK(back.splatSize == doctest::Approx(2.0f));
+    REQUIRE(back.fromJson("{ \"splatSize\": -1 }"));
+    CHECK(back.splatSize == doctest::Approx(0.5f));
+}
+
+TEST_CASE("game settings: animal fur is on, saved, and left off by the low preset")
+{
+    Settings s;
+    CHECK(s.animalFur);
+    REQUIRE(s.option("animalFur") != nullptr);
+    s.apply(Preset::Low);
+    CHECK_FALSE(s.animalFur);
+    Settings back;
+    REQUIRE(back.fromJson(s.toJson()));
+    CHECK_FALSE(back.animalFur);
+    back.apply(Preset::Medium);
+    CHECK(back.animalFur);
+}
+
+TEST_CASE("present watch: a window that shows frames is never reported stuck")
+{
+    vf::game::PresentWatch w;
+    for (int i = 0; i < 1000; ++i)
+        CHECK_FALSE(w.stuck(uint64_t(i), i * 0.1, true));
+}
+
+TEST_CASE("present watch: tries without a new frame report stuck once, after two seconds")
+{
+    vf::game::PresentWatch w;
+    int fired = 0;
+    double firedAt = 0.0;
+    for (int i = 0; i <= 250; ++i) { // 2.5 s of tries, 10 ms apart
+        if (w.stuck(0, 10.0 + i * 0.01, true)) {
+            ++fired;
+            firedAt = i * 0.01;
+        }
+    }
+    CHECK(fired == 1);
+    CHECK(firedAt >= 1.99);
+    CHECK(firedAt < 2.1);
+}
+
+TEST_CASE("present watch: one long stall, such as loading, is not stuck")
+{
+    vf::game::PresentWatch w;
+    CHECK_FALSE(w.stuck(5, 0.0, true));
+    CHECK_FALSE(w.stuck(5, 15.0, true));
+    CHECK_FALSE(w.stuck(6, 15.1, true));
+}
+
+TEST_CASE("present watch: not watching and new frames both start the wait again")
+{
+    vf::game::PresentWatch w;
+    for (int i = 0; i < 500; ++i) // minimised or windowed: no picture expected
+        CHECK_FALSE(w.stuck(0, i * 0.01, false));
+    for (int i = 0; i < 150; ++i) // 1.5 s stuck, then a frame arrives
+        CHECK_FALSE(w.stuck(0, 5.0 + i * 0.01, true));
+    for (int i = 0; i < 150; ++i)
+        CHECK_FALSE(w.stuck(1, 6.5 + i * 0.01, true));
 }

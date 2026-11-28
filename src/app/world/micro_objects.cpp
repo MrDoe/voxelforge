@@ -78,6 +78,9 @@ void App::loadMicroObjects()
         return;
     }
     const std::string dir = std::filesystem::path(m_manifestPath).parent_path().string();
+    // the scenery may name which materials grow a coat
+    if (auto coats = vf::voxel::worldfile::loadFurMaterials(m_manifestPath); !coats.empty())
+        m_furMaterials = std::move(coats);
     // run-only layers (game props) ride along after the manifest's own
     layers.insert(layers.end(), m_extraMicroLayers.begin(), m_extraMicroLayers.end());
     // a broken machine in the game: another file, standing still

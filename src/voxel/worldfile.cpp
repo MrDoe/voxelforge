@@ -993,6 +993,43 @@ LampTuning loadLampTuning(const std::string& path)
     return out;
 }
 
+std::vector<uint8_t> loadFurMaterials(const std::string& path)
+{
+    std::vector<uint8_t> out;
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f)
+        return out;
+    std::string text;
+    char buf[4096];
+    size_t n;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0)
+        text.append(buf, n);
+    std::fclose(f);
+
+    Json j{ text };
+    if (!j.eat('{'))
+        return out;
+    while (!j.peek('}') && j.i < text.size()) {
+        std::string key;
+        if (!j.str(key) || !j.eat(':'))
+            break;
+        if (key == "furMaterials" && j.eat('[')) {
+            float v = 0.0f;
+            while (!j.peek(']') && j.num(v)) {
+                if (v >= 0.0f && v < float(kPaletteN))
+                    out.push_back(uint8_t(v));
+                if (!j.eat(','))
+                    break;
+            }
+            break;
+        }
+        j.skipValue();
+        if (!j.eat(','))
+            break;
+    }
+    return out;
+}
+
 WindTuning loadWindTuning(const std::string& path)
 {
     WindTuning out;

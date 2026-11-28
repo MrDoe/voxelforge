@@ -30,6 +30,7 @@ constexpr Switch kSwitches[] = {
     { "detail", &Settings::detail, 1 << 7 },
     { "grass", &Settings::grass, 1 << 13 },
     { "grassShadows", &Settings::grassShadows, 1 << 14 },
+    { "animalFur", &Settings::animalFur, 0 },
     { "taa", &Settings::taa, 0 },
     { "fog", &Settings::fog, 0 },
     { "motionBlur", &Settings::motionBlur, 0 },
@@ -79,6 +80,7 @@ void Settings::apply(Preset p)
     detail = medium;
     grass = medium;
     grassShadows = high;
+    animalFur = medium;
     taa = high;
     fog = false;
     motionBlur = false;
@@ -101,6 +103,7 @@ std::string Settings::toJson() const
     for (const Switch& s : kSwitches)
         root.set(s.name, Json::makeBool(this->*s.field));
     root.set("renderer", Json::makeString(rendererName(renderer)));
+    root.set("splatSize", Json::makeNumber(splatSize));
     root.set("exposure", Json::makeNumber(exposure));
     return root.dump();
 }
@@ -116,6 +119,8 @@ bool Settings::fromJson(const std::string& text)
             this->*s.field = v->boolean(this->*s.field);
     if (const Json* v = root.find("renderer"))
         setRenderer(v->str());
+    if (const Json* v = root.find("splatSize"))
+        splatSize = std::clamp(float(v->num(splatSize)), kMinSplatSize, kMaxSplatSize);
     if (const Json* v = root.find("exposure"))
         exposure = std::clamp(float(v->num(exposure)), 0.5f, 2.0f);
     return true;

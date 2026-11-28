@@ -5,7 +5,10 @@ wait 0.5
 expect setting grass off
 expect setting reflections on
 expect renderer 3dgs
+expect splatsize 1.40
+expect fur on
 newgame
 settle
 expect setting grass off
 expect renderer 3dgs
+expect splatsize 1.40

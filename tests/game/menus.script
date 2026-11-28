@@ -11,6 +11,11 @@ expect setting fullscreen on
 menu preset low
 expect setting reflections off
 expect setting grass off
+# the low preset takes the animals' fur off; it can be switched on again
+expect fur off
+menu toggle animalFur
+expect fur on
+wait 0.3
 menu toggle reflections
 expect setting reflections on
 # all three renderers can be picked, and each draws some frames
@@ -23,6 +28,10 @@ expect renderer surfels
 wait 0.3
 menu renderer 3dgs
 expect renderer 3dgs
+wait 0.3
+expect splatsize 1.00
+menu splatsize 1.40
+expect splatsize 1.40
 wait 0.3
 pause
 expect screen title

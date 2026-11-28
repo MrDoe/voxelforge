@@ -16,6 +16,9 @@ const char* rendererName(Renderer r);
 
 struct Settings {
     Renderer renderer = Renderer::Surfels;
+    // size of the surfel disks (surfels and 3DGS), the editor's "Splat radius"
+    static constexpr float kMinSplatSize = 0.5f, kMaxSplatSize = 2.0f;
+    float splatSize = 1.0f;
     bool fullscreen = true;
     bool shadows = true;
     bool ao = true;          // ambient occlusion
@@ -24,6 +27,7 @@ struct Settings {
     bool detail = true;      // surface detail normals
     bool grass = true;       // grass and leaf cards
     bool grassShadows = true;
+    bool animalFur = true;   // the fur coats of the animals
     bool taa = false;        // temporal anti-aliasing
     bool fog = false;        // volumetric mist
     bool motionBlur = false;

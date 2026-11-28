@@ -962,6 +962,41 @@ TEST_CASE("worldfile: the lamps block sets how strong lamps stay in daylight")
     fs::remove_all(dir);
 }
 
+TEST_CASE("worldfile: furMaterials names the materials that grow a coat")
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "vf_fur_materials_test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const fs::path p = dir / "world.json";
+    const auto load = [&](const char* json) {
+        std::ofstream(p) << json;
+        return worldfile::loadFurMaterials(p.string());
+    };
+
+    // absent = the engine's own list stays
+    CHECK(load(R"({ "layers": [] })").empty());
+    const auto both = load(R"({ "wind": { "strength": 1 }, "furMaterials": [21, 31] })");
+    REQUIRE(both.size() == 2);
+    CHECK(int(both[0]) == 21);
+    CHECK(int(both[1]) == 31);
+    // ids outside the palette are dropped
+    const auto bad = load(R"({ "furMaterials": [-1, 999, 31] })");
+    REQUIRE(bad.size() == 1);
+    CHECK(int(bad[0]) == 31);
+
+    // rewriting the layer list keeps the key
+    std::ofstream(p) << R"({ "furMaterials": [21, 31], "layers": [] })";
+    std::vector<worldfile::WorldLayer> layers(1);
+    layers[0].file = "a.vxw";
+    layers[0].name = "a";
+    layers[0].role = "object";
+    REQUIRE(worldfile::writeManifest(p.string(), layers));
+    CHECK(worldfile::loadFurMaterials(p.string()).size() == 2);
+
+    fs::remove_all(dir);
+}
+
 TEST_CASE("worldfile: the wind block moves a scenery's grass and is off when absent")
 {
     namespace fs = std::filesystem;

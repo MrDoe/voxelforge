@@ -21,15 +21,30 @@ in fullscreen.
 | `Shift` | run |
 | `Space` | jump; swim up in water |
 | `E` or `Enter` | use: pick up, operate |
-| left mouse button (held) | dig, once you have the spade |
-| `L` | torch, once you have it |
+| left mouse button (held) | dig, once you have the tool for it |
+| `L` | torch, once you have one |
 | `Esc` | pause menu: resume, options, main menu, return to the start, new game, quit |
 | `F11` | fullscreen on or off |
 
-**Options:** fullscreen, graphics quality (low, medium, high), single rendering
-switches (shadows, ambient occlusion, contact shading, reflections, surface
-detail, grass, grass shadows, anti-aliasing, mist, motion blur, depth of field)
-and brightness. They apply at once and are remembered.
+**Options:** fullscreen, renderer, splat size, graphics quality (low, medium,
+high), single rendering switches (shadows, ambient occlusion, contact shading,
+reflections, surface detail, grass, grass shadows, anti-aliasing, mist, motion
+blur, depth of field, animal fur) and brightness. They apply at once and are
+remembered.
+
+**Splat size** (0.5 to 2) grows or shrinks the surfel disks of the *Surfels* and
+*3DGS* renderers: small is crisper but can leave gaps, large is softer. **Animal
+fur** draws the coats of the animals; the low preset switches it off.
+
+**Renderer:** *Surfels* is the default. *3DGS* draws the same surfels with a
+transmittance composite and is slightly slower. *Voxels* raymarches the voxel
+world; it is about three times slower, and a lamp that should be dark can still
+glow on one side there. The quality presets leave the renderer alone.
+
+If fullscreen shows no picture for two seconds (seen now and then on a
+hybrid-graphics laptop under X11), the game switches to a window and says so.
+The fullscreen setting stays; `F11` tries again, and `--windowed` starts in a
+window straight away.
 
 The game pauses when the window loses focus. The editor (sidebar, brush, editor
 hotkeys, AI panel) is not available while playing.

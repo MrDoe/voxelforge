@@ -21,6 +21,8 @@ scenery/last.json
 scenery/*/runtime_edits.vxw
 # game mode save slots (docs/game.md)
 scenery/*/saves/
+# development screenshots of the game: they show the puzzle
+tests/screenshots/castaway-*/
 # vf_mcp v2 live-lane intent queue + engine reports (session state, not content).
 scenery/*/mcp_intents.jsonl
 scenery/*/mcp_results.jsonl

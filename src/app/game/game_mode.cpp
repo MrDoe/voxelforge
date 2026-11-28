@@ -702,10 +702,12 @@ void App::gameInitSettings()
     s.fog = m_volFogEnabled;
     s.motionBlur = m_motionBlurEnabled;
     s.depthOfField = m_dofEnabled;
+    s.animalFur = m_furEnabled;
     s.exposure = m_exposure;
     s.renderer = m_renderMode == RenderMode::Svo   ? vf::game::Renderer::Voxels
                  : m_renderMode == RenderMode::Dgs ? vf::game::Renderer::Gaussians
                                                    : vf::game::Renderer::Surfels;
+    s.splatSize = m_splatPass.radiusScale();
     vf::game::loadSettings(g.settingsFile, s);
     gameApplySettings();
 }
@@ -722,6 +724,8 @@ void App::gameApplySettings()
     m_motionBlurEnabled = s.motionBlur;
     m_dofEnabled = s.depthOfField;
     m_exposure = s.exposure;
+    m_splatPass.setRadiusScale(s.splatSize);
+    m_furPass.setCoats(s.animalFur);
     RenderMode mode = s.renderer == vf::game::Renderer::Voxels      ? RenderMode::Svo
                       : s.renderer == vf::game::Renderer::Gaussians ? RenderMode::Dgs
                                                                     : RenderMode::Splats;
@@ -737,7 +741,24 @@ void App::gameApplySettings()
     }
     // never for a run that nobody is looking at, or one with its own size
     if (!g.headless && !g.scripted && !m_args.windowed)
-        m_window.setFullscreen(s.fullscreen);
+        m_window.setFullscreen(s.fullscreen && !g.fullscreenRefused);
+}
+
+// Called every turn of the frame loop: a fullscreen that is drawn to but shows
+// nothing (see game/present_watch.hpp) is given up for a window, so the player
+// always sees the game.
+void App::gameWatchPicture(double now)
+{
+    GameRuntime& g = m_game;
+    const bool watching = !g.headless && !g.scripted && m_window.fullscreen() &&
+                          !glfwGetWindowAttrib(m_window.handle(), GLFW_ICONIFIED);
+    if (!g.presentWatch.stuck(m_frameIdx, now, watching))
+        return;
+    spdlog::warn("game: fullscreen shows no picture - switching to a window");
+    g.fullscreenRefused = true;
+    m_window.setFullscreen(false);
+    gameMessage("Fullscreen showed no picture, so the game is in a window. "
+                "F11 tries again.");
 }
 
 bool App::gameMenu(const std::string& action)
@@ -793,11 +814,25 @@ bool App::gameMenu(const std::string& action)
         if (!g.settings.setRenderer(action.substr(9)))
             return false;
         changed();
+    } else if (action.rfind("splatsize ", 0) == 0 && at == GameScreen::Options) {
+        char* end = nullptr;
+        const float v = std::strtof(action.c_str() + 10, &end);
+        if (end == action.c_str() + 10 || !std::isfinite(v))
+            return false;
+        g.settings.splatSize = std::clamp(v, vf::game::Settings::kMinSplatSize,
+                                          vf::game::Settings::kMaxSplatSize);
+        changed();
     } else if (action.rfind("toggle ", 0) == 0) {
         bool* flag = g.settings.option(action.substr(7));
         if (!flag)
             return false;
-        *flag = !*flag;
+        if (flag == &g.settings.fullscreen && g.fullscreenRefused) {
+            // the box shows what the window does: switching it on tries again
+            g.fullscreenRefused = false;
+            *flag = true;
+        } else {
+            *flag = !*flag;
+        }
         changed();
     } else {
         return false;

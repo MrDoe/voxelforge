@@ -68,6 +68,8 @@ These replace older statements below where they differ.
   import); its wheel is a micro object. The small building beside it comes from
   `tools/isle_genhouse.py`.
 - **Animals** (`tools/isle_micro.py`): sheep, goats, crabs and flying gulls.
+  Goats and sheep wear fur (the manifest's `furMaterials`); the goats' coats and
+  the sheep's skin are textures from `tools/isle_animal_textures.py`.
 - **Lamps** on the jetty and the buildings glow and cast light; the game
   switches them.
 - **Grass** sways in the wind (the manifest's `wind` key).

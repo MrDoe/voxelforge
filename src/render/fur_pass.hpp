@@ -100,6 +100,10 @@ public:
     // authored card alpha). A grass-draw uniform: no card rebuild, and the
     // fur coat is untouched.
     void setFoliageOpacity(float v) { m_foliageOpacity = v; }
+    // Draw the animals' coats. Hiding them keeps the cards, so showing them
+    // again costs nothing; the ground grass is not affected.
+    void setCoats(bool on) { m_coats = on; }
+    bool coatsDrawn() const { return m_coats && m_cardCount != 0; }
     // Wind over the ground grass: strength 0 is still air; the heading is in
     // degrees, 0 = +x (east), 90 = +z (north).
     void setWind(float strength, float headingDeg)
@@ -164,6 +168,7 @@ private:
     VkSampler m_irrSampler = VK_NULL_HANDLE;
     float m_sss = 0.0f; // backlit translucency strength; 0 keeps the old look
     float m_foliageOpacity = 1.0f; // ground foliage-card alpha; 1 = authored look
+    bool m_coats = true;           // see setCoats
     glm::vec4 m_wind { 0.0f, 1.0f, 0.0f, 0.0f }; // strength, heading x, heading z
 
     VkImageView m_heightView = VK_NULL_HANDLE;

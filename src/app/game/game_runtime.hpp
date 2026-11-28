@@ -7,6 +7,7 @@
 //   game_script.cpp  a scripted, deterministic playthrough (VF_GAME_SCRIPT)
 #include "audio/audio_engine.hpp"
 #include "game/game_state.hpp"
+#include "game/present_watch.hpp"
 #include "game/settings.hpp"
 
 #include <glm/glm.hpp>
@@ -71,6 +72,10 @@ struct GameRuntime {
     vf::game::Settings settings;
     std::string settingsFile;
     bool prevFullscreen = false;
+    // fullscreen that never shows a frame is left for this run (the saved
+    // setting stays); asking for fullscreen again clears it
+    vf::game::PresentWatch presentWatch;
+    bool fullscreenRefused = false;
     // crosshair targets, refreshed every playing frame
     std::string targetItem, targetInteract, prompt;
     std::vector<GameMessage> messages;

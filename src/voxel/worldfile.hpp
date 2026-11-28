@@ -266,6 +266,10 @@ struct WindTuning {
 };
 WindTuning loadWindTuning(const std::string& path);
 
+// The materials that grow a fur coat on micro objects: "furMaterials": [21, 31].
+// Ids outside the palette are dropped. Empty = the engine's own list.
+std::vector<uint8_t> loadFurMaterials(const std::string& path);
+
 // Scene sun from the same manifest: "sun": { "elev": <deg>, "azim": <deg> }.
 // Direction TOWARD the sun, same convention as --sun. Absent = false; the
 // caller keeps its CLI/default value. An elevation below the horizon is a

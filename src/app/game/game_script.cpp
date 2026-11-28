@@ -11,7 +11,9 @@
 //   dig N                  N spade strokes
 //   clock HH:MM            set the time of day (expect clock FROM TO)
 //   menu ACTION            press a menu button (expect setting NAME on|off,
-//                          expect renderer surfels|voxels|3dgs)
+//                          expect renderer surfels|voxels|3dgs,
+//                          menu splatsize X, expect splatsize X, expect
+//                          fur on|off)
 //   torch                  press the torch key
 //   pause                  press the menu key (opens / closes the menu)
 //   wait SECONDS
@@ -262,6 +264,17 @@ GameKeys App::gameScriptKeys(float dt)
                                                      : RenderMode::Splats;
             ok = arg == vf::game::rendererName(g.settings.renderer) &&
                  m_renderMode == drawn;
+        } else if (what == "splatsize") {
+            float want = 0.f;
+            is >> want;
+            ok = bool(is) && std::abs(g.settings.splatSize - want) < 0.005f &&
+                 std::abs(m_splatPass.radiusScale() - want) < 0.005f;
+        } else if (what == "fur") {
+            // the choice and what is drawn: "on" needs coats to draw
+            is >> arg;
+            const bool on = arg == "on";
+            ok = (on || arg == "off") && g.settings.animalFur == on &&
+                 m_furPass.coatsDrawn() == on;
         } else if (what == "screen") {
             is >> arg;
             ok = arg == screenName(g.screen);
