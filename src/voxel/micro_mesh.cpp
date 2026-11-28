@@ -580,9 +580,25 @@ bool voxelizeMicroMesh(const std::vector<MeshTri>& posed, glm::ivec3 dim,
     // normal-sign rule: 15.7 % rest agreement, 12 328 cells solid in air).
     //
     // Parity does not look at the winding at all: a closed surface is crossed
-    // an odd number of times from a point inside it. The ray runs along +x
-    // with a small off-axis jitter so it cannot graze an edge or a vertex, and
-    // because a row is shared by every cell along it the whole grid costs one
+    // an odd number of times from a point inside it. The ray runs along +x,
+    // OFFSET BY A FRACTION OF A CELL off the row's centre plane - not by an
+    // epsilon. That offset is load-bearing:
+    //
+    //   A mesh whose vertices sit exactly ON the trilinear zero crossings
+    //   (marching cubes, and this repo's derived-mesh exporter) puts its
+    //   triangles on the lattice planes z = (iz + 0.5) * voxel and
+    //   y = (iy + 0.5) * voxel, and its crossings on an x-directed ray land
+    //   exactly on the cell-centre planes the parity test compares against.
+    //   A ray on a cell-centre plane is CO-PLANAR with that whole class of
+    //   triangles/edges, so whether it "crosses" them is decided by float
+    //   noise; measured: the same surface graded 96.25% against the field it
+    //   was extracted from, while an inward-biased surface-nets mesh dodged
+    //   the flaw and graded 100%. Offsetting the ray by 0.13/0.17 of a cell
+    //   removes the co-planarity without changing which cell row the ray
+    //   represents (the offsets stay inside the cell, so the row bucketing
+    //   above remains valid).
+    //
+    // Because a row is shared by every cell along it the whole grid costs one
     // pass instead of one ray per cell.
     //
     // A cell's parity says which side of the SURFACE it is on, which is not
@@ -635,8 +651,8 @@ bool voxelizeMicroMesh(const std::vector<MeshTri>& posed, glm::ivec3 dim,
             for (int iy = 0; iy < dim.y; ++iy) {
                 const size_t row = size_t(iy) * dim.z + iz;
                 const glm::vec3 ro(
-                    origin.x, origin.y + (float(iy) + 0.5f) * voxel,
-                    origin.z + (float(iz) + 0.5f) * voxel);
+                    origin.x, origin.y + (float(iy) + 0.63f) * voxel,
+                    origin.z + (float(iz) + 0.67f) * voxel);
                 crossings.clear();
                 for (uint32_t k = rowCounts[row]; k < rowCounts[row + 1]; ++k) {
                     const MeshTri& t = posed[rowItems[k]];

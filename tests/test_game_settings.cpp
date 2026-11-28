@@ -17,10 +17,18 @@ TEST_CASE("game settings: fullscreen is the default and saving round-trips")
 {
     Settings s;
     CHECK(s.fullscreen);
+    CHECK(s.splatSize == doctest::Approx(1.0f));
+    CHECK(s.furOpacity == doctest::Approx(0.9f)); // shipped coat look
+    CHECK(s.furLength == doctest::Approx(0.040f)); // 40 mm strands
     s.fullscreen = false;
     s.reflections = false;
     s.taa = true;
     s.exposure = 1.4f;
+    s.splatSize = 1.6f;
+    s.animalFur = false;
+    s.furDensity = 9;
+    s.furLength = 0.042f;
+    s.furOpacity = 0.75f;
     const fs::path dir = fs::temp_directory_path() /
                          ("vf_settings_" + std::to_string(getpid()));
     const std::string file = (dir / "sub" / "settings.json").string();
@@ -31,6 +39,11 @@ TEST_CASE("game settings: fullscreen is the default and saving round-trips")
     CHECK_FALSE(back.reflections);
     CHECK(back.taa);
     CHECK(back.exposure == doctest::Approx(1.4f));
+    CHECK(back.splatSize == doctest::Approx(1.6f));
+    CHECK_FALSE(back.animalFur);
+    CHECK(back.furDensity == 9);
+    CHECK(back.furLength == doctest::Approx(0.042f));
+    CHECK(back.furOpacity == doctest::Approx(0.75f));
     fs::remove_all(dir);
 }
 
@@ -47,6 +60,13 @@ TEST_CASE("game settings: a missing or damaged file leaves the values alone")
     CHECK_FALSE(s.shadows);
     CHECK_FALSE(s.ssao);
     CHECK(s.exposure <= 2.0f);
+    REQUIRE(s.fromJson("{ \"splatSize\": 99 }"));
+    CHECK(s.splatSize <= vf::game::Settings::kMaxSplatSize);
+    REQUIRE(s.fromJson("{ \"furDensity\": 99, \"furLength\": 99, "
+                       "\"furOpacity\": 99 }"));
+    CHECK(s.furDensity <= 12);
+    CHECK(s.furLength <= 0.060f);
+    CHECK(s.furOpacity <= 1.0f);
 }
 
 TEST_CASE("game settings: render flags replace only the options' own bits")

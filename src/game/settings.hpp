@@ -19,6 +19,12 @@ struct Settings {
     // size of the surfel disks (surfels and 3DGS), the editor's "Splat radius"
     static constexpr float kMinSplatSize = 0.5f, kMaxSplatSize = 2.0f;
     float splatSize = 1.0f;
+    // Fur coat detail; the on/off switch is `animalFur` below. These three
+    // change the CPU card build, so the game menu rebuilds the coat on
+    // release (a few tens of milliseconds for all five animals).
+    int furDensity = 5;        // cards per surface cell, 1..12
+    float furLength = 0.040f;  // metres; 40 mm strands
+    float furOpacity = 0.9f;   // peak card alpha, 0..1
     bool fullscreen = true;
     bool shadows = true;
     bool ao = true;          // ambient occlusion

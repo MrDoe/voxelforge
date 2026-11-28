@@ -508,7 +508,8 @@ private:
     // property of the MATERIAL, not of the object.
     bool m_furEnabled = true;
     int m_furPerCell = 5;
-    float m_furLength = 0.030f;
+    float m_furLength = 0.040f;
+    float m_furOpacity = 0.9f;  // peak card alpha; the game options expose it
     float m_furWidth = 0.0028f;
     float m_furCurl = 0.20f;
     float m_furCycles = 1.2f;
@@ -525,6 +526,9 @@ private:
     // slider and VF_FOLIAGE_OPACITY drive it. A grass-draw uniform, so it
     // needs no card rebuild and never touches the fur coat.
     float m_foliageOpacity = 1.0f;
+    // 3DGS OIT silhouette strength: 0 keeps the opaque base, 1 is the
+    // authored transparent edge. Used by the in-flight render-panel work.
+    float m_oitEdgeOpacity = 1.0f;
     // A Paint stroke changed ground materials: rebuild the photographic
     // foliage cards at stroke end so growth follows the brush.
     bool m_foliagePaintDirty = false;
@@ -917,6 +921,11 @@ private:
 
     // Direction TOWARD the sun, derived from --sun elevation/azimuth (degrees).
     glm::vec4 m_sunDir { 0.449f, 0.8338f, 0.3207f, 0.0f };
+    // Direction of the last FULL surfel bake. Splat shadows are CPU-baked;
+    // a later live re-derive must use THIS direction, not the clock's current
+    // one, or the refreshed region disagrees with every neighbour. Used by
+    // the in-flight surfel_stream work in the shared tree.
+    glm::vec3 m_surfelBakeSun { 0.f, 1.f, 0.f };
 
     VkCommandPool m_framePool = VK_NULL_HANDLE;
     std::vector<FrameSync> m_frames;

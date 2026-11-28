@@ -29,8 +29,9 @@ in fullscreen.
 **Options:** fullscreen, renderer, splat size, graphics quality (low, medium,
 high), single rendering switches (shadows, ambient occlusion, contact shading,
 reflections, surface detail, grass, grass shadows, anti-aliasing, mist, motion
-blur, depth of field, animal fur) and brightness. They apply at once and are
-remembered.
+blur, depth of field, animal fur) and brightness. The collapsed "Fur coat"
+section adds density, strand length and opacity (defaults: 5 / cell, 40 mm,
+0.9). They apply at once and are remembered.
 
 **Splat size** (0.5 to 2) grows or shrinks the surfel disks of the *Surfels* and
 *3DGS* renderers: small is crisper but can leave gaps, large is softer. **Animal

@@ -837,6 +837,7 @@ int App::growFurCards(const vf::voxel::MicroField& field, glm::vec3 worldOffset,
     fp.sunDir = glm::vec3(m_sunDir);
     fp.perCell = m_furPerCell;
     fp.length = m_furLength;
+    fp.alpha = m_furOpacity;
     fp.width = m_furWidth;
     fp.curlAmp = m_furCurl;
     fp.curlCycles = m_furCycles;

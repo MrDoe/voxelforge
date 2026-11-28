@@ -168,6 +168,15 @@ add_executable(vf_micro_mesh_check tools/micro_mesh_check.cpp)
 target_include_directories(vf_micro_mesh_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(vf_micro_mesh_check PRIVATE vf_core)
 
+# Micro field -> MESH exporter: derives a closed STL from the layer's own
+# dense SDF (table-free marching cubes), in the object's Y-up lattice frame.
+# This turns a traced micro object into a raster-owned mesh actor WITHOUT
+# touching its authored .vxw - the non-destructive migration route. Explicit
+# tool.
+add_executable(vf_micro_mesh_export tools/micro_mesh_export.cpp)
+target_include_directories(vf_micro_mesh_export PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(vf_micro_mesh_export PRIVATE vf_core)
+
 # Regenerate a micro mesh's `.skin` from the rig's ONE ownership rule (the
 # capsule test). Explicit tool: the `.skin` is a derived cache, so this is how
 # a rig edit (segment or radius) reaches the body without a scratch script.

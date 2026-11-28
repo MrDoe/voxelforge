@@ -104,6 +104,9 @@ std::string Settings::toJson() const
         root.set(s.name, Json::makeBool(this->*s.field));
     root.set("renderer", Json::makeString(rendererName(renderer)));
     root.set("splatSize", Json::makeNumber(splatSize));
+    root.set("furDensity", Json::makeNumber(furDensity));
+    root.set("furLength", Json::makeNumber(furLength));
+    root.set("furOpacity", Json::makeNumber(furOpacity));
     root.set("exposure", Json::makeNumber(exposure));
     return root.dump();
 }
@@ -121,6 +124,12 @@ bool Settings::fromJson(const std::string& text)
         setRenderer(v->str());
     if (const Json* v = root.find("splatSize"))
         splatSize = std::clamp(float(v->num(splatSize)), kMinSplatSize, kMaxSplatSize);
+    if (const Json* v = root.find("furDensity"))
+        furDensity = std::clamp(int(std::lround(float(v->num(furDensity)))), 1, 12);
+    if (const Json* v = root.find("furLength"))
+        furLength = std::clamp(float(v->num(furLength)), 0.008f, 0.060f);
+    if (const Json* v = root.find("furOpacity"))
+        furOpacity = std::clamp(float(v->num(furOpacity)), 0.0f, 1.0f);
     if (const Json* v = root.find("exposure"))
         exposure = std::clamp(float(v->num(exposure)), 0.5f, 2.0f);
     return true;

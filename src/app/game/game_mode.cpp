@@ -708,8 +708,14 @@ void App::gameInitSettings()
                  : m_renderMode == RenderMode::Dgs ? vf::game::Renderer::Gaussians
                                                    : vf::game::Renderer::Surfels;
     s.splatSize = m_splatPass.radiusScale();
+    s.furDensity = m_furPerCell;
+    s.furLength = m_furLength;
+    s.furOpacity = m_furOpacity;
     vf::game::loadSettings(g.settingsFile, s);
     gameApplySettings();
+    // run.cpp applies saved player settings after the first coat was grown,
+    // so re-grow once here with the persisted density/length/alpha.
+    rebuildFurCards();
 }
 
 void App::gameApplySettings()
@@ -726,6 +732,10 @@ void App::gameApplySettings()
     m_exposure = s.exposure;
     m_splatPass.setRadiusScale(s.splatSize);
     m_furPass.setCoats(s.animalFur);
+    m_furEnabled = s.animalFur;
+    m_furPerCell = s.furDensity;
+    m_furLength = s.furLength;
+    m_furOpacity = s.furOpacity;
     RenderMode mode = s.renderer == vf::game::Renderer::Voxels      ? RenderMode::Svo
                       : s.renderer == vf::game::Renderer::Gaussians ? RenderMode::Dgs
                                                                     : RenderMode::Splats;

@@ -301,7 +301,7 @@ void App::drawGameOptions()
     }
     // the voxel raymarcher draws no splats
     ImGui::BeginDisabled(g.settings.renderer == vf::game::Renderer::Voxels);
-    slider("Splat size", "##splat-size", g.settings.splatSize,
+    slider("Surfel size", "##splat-size", g.settings.splatSize,
            vf::game::Settings::kMinSplatSize, vf::game::Settings::kMaxSplatSize);
     ImGui::EndDisabled();
     ImGui::Spacing();
@@ -332,6 +332,38 @@ void App::drawGameOptions()
         ImGui::EndTable();
     }
     slider("Brightness", "##brightness", g.settings.exposure, 0.5f, 2.0f);
+
+    if (ImGui::CollapsingHeader("Fur coat")) {
+        int density = g.settings.furDensity;
+        ImGui::TextUnformatted("Fur density");
+        ImGui::SetNextItemWidth(-1.f);
+        if (ImGui::SliderInt("##fur-density", &density, 1, 12, "%d / cell")) {
+            g.settings.furDensity = density;
+            gameApplySettings();
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit()) {
+            rebuildFurCards();
+            vf::game::saveSettings(g.settingsFile, g.settings);
+        }
+        float lenMm = g.settings.furLength * 1000.0f;
+        ImGui::TextUnformatted("Strand length");
+        ImGui::SetNextItemWidth(-1.f);
+        if (ImGui::SliderFloat("##fur-len", &lenMm, 8.0f, 60.0f, "%.0f mm",
+                               ImGuiSliderFlags_Logarithmic |
+                                   ImGuiSliderFlags_AlwaysClamp)) {
+            g.settings.furLength = lenMm * 0.001f;
+            gameApplySettings();
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit()) {
+            rebuildFurCards();
+            vf::game::saveSettings(g.settingsFile, g.settings);
+        }
+        float opacity = g.settings.furOpacity;
+        slider("Fur opacity", "##fur-opacity", opacity, 0.0f, 1.0f);
+        g.settings.furOpacity = opacity;
+        if (ImGui::IsItemDeactivatedAfterEdit())
+            rebuildFurCards(); // alpha is baked into each card record
+    }
     ImGui::Spacing();
     ImGui::PopStyleVar(2);
 }
