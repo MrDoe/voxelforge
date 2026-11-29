@@ -19,9 +19,10 @@ Render, Textures, Mesh, AI and Animate.*
 ## How it looks
 
 Voxelforge can draw the same world in several ways. The default draws every
-voxel surface as a small soft disk (a *surfel*), which looks smooth. The
-reference mode traces rays through the raw voxels, so you see every block.
-Press `F` to switch between them.
+voxel surface as a small soft disk (a *surfel*), which looks smooth. Thin
+sticks such as posts, rails and braces are the exception: they are drawn as
+voxel faces, so they keep their shape. The reference mode traces rays through
+the raw voxels, so you see every block. Press `F` to switch between them.
 
 | Night lighting | Sculpting after dark |
 |---|---|
@@ -34,6 +35,10 @@ Press `F` to switch between them.
 | The LighthouseIsle world | Its animals |
 |---|---|
 | ![LighthouseIsle from the air: beach, jungle, volcano, lighthouse and a ship at sea](docs/images/isle_day.png) | ![Sheep grazing in the tall grass between the trees](docs/images/castaway_animals.png) |
+
+| Thin timber on the windmill | Inside the barn at evening |
+|---|---|
+| ![The windmill's timber tower with crisp cross braces, the lighthouse behind it](docs/images/isle_windmill.png) | ![The barn's ground floor: hay bales, a workbench and the stairs, with low sun through the door](docs/images/isle_barn_inside.png) |
 
 The [renderer comparison](docs/rendering-comparison.md) has close-up crops and
 timings for both modes.
