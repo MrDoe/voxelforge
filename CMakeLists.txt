@@ -125,9 +125,40 @@ add_library(vf_game STATIC src/game/json.cpp
                           src/game/game_data.cpp
                           src/game/player.cpp
                           src/game/game_state.cpp src/game/dig.cpp src/game/settings.cpp
-                          src/audio/synth.cpp)
+                          src/audio/synth.cpp src/audio/clip.cpp
+                          src/audio/mixer.cpp src/audio/spatial.cpp
+                          src/audio/miniaudio_impl.cpp)
 target_include_directories(vf_game PUBLIC src)
-target_link_libraries(vf_game PUBLIC vf_core)
+target_link_libraries(vf_game PUBLIC vf_core vf_miniaudio)
+
+# 3D audio for headphones: the binauraliser of the Spatial Audio Framework (the
+# engine of the SPARTA plug-in; its core is ISC, the GPL modules stay off). It
+# needs OpenBLAS + LAPACKE; without them the game pans in stereo.
+option(VF_SPATIAL_AUDIO "Binaural game audio with the Spatial Audio Framework" ON)
+if(VF_SPATIAL_AUDIO)
+    find_library(VF_OPENBLAS openblas)
+    find_library(VF_LAPACKE lapacke)
+    if(VF_OPENBLAS AND VF_LAPACKE)
+        set(SAF_PERFORMANCE_LIB "SAF_USE_OPEN_BLAS_AND_LAPACKE")
+        set(SAF_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+        set(SAF_BUILD_EXTRAS OFF CACHE BOOL "" FORCE)
+        set(SAF_BUILD_EXAMPLES ON CACHE BOOL "" FORCE)
+        FetchContent_Declare(saf
+            GIT_REPOSITORY https://github.com/leomccormack/Spatial_Audio_Framework.git
+            GIT_TAG b6fe188288ecd59fef9e46bf6bfe3ed57f0ee9af) # v1.3.4
+        FetchContent_GetProperties(saf)
+        if(NOT saf_POPULATED)
+            FetchContent_Populate(saf)
+            # only what is linked below gets built
+            add_subdirectory(${saf_SOURCE_DIR} ${saf_BINARY_DIR} EXCLUDE_FROM_ALL)
+        endif()
+        target_sources(vf_game PRIVATE src/audio/spatial_saf.cpp)
+        target_compile_definitions(vf_game PUBLIC VF_HAS_SAF)
+        target_link_libraries(vf_game PRIVATE saf_example_binauraliser saf)
+    else()
+        message(STATUS "OpenBLAS / LAPACKE not found: game audio pans in stereo")
+    endif()
+endif()
 
 # ---- heightmap + world assets ---------------------------------------------------
 # Name of the shipped default scenery. Keep in sync with
@@ -315,6 +346,7 @@ add_executable(voxelforge
     src/app/game/game_mode.cpp
     src/app/game/game_hud.cpp
     src/app/game/game_script.cpp
+    src/app/game/game_audio.cpp
     src/audio/audio_engine.cpp)
 target_compile_definitions(voxelforge PRIVATE
     VOXELFORGE_SHADER_DIR="${CMAKE_CURRENT_BINARY_DIR}/shaders")
@@ -337,6 +369,7 @@ add_executable(vf_tests tests/main.cpp tests/test_camera.cpp
                         tests/test_game_data.cpp tests/test_game_player.cpp
                         tests/test_game_state.cpp tests/test_game_dig.cpp
                         tests/test_game_audio.cpp tests/test_game_settings.cpp
+                        tests/test_game_mixer.cpp
                         # The app's pure leaf logic, compiled in directly: before
                         # the src/app split these lived in the same translation
                         # unit as main() and could not be reached from a test.

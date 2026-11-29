@@ -280,91 +280,124 @@ void App::drawGameOptions()
                         ImVec2(style.FramePadding.x, style.FramePadding.y * 0.4f));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
                         ImVec2(style.ItemSpacing.x, style.ItemSpacing.y * 0.6f));
-    check({ "fullscreen", "Fullscreen  (F11)" });
-    ImGui::Spacing();
-    ImGui::TextUnformatted("Renderer");
-    struct Choice {
-        vf::game::Renderer renderer;
-        const char* label;
-    };
-    bool first = true;
-    for (const Choice& c : { Choice { vf::game::Renderer::Surfels, "Surfels" },
-                             Choice { vf::game::Renderer::Voxels, "Voxels" },
-                             Choice { vf::game::Renderer::Gaussians, "3DGS" } }) {
-        if (!first)
-            ImGui::SameLine();
-        first = false;
-        if (ImGui::RadioButton(c.label, g.settings.renderer == c.renderer)) {
-            g.audio.play("click");
-            gameMenu(std::string("renderer ") + vf::game::rendererName(c.renderer));
-        }
+    // two pages: the menu must fit a 720p screen
+    if (!ImGui::BeginTabBar("##options-pages")) {
+        ImGui::PopStyleVar(2);
+        return;
     }
-    // the voxel raymarcher draws no splats
-    ImGui::BeginDisabled(g.settings.renderer == vf::game::Renderer::Voxels);
-    slider("Surfel size", "##splat-size", g.settings.splatSize,
-           vf::game::Settings::kMinSplatSize, vf::game::Settings::kMaxSplatSize);
-    ImGui::EndDisabled();
-    ImGui::Spacing();
-    ImGui::TextUnformatted("Graphics quality");
-    const float third = (ImGui::GetContentRegionAvail().x -
-                         2.f * ImGui::GetStyle().ItemSpacing.x) / 3.f;
-    for (const Row& p : { Row { "preset low", "Low" }, Row { "preset medium", "Medium" },
-                          Row { "preset high", "High" } }) {
-        if (ImGui::Button(p.label, ImVec2(third, 0.f))) {
-            g.audio.play("click");
-            gameMenu(p.name);
+    if (ImGui::BeginTabItem("Picture", nullptr,
+                            g.showPage == "picture" ? ImGuiTabItemFlags_SetSelected
+                                                    : 0)) {
+        check({ "fullscreen", "Fullscreen  (F11)" });
+        struct Choice {
+            vf::game::Renderer renderer;
+            const char* label;
+        };
+        for (const Choice& c : { Choice { vf::game::Renderer::Surfels, "Surfels" },
+                                 Choice { vf::game::Renderer::Voxels, "Voxels" },
+                                 Choice { vf::game::Renderer::Gaussians, "3DGS" } }) {
+            if (c.renderer != vf::game::Renderer::Surfels)
+                ImGui::SameLine();
+            if (ImGui::RadioButton(c.label, g.settings.renderer == c.renderer)) {
+                g.audio.play("click");
+                gameMenu(std::string("renderer ") + vf::game::rendererName(c.renderer));
+            }
         }
+        // the voxel raymarcher draws no splats
+        ImGui::BeginDisabled(g.settings.renderer == vf::game::Renderer::Voxels);
+        slider("Surfel size", "##splat-size", g.settings.splatSize,
+               vf::game::Settings::kMinSplatSize, vf::game::Settings::kMaxSplatSize);
+        ImGui::EndDisabled();
+        // label and presets share a row: the page must fit a 720p screen
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Quality");
         ImGui::SameLine();
-    }
-    ImGui::NewLine();
-    if (ImGui::BeginTable("##render-options", 2, ImGuiTableFlags_SizingStretchSame)) {
-        for (const Row& row : {
-                 Row { "shadows", "Shadows" }, Row { "ao", "Ambient occlusion" },
-                 Row { "ssao", "Contact shading" }, Row { "reflections", "Reflections" },
-                 Row { "detail", "Surface detail" }, Row { "grass", "Grass and leaves" },
-                 Row { "grassShadows", "Grass shadows" }, Row { "taa", "Smooth edges (TAA)" },
-                 Row { "fog", "Mist" }, Row { "motionBlur", "Motion blur" },
-                 Row { "depthOfField", "Depth of field" },
-                 Row { "animalFur", "Animal fur" } }) {
-            ImGui::TableNextColumn();
-            check(row);
+        const float third = (ImGui::GetContentRegionAvail().x -
+                             2.f * ImGui::GetStyle().ItemSpacing.x) / 3.f;
+        for (const Row& p : { Row { "preset low", "Low" }, Row { "preset medium", "Medium" },
+                              Row { "preset high", "High" } }) {
+            if (ImGui::Button(p.label, ImVec2(third, 0.f))) {
+                g.audio.play("click");
+                gameMenu(p.name);
+            }
+            ImGui::SameLine();
         }
-        ImGui::EndTable();
-    }
-    slider("Brightness", "##brightness", g.settings.exposure, 0.5f, 2.0f);
+        ImGui::NewLine();
+        if (ImGui::BeginTable("##render-options", 2, ImGuiTableFlags_SizingStretchSame)) {
+            for (const Row& row : {
+                     Row { "shadows", "Shadows" }, Row { "ao", "Ambient occlusion" },
+                     Row { "ssao", "Contact shading" }, Row { "reflections", "Reflections" },
+                     Row { "detail", "Surface detail" }, Row { "grass", "Grass and leaves" },
+                     Row { "grassShadows", "Grass shadows" }, Row { "taa", "Smooth edges (TAA)" },
+                     Row { "fog", "Mist" }, Row { "motionBlur", "Motion blur" },
+                     Row { "depthOfField", "Depth of field" },
+                     Row { "animalFur", "Animal fur" } }) {
+                ImGui::TableNextColumn();
+                check(row);
+            }
+            ImGui::EndTable();
+        }
+        slider("Brightness", "##brightness", g.settings.exposure, 0.5f, 2.0f);
 
-    if (ImGui::CollapsingHeader("Fur coat")) {
-        int density = g.settings.furDensity;
-        ImGui::TextUnformatted("Fur density");
-        ImGui::SetNextItemWidth(-1.f);
-        if (ImGui::SliderInt("##fur-density", &density, 1, 12, "%d / cell")) {
-            g.settings.furDensity = density;
-            gameApplySettings();
+        if (ImGui::CollapsingHeader("Fur coat")) {
+            int density = g.settings.furDensity;
+            ImGui::TextUnformatted("Fur density");
+            ImGui::SetNextItemWidth(-1.f);
+            if (ImGui::SliderInt("##fur-density", &density, 1, 12, "%d / cell")) {
+                g.settings.furDensity = density;
+                gameApplySettings();
+            }
+            if (ImGui::IsItemDeactivatedAfterEdit()) {
+                rebuildFurCards();
+                vf::game::saveSettings(g.settingsFile, g.settings);
+            }
+            float lenMm = g.settings.furLength * 1000.0f;
+            ImGui::TextUnformatted("Strand length");
+            ImGui::SetNextItemWidth(-1.f);
+            if (ImGui::SliderFloat("##fur-len", &lenMm, 8.0f, 60.0f, "%.0f mm",
+                                   ImGuiSliderFlags_Logarithmic |
+                                       ImGuiSliderFlags_AlwaysClamp)) {
+                g.settings.furLength = lenMm * 0.001f;
+                gameApplySettings();
+            }
+            if (ImGui::IsItemDeactivatedAfterEdit()) {
+                rebuildFurCards();
+                vf::game::saveSettings(g.settingsFile, g.settings);
+            }
+            float opacity = g.settings.furOpacity;
+            slider("Fur opacity", "##fur-opacity", opacity, 0.0f, 1.0f);
+            g.settings.furOpacity = opacity;
+            if (ImGui::IsItemDeactivatedAfterEdit())
+                rebuildFurCards(); // alpha is baked into each card record
         }
-        if (ImGui::IsItemDeactivatedAfterEdit()) {
-            rebuildFurCards();
-            vf::game::saveSettings(g.settingsFile, g.settings);
-        }
-        float lenMm = g.settings.furLength * 1000.0f;
-        ImGui::TextUnformatted("Strand length");
-        ImGui::SetNextItemWidth(-1.f);
-        if (ImGui::SliderFloat("##fur-len", &lenMm, 8.0f, 60.0f, "%.0f mm",
-                               ImGuiSliderFlags_Logarithmic |
-                                   ImGuiSliderFlags_AlwaysClamp)) {
-            g.settings.furLength = lenMm * 0.001f;
-            gameApplySettings();
-        }
-        if (ImGui::IsItemDeactivatedAfterEdit()) {
-            rebuildFurCards();
-            vf::game::saveSettings(g.settingsFile, g.settings);
-        }
-        float opacity = g.settings.furOpacity;
-        slider("Fur opacity", "##fur-opacity", opacity, 0.0f, 1.0f);
-        g.settings.furOpacity = opacity;
-        if (ImGui::IsItemDeactivatedAfterEdit())
-            rebuildFurCards(); // alpha is baked into each card record
+        ImGui::Spacing();
+        ImGui::EndTabItem();
     }
-    ImGui::Spacing();
+    if (ImGui::BeginTabItem("Sound", nullptr, 
+                            g.showPage == "sound" ? ImGuiTabItemFlags_SetSelected
+                                                  : 0)) {
+        for (const Row& row : { Row { "music", "Music" }, Row { "effects", "Effects" },
+                                Row { "voice", "Voices" } }) {
+            float* value = g.settings.volume(row.name);
+            ImGui::TextUnformatted(row.label);
+            ImGui::SetNextItemWidth(-1.f);
+            if (ImGui::SliderFloat((std::string("##") + row.name).c_str(), value, 0.f,
+                                   1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
+                gameApplySettings();
+            if (ImGui::IsItemDeactivatedAfterEdit()) {
+                vf::game::saveSettings(g.settingsFile, g.settings);
+                g.audio.play("click");
+            }
+        }
+        ImGui::Spacing();
+        check({ "spatialAudio", "3D audio (headphones)" });
+        ImGui::TextWrapped("Places sounds all around you. Switch it off for "
+                           "loudspeakers.");
+        ImGui::Spacing();
+        ImGui::EndTabItem();
+    }
+    g.showPage.clear(); // asked for once
+    ImGui::EndTabBar();
     ImGui::PopStyleVar(2);
 }
 

@@ -8,13 +8,14 @@
 
 #include <glm/glm.hpp>
 
+#include <map>
 #include <string>
 #include <vector>
 
 namespace vf::game {
 
 struct Effect {
-    enum class Kind { Flag, Light, Sun, Sound, Message, Win };
+    enum class Kind { Flag, Light, Sun, Sound, Message, Win, Voice };
     Kind kind = Kind::Message;
     std::string arg;
 };
@@ -57,8 +58,32 @@ struct ItemDef {
     std::vector<Effect> effects;
 };
 
+// A sound with a place in the world: either a micro layer that carries it (an
+// animal calls from where it stands) or a fixed point.
+struct EmitterDef {
+    std::string sound;
+    std::string layer;        // micro layer of world.json, or
+    glm::vec3 pos { 0.f };    // a point
+    bool loop = false;        // a continuous sound; otherwise now and then:
+    float everyMin = 0.f, everyMax = 0.f; // seconds between calls
+    float nearDist = 2.f, farDist = 30.f; // full volume .. silent (m)
+    float gain = 1.f;
+    std::string when;         // flag it waits for; empty = always
+};
+
+// The scenery's audio. Files are paths inside the scenery folder. A sound name
+// without files keeps the synthesised sound of that name.
+struct AudioDef {
+    std::map<std::string, std::vector<std::string>> sounds; // name -> variants
+    std::map<std::string, std::string> music;  // "title", "explore", "win"
+    std::map<std::string, std::string> voices; // line id -> file
+    std::string intro;                         // line read with the intro text
+    std::vector<EmitterDef> emitters;
+};
+
 struct InteractDef {
     std::string id, prompt, missing;
+    std::string missingVoice; // spoken with `missing`
     glm::vec3 pos { 0.f };
     float radius = 1.2f;
     std::vector<std::string> needs; // flags, e.g. "item:gascan"
@@ -108,6 +133,7 @@ struct GameData {
     std::vector<RegionDef> regions;
     std::vector<MarkDef> marks;
     std::vector<ObjectiveDef> objectives;
+    AudioDef audio;
 
     const ItemDef* item(const std::string& id) const;
     const ItemDef* itemForProp(const std::string& propId) const;

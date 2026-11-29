@@ -22,6 +22,14 @@ lookat 26.2 16.25 -3.78
 expect prompt lamp
 use
 expect noflag done:generator
+expect voice lamp_missing
+# a paused game keeps the line for later
+pause
+wait 8
+expect voice lamp_missing
+pause
+wait 8
+expect voice none
 
 # the generator house stays locked without its key
 teleport 15.55 2.15 -5.2
@@ -30,6 +38,9 @@ lookat 14.65 3.75 -5.2
 expect prompt generator house
 use
 expect noflag done:genhouse_door
+expect voice door_locked
+# no power: no creaking wheel
+expect noloop creak
 
 # and the dynamo cannot be used through the closed door
 lookat 12.5 3.45 -5.2

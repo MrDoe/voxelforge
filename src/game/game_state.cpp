@@ -66,6 +66,7 @@ void GameState::apply(const std::vector<Effect>& fx)
         case Effect::Kind::Light: litRegions.insert(e.arg); break;
         case Effect::Kind::Sun: night = e.arg == "night"; break;
         case Effect::Kind::Win: flags.insert("won"); break;
+        case Effect::Kind::Voice:
         case Effect::Kind::Sound:
         case Effect::Kind::Message: break;
         }

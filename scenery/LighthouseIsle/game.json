@@ -53,13 +53,13 @@
   ],
   "items": [
     {
-      "id": "backpack", "prop": "backpack", "name": "Backpack",
+      "id": "backpack", "prop": "backpack", "voice": "backpack", "name": "Backpack",
       "prompt": "Pick up your backpack",
       "grants": ["dig"],
       "message": "Your backpack washed ashore too. The folding spade is still strapped to it (hold the left mouse button to dig)."
     },
     {
-      "id": "compass", "prop": "compass", "name": "Compass",
+      "id": "compass", "prop": "compass", "voice": "compass", "name": "Compass",
       "prompt": "Take the compass",
       "grants": ["compass"],
       "message": "A brass compass. The gold mark at the top of the view points to your next goal."
@@ -73,28 +73,29 @@
       "id": "radio", "prop": "radio", "name": "Radio",
       "prompt": "Switch on the radio",
       "message": "\"...if anyone is out there: the great lamp needs power from the windmill and petrol for its starter. The storm threw the windmill's drive cog down by the tide pool. The dynamo is locked in the generator house beside the windmill; my spare key lies by the driftwood on the south-east beach. I buried the spare petrol on the south beach, east of the jetty, under a red cross...\"",
-      "effects": [ { "sound": "radio" } ]
+      "effects": [ { "sound": "radio" }, { "voice": "radio" }, { "voice": "radio_reply" } ]
     },
     {
-      "id": "torch", "prop": "torch", "name": "Torch",
+      "id": "torch", "prop": "torch", "voice": "torch", "name": "Torch",
       "prompt": "Take the torch",
       "grants": ["torch"],
       "message": "A torch with a little life left. Press L to light it."
     },
     {
-      "id": "gascan", "prop": "gascan", "name": "Fuel can",
+      "id": "gascan", "prop": "gascan", "voice": "gascan", "name": "Fuel can",
       "prompt": "Pull out the fuel can",
       "message": "Heavy and full. The lamp still needs power: the windmill is next."
     },
     {
-      "id": "cog", "prop": "cog", "name": "Drive cog",
+      "id": "cog", "prop": "cog", "voice": "cog", "name": "Drive cog",
       "prompt": "Pick up the drive cog",
       "message": "A heavy iron cog, rusty but whole. It belongs in the dynamo's gearbox, in the generator house."
     },
     {
       "id": "genkey", "prop": "genkey", "name": "Brass key",
       "prompt": "Take the brass key",
-      "message": "A heavy brass key with a cogwheel for its bow. It opens the generator house beside the windmill."
+      "message": "A heavy brass key with a cogwheel for its bow. It opens the generator house beside the windmill.",
+      "effects": [ { "sound": "key" }, { "voice": "genkey" } ]
     }
   ],
   "interactables": [
@@ -102,19 +103,25 @@
       "id": "genhouse_door", "pos": [14.65, 3.75, -5.2], "radius": 0.75,
       "prompt": "Unlock the generator house",
       "needs": ["item:genkey"],
+      "missingVoice": "door_locked",
       "missing": "Locked. A brass plate reads: SPARE KEY BY THE DRIFTWOOD, SOUTH-EAST BEACH.",
       "effects": [
-        { "sound": "click" },
-        { "message": "The lock clanks and the iron door swings in." }
+        { "sound": "unlock" },
+        { "sound": "door" },
+        { "message": "The lock clanks and the iron door swings in." },
+        { "voice": "door_open" }
       ]
     },
     {
       "id": "windmill", "pos": [12.5, 3.45, -5.2], "radius": 0.55,
       "prompt": "Fit the cog into the dynamo",
       "needs": ["item:cog", "done:genhouse_door"],
+      "missingVoice": "dynamo_missing",
       "missing": "The dynamo's gearbox is empty. Without its drive cog the windmill's wheel hangs broken and still.",
       "effects": [
+        { "sound": "cog_fit" },
         { "sound": "generator" },
+        { "voice": "power" },
         { "light": "jetty_lamp" }, { "light": "barn_lamp" }, { "light": "house_lamp" },
         { "light": "stair_low" }, { "light": "stair_mid" }, { "light": "stair_top" },
         { "light": "genhouse_lamp" }, { "light": "genhouse_lantern" }, { "light": "genhouse_windows" },
@@ -125,6 +132,7 @@
       "id": "generator", "pos": [26.2, 16.25, -3.78], "radius": 0.8,
       "prompt": "Start the great lamp",
       "needs": ["item:gascan", "done:windmill"],
+      "missingVoice": "lamp_missing",
       "missing": "The lamp stays dark. It needs petrol for the starter and power from the windmill.",
       "effects": [
         { "light": "beacon" },
@@ -132,6 +140,7 @@
         { "sun": "night" },
         { "message": "The motor catches. Beside you the great lamp flares into the dark." },
         { "sound": "horn" },
+        { "voice": "win" },
         { "win": "A long horn answers from the dark water. The ship has seen your light and is turning towards the island." }
       ]
     }
@@ -156,6 +165,66 @@
     { "shape": "disk", "center": [6.0, -0.2, -26.45], "half": 1.3, "mat": 3 },
     { "shape": "cross", "center": [6.0, -0.2, -26.45], "half": 0.8, "width": 0.4, "mat": 7 }
   ],
+  // Sound: recordings and speech under audio/ (see audio/CREDITS.md). A sound
+  // without files here keeps the synthesised one of that name. An emitter on a
+  // layer is heard from wherever that object stands.
+  "audio": {
+    "intro": "intro",
+    "music": {
+      "title": "audio/music/title.mp3",
+      "explore": "audio/music/explore.mp3",
+      "win": "audio/music/win.mp3"
+    },
+    "sounds": {
+      "step_grass": ["audio/sfx/step_grass_1.flac", "audio/sfx/step_grass_2.flac", "audio/sfx/step_grass_3.flac", "audio/sfx/step_grass_4.flac"],
+      "step_sand": ["audio/sfx/step_sand_1.flac", "audio/sfx/step_sand_2.flac", "audio/sfx/step_sand_3.flac", "audio/sfx/step_sand_4.flac"],
+      "step_stone": ["audio/sfx/step_stone_1.flac", "audio/sfx/step_stone_2.flac", "audio/sfx/step_stone_3.flac", "audio/sfx/step_stone_4.flac"],
+      "step_wood": ["audio/sfx/step_wood_1.flac", "audio/sfx/step_wood_2.flac", "audio/sfx/step_wood_3.flac", "audio/sfx/step_wood_4.flac"],
+      "land": ["audio/sfx/land_1.flac", "audio/sfx/land_2.flac", "audio/sfx/land_3.flac"],
+      "dig": ["audio/sfx/dig_1.flac", "audio/sfx/dig_2.flac", "audio/sfx/dig_3.flac"],
+      "pickup": ["audio/sfx/pickup_1.flac", "audio/sfx/pickup_2.flac", "audio/sfx/pickup_3.flac"],
+      "key": ["audio/sfx/key.flac"],
+      "unlock": ["audio/sfx/unlock.flac"],
+      "door": ["audio/sfx/door.flac"],
+      "cog_fit": ["audio/sfx/cog_fit.flac"],
+      "click": ["audio/sfx/click.flac"],
+      "creak": ["audio/sfx/creak_1.flac", "audio/sfx/creak_2.flac", "audio/sfx/creak_3.flac"],
+      "gull": ["audio/sfx/gull_1.flac", "audio/sfx/gull_2.flac", "audio/sfx/gull_3.flac", "audio/sfx/gull_4.flac"],
+      "sheep": ["audio/sfx/sheep_1.flac", "audio/sfx/sheep_2.flac", "audio/sfx/sheep_3.flac"],
+      "goat": ["audio/sfx/goat_1.flac", "audio/sfx/goat_2.flac", "audio/sfx/goat_3.flac"],
+      "waves": ["audio/sfx/waves.flac"]
+    },
+    "voices": {
+      "backpack": "audio/voice/backpack.mp3",
+      "cog": "audio/voice/cog.mp3",
+      "compass": "audio/voice/compass.mp3",
+      "door_locked": "audio/voice/door_locked.mp3",
+      "door_open": "audio/voice/door_open.mp3",
+      "dynamo_missing": "audio/voice/dynamo_missing.mp3",
+      "gascan": "audio/voice/gascan.mp3",
+      "genkey": "audio/voice/genkey.mp3",
+      "intro": "audio/voice/intro.mp3",
+      "lamp_missing": "audio/voice/lamp_missing.mp3",
+      "power": "audio/voice/power.mp3",
+      "radio": "audio/voice/radio.mp3",
+      "radio_reply": "audio/voice/radio_reply.mp3",
+      "torch": "audio/voice/torch.mp3",
+      "win": "audio/voice/win.mp3"
+    },
+    "emitters": [
+      {"layer": "isle_sheep_1", "sound": "sheep", "every": [9, 24], "near": 2, "far": 28, "gain": 0.8},
+      {"layer": "isle_sheep_2", "sound": "sheep", "every": [9, 24], "near": 2, "far": 28, "gain": 0.8},
+      {"layer": "isle_sheep_3", "sound": "sheep", "every": [9, 24], "near": 2, "far": 28, "gain": 0.8},
+      {"layer": "isle_goat_1", "sound": "goat", "every": [11, 28], "near": 2, "far": 28, "gain": 0.7},
+      {"layer": "isle_goat_2", "sound": "goat", "every": [11, 28], "near": 2, "far": 28, "gain": 0.7},
+      {"layer": "isle_gull_1", "sound": "gull", "every": [8, 30], "near": 6, "far": 55, "gain": 0.7},
+      {"layer": "isle_gull_2", "sound": "gull", "every": [8, 30], "near": 6, "far": 55, "gain": 0.7},
+      {"layer": "isle_gull_3", "sound": "gull", "every": [8, 30], "near": 6, "far": 55, "gain": 0.7},
+      {"layer": "isle_gull_4", "sound": "gull", "every": [8, 30], "near": 6, "far": 55, "gain": 0.7},
+      {"layer": "isle_gull_5", "sound": "gull", "every": [8, 30], "near": 6, "far": 55, "gain": 0.7},
+      {"pos": [12.5, 6.0, -5.2], "sound": "creak", "every": [1.6, 3.4], "near": 3, "far": 24, "gain": 0.6, "when": "done:windmill"}
+    ]
+  },
   "objectives": [
     { "text": "Search the beach by the jetty for your things.", "until": "item:backpack", "marker": [0.4, 0.5, -23.4] },
     { "text": "Follow the gravel path inland.", "until": "item:compass", "marker": [-4.0, 2.0, -12.8] },

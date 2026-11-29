@@ -5,8 +5,25 @@ pause
 expect screen paused
 menu title
 expect screen title
+wait 0.2
+expect music title
 menu options
 expect screen options
+# the sound page: volumes and 3D audio, remembered like the picture options
+menu page sound
+wait 0.3
+expect volume music 0.50
+menu volume music 0.30
+expect volume music 0.30
+menu volume voice 0.80
+expect volume voice 0.80
+expect setting spatialAudio on
+menu toggle spatialAudio
+expect setting spatialAudio off
+wait 0.2
+expect music title
+menu page picture
+wait 0.2
 expect setting fullscreen on
 menu preset low
 expect setting reflections off

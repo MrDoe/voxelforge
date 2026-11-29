@@ -90,8 +90,9 @@ stops with a message naming the broken entry.
 | `surfaces[]` | per material id: `name` (counted when dug), `sound` (`sand`, `grass`, `wood`, `stone`), `diggable` |
 | `props[]` | `id`, `file` (a micro `.vxw` in the scenery), `pos` (centre of the base), `yaw`, `tilt` (about X), `scale`. Props exist only in the game, not in `world.json` |
 | `machines[]` | `layer` (a micro layer of `world.json`), `runsWhen` (flag), `brokenFile`: until the flag holds, the broken file stands in its place, still |
-| `items[]` | `id`, `prop`, `name`, `prompt`, `message`, `grants` (`dig`, `compass`, `torch`), `effects` |
-| `interactables[]` | `id`, `pos`, `radius`, `prompt`, `needs` (flags), `missing` (text), `effects` |
+| `items[]` | `id`, `prop`, `name`, `prompt`, `message`, `voice`, `grants` (`dig`, `compass`, `torch`), `effects` |
+| `interactables[]` | `id`, `pos`, `radius`, `prompt`, `needs` (flags), `missing` (text), `missingVoice`, `effects` |
+| `audio` | sounds, music, speech and placed sounds; see [Sound](#sound) |
 | `regions[]` | `id`, `min`, `max`, `lit`, `unlit`: a new game paints `lit` voxels in the box to `unlit`; the `light` effect paints every `unlit` voxel in the box to `lit` |
 | `marks[]` | painted onto the ground at a new game: `shape` (`cross`, `disk`), `center`, `half` (arm length or radius), `width` (cross arm), `mat` |
 | `objectives[]` | `text`, `until` (flag), optional `marker` for the compass |
@@ -104,7 +105,8 @@ interaction, `won` by the `win` effect. Each effect is a one-key object:
 | `flag` | a flag to set |
 | `light` | a region id |
 | `sun` | `night`: with a clock, night falls within seconds; without one the sun jumps and the world rebuilds |
-| `sound` | `pickup`, `radio`, `generator`, `horn`, `click`, `gull`, … (`src/audio/synth.cpp`) |
+| `sound` | `pickup`, `radio`, `generator`, `horn`, `click`, `gull`, … (`audio.sounds`, else `src/audio/synth.cpp`) |
+| `voice` | a line of `audio.voices` to speak |
 | `message` | text to show |
 | `win` | the text of the final panel |
 
@@ -140,10 +142,39 @@ lighthouse and windmill by `tools/isle_nature.py`; the rucksack by
 
 ## Sound
 
-All sounds are synthesised at start-up; there are no audio files.
+Castaway plays recorded effects, quiet music and spoken lines: footsteps by
+surface, digging, doors and machines, waves, sheep, goats and gulls calling from
+where they stand, the creaking wind wheel, a radio transmission and the player's
+remarks. Where each file comes from is listed in
+`scenery/LighthouseIsle/audio/CREDITS.md`.
+
+**Options > Sound:** music, effects and voice volume, and **3D audio
+(headphones)**. With 3D audio, sounds in the world are rendered binaurally with
+measured head responses by the binauraliser of the
+[Spatial Audio Framework](https://github.com/leomccormack/Spatial_Audio_Framework)
+(the engine of the SPARTA binauraliser plug-in); switched off, they pan in
+stereo, which suits loudspeakers. The build uses it when OpenBLAS and LAPACKE are
+installed (`libopenblas-dev`, `liblapacke-dev`; CMake option
+`VF_SPATIAL_AUDIO`), and pans in stereo otherwise.
+
 `VF_AUDIO_VOLUME=0.5` scales the volume (0 to 1), `VF_NO_AUDIO=1` turns sound
 off. Without an output device the game runs silently. Headless runs open no
-device.
+device; `VF_AUDIO_RECORD=file` writes what they would have played as raw 32-bit
+float stereo at 44.1 kHz.
+
+### The `audio` block of `game.json`
+
+| Key | Meaning |
+|---|---|
+| `sounds` | name to a list of files (variants, one picked each time). A name without files keeps the synthesised sound |
+| `music` | `title`, `explore`, `win`: pieces that cross-fade with the screen and the quest |
+| `voices` | line id to file; used by the `voice` effect, an item's `voice` and an interaction's `missingVoice` |
+| `intro` | the line read with the intro panel |
+| `emitters[]` | a placed sound: `sound`, either `layer` (a micro layer; the sound follows it) or `pos`, `loop: true` or `every: [min, max]` seconds, `near` / `far` (full volume / silent, metres), `gain`, `when` (flag) |
+
+Files are paths inside the scenery folder (WAV, FLAC or MP3). The effects and
+music are rebuilt from their sources with `tools/make_sounds.py`; the spoken
+lines (`audio/lines.json`) with `tools/make_voices.py` and CosyVoice.
 
 ## Testing
 
@@ -167,7 +198,7 @@ in a headless `--smoke` run (the file has red and blue swapped).
 | Path | Contents |
 |---|---|
 | `src/game/` | rules without GPU or window: data, player body, state, saves, settings, dig planning |
-| `src/audio/` | sound synthesis and the miniaudio device |
+| `src/audio/` | mixer, decoding, 3D placing, synthesis and the miniaudio device |
 | `src/app/game/` | the binding to the engine: update, interaction, HUD and menus, script |
 | `src/app/world/lamps.cpp` | which point lights exist |
 | `src/voxel/micro_behaviour.*`, `micro_rig.*` | walking, spinning and flying objects |

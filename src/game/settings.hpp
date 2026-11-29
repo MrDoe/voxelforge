@@ -39,9 +39,16 @@ struct Settings {
     bool motionBlur = false;
     bool depthOfField = false;
     float exposure = 1.15f;  // brightness
+    // sound, each 0..1
+    float musicVolume = 0.5f;
+    float effectsVolume = 0.8f;
+    float voiceVolume = 1.0f;
+    bool spatialAudio = true; // binaural 3D audio, made for headphones
 
     // The switch a name in settings.json / a script refers to; null if none.
     bool* option(const std::string& name);
+    // "music", "effects" or "voice"; null for another name.
+    float* volume(const std::string& name);
     // False for an unknown name; the renderer then stays as it is.
     bool setRenderer(const std::string& name);
     void apply(Preset p); // quality only: not the renderer

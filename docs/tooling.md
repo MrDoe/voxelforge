@@ -62,6 +62,7 @@ from a built-in view over the pond toward the cabin.
 | `VF_SAVE_DIR=<dir>` | game saves and settings go there instead of `scenery/<name>/saves/` |
 | `VF_GAME_SCRIPT=<file>` | drive the game from a script at a fixed 60 Hz (commands: `src/app/game/game_script.cpp`) |
 | `VF_AUDIO_VOLUME=0..1`, `VF_NO_AUDIO=1` | game sound volume, or no sound |
+| `VF_AUDIO_RECORD=<file>` | a run without a sound device writes its mix there (raw float stereo, 44.1 kHz) |
 
 
 **Scripted UI and screenshots:**

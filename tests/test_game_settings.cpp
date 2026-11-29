@@ -47,6 +47,29 @@ TEST_CASE("game settings: fullscreen is the default and saving round-trips")
     fs::remove_all(dir);
 }
 
+TEST_CASE("game settings: sound volumes are saved, bounded and left alone by presets")
+{
+    Settings s;
+    CHECK(s.spatialAudio);
+    CHECK(s.musicVolume < s.voiceVolume); // the music stays in the background
+    REQUIRE(s.volume("music") != nullptr);
+    REQUIRE(s.volume("effects") != nullptr);
+    REQUIRE(s.volume("voice") != nullptr);
+    CHECK(s.volume("bass") == nullptr);
+    *s.volume("music") = 0.25f;
+    *s.volume("voice") = 0.0f;
+    *s.option("spatialAudio") = false;
+    s.apply(Preset::High);
+    Settings back;
+    REQUIRE(back.fromJson(s.toJson()));
+    CHECK(back.musicVolume == doctest::Approx(0.25f));
+    CHECK(back.voiceVolume == 0.0f);
+    CHECK_FALSE(back.spatialAudio);
+    REQUIRE(back.fromJson("{ \"musicVolume\": 7, \"effectsVolume\": -3 }"));
+    CHECK(back.musicVolume == 1.0f);
+    CHECK(back.effectsVolume == 0.0f);
+}
+
 TEST_CASE("game settings: a missing or damaged file leaves the values alone")
 {
     Settings s;

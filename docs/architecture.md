@@ -154,7 +154,7 @@ Library `vf_game`, without GPU or window, unit-tested.
 | path | responsibility |
 |---|---|
 | `game/` | `game.json` loading, the player body and collision, game state and flags, saves, settings, dig planning |
-| `audio/` | sound synthesis and the miniaudio output device |
+| `audio/` | software mixer (effects, placed sounds, music, speech), file decoding, spatialisers (binaural via SAF, stereo pan), synthesis, miniaudio output |
 
 ### `src/app/` — the program
 

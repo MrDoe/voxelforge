@@ -1,0 +1,22 @@
+// The spoken lines of Castaway. tools/make_voices.py turns each one into
+// voice/<id>.mp3 with CosyVoice; game.json refers to them by id. A "radio" line
+// is filtered to sound like a transmission.
+{
+  "lines": [
+    { "id": "intro", "speaker": "player", "text": "Where am I? That storm... There's a ship out there. If I can light that lighthouse, they'll see me." },
+    { "id": "backpack", "speaker": "player", "text": "My backpack! And the spade is still on it." },
+    { "id": "compass", "speaker": "player", "text": "A compass. Good. No more walking in circles." },
+    { "id": "radio", "speaker": "radio", "text": "...if anyone is out there: the great lamp needs power from the windmill, and petrol for its starter. The storm threw the windmill's drive cog down by the tide pool. The dynamo is locked in the generator house beside the windmill. My spare key lies by the driftwood, on the south-east beach. I buried the spare petrol on the south beach, east of the jetty, under a red cross..." },
+    { "id": "radio_reply", "speaker": "player", "text": "Hello? Can you hear me? ... Nothing. All right. Power, and petrol." },
+    { "id": "torch", "speaker": "player", "text": "A torch. It'll be dark soon." },
+    { "id": "gascan", "speaker": "player", "text": "Petrol. Heavy, but full." },
+    { "id": "cog", "speaker": "player", "text": "That's the drive cog. Rusty, but whole." },
+    { "id": "genkey", "speaker": "player", "text": "A brass key. That'll be the generator house." },
+    { "id": "door_locked", "speaker": "player", "text": "Locked. There's a note about a spare key." },
+    { "id": "door_open", "speaker": "player", "text": "There we go. It's open." },
+    { "id": "dynamo_missing", "speaker": "player", "text": "The gear box is empty. Something is missing." },
+    { "id": "power", "speaker": "player", "text": "Yes! The lights are coming back." },
+    { "id": "lamp_missing", "speaker": "player", "text": "Not yet. This lamp needs petrol and power." },
+    { "id": "win", "speaker": "player", "text": "They're turning. They've seen me!" }
+  ]
+}

@@ -1,8 +1,10 @@
 #include "game/game_data.hpp"
 
+#include "audio/synth.hpp"
 #include "game/json.hpp"
 #include "voxel/common.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <set>
 
@@ -97,6 +99,8 @@ bool parseEffects(const Json& o, const std::string& owner, std::vector<Effect>& 
             fx.kind = Effect::Kind::Message;
         else if (k == "win")
             fx.kind = Effect::Kind::Win;
+        else if (k == "voice")
+            fx.kind = Effect::Kind::Voice;
         else {
             err = "effects of '" + owner + "': unknown effect '" + k + "'";
             return false;
@@ -107,6 +111,116 @@ bool parseEffects(const Json& o, const std::string& owner, std::vector<Effect>& 
             return false;
         }
         out.push_back(std::move(fx));
+    }
+    return true;
+}
+
+void parseAudio(const Json& a, AudioDef& out)
+{
+    const auto members = [&](const char* key, const auto& fn) {
+        if (const Json* o = a.find(key); o && o->type == Json::Type::Object)
+            for (size_t i = 0; i < o->keys.size(); ++i)
+                fn(o->keys[i], o->arr[i]);
+    };
+    members("sounds", [&](const std::string& name, const Json& v) {
+        std::vector<std::string>& files = out.sounds[name];
+        for (const Json& f : v.arr)
+            files.push_back(f.str());
+    });
+    members("music", [&](const std::string& role, const Json& v) {
+        out.music[role] = v.str();
+    });
+    members("voices", [&](const std::string& id, const Json& v) {
+        out.voices[id] = v.str();
+    });
+    out.intro = text(a, "intro");
+    for (const Json& o : list(a, "emitters")) {
+        EmitterDef e;
+        e.sound = text(o, "sound");
+        e.layer = text(o, "layer");
+        const bool point = vec3Of(o, "pos", e.pos);
+        if (!e.layer.empty() == point)
+            e.layer = "?"; // refused by the check: exactly one of the two
+        e.loop = flagOf(o, "loop", false);
+        const std::vector<Json>& every = list(o, "every");
+        if (every.size() == 2) {
+            e.everyMin = float(every[0].num(0));
+            e.everyMax = float(every[1].num(0));
+        }
+        e.nearDist = number(o, "near", e.nearDist);
+        e.farDist = number(o, "far", e.farDist);
+        e.gain = number(o, "gain", e.gain);
+        e.when = text(o, "when");
+        out.emitters.push_back(std::move(e));
+    }
+}
+
+bool insideScenery(const std::string& file)
+{
+    return !file.empty() && file.front() != '/' && file.find("..") == std::string::npos;
+}
+
+bool checkAudio(const GameData& d, const std::set<std::string>& flags, std::string& err)
+{
+    const AudioDef& a = d.audio;
+    for (const auto& [name, files] : a.sounds) {
+        if (files.empty() || !std::all_of(files.begin(), files.end(), insideScenery)) {
+            err = "audio: sound '" + name + "' needs files inside the scenery folder";
+            return false;
+        }
+    }
+    for (const auto& [role, file] : a.music) {
+        if ((role != "title" && role != "explore" && role != "win") ||
+            !insideScenery(file)) {
+            err = "audio: music '" + role + "' (use title, explore or win; a file inside "
+                  "the scenery folder)";
+            return false;
+        }
+    }
+    for (const auto& [id, file] : a.voices) {
+        if (!insideScenery(file)) {
+            err = "audio: voice '" + id + "' needs a file inside the scenery folder";
+            return false;
+        }
+    }
+    const auto line = [&](const std::string& id, const std::string& owner) {
+        if (id.empty() || a.voices.count(id))
+            return true;
+        err = "'" + owner + "': unknown voice '" + id + "'";
+        return false;
+    };
+    if (!line(a.intro, "audio intro"))
+        return false;
+    for (const ItemDef& i : d.items)
+        for (const Effect& e : i.effects)
+            if (e.kind == Effect::Kind::Voice && !line(e.arg, i.id))
+                return false;
+    for (const InteractDef& i : d.interactables) {
+        if (!line(i.missingVoice, i.id))
+            return false;
+        for (const Effect& e : i.effects)
+            if (e.kind == Effect::Kind::Voice && !line(e.arg, i.id))
+                return false;
+    }
+    const std::vector<std::string> synth = vf::audio::soundNames();
+    for (const EmitterDef& e : a.emitters) {
+        const std::string who =
+            "emitter '" + (e.layer.empty() || e.layer == "?" ? e.sound : e.layer) + "'";
+        if (e.layer == "?") {
+            err = who + ": needs either a layer or a pos";
+        } else if (!a.sounds.count(e.sound) &&
+                   std::find(synth.begin(), synth.end(), e.sound) == synth.end()) {
+            err = who + ": unknown sound '" + e.sound + "'";
+        } else if (!e.loop && !(e.everyMin > 0.f && e.everyMax >= e.everyMin)) {
+            err = who + ": needs \"loop\": true or \"every\": [min, max] seconds";
+        } else if (!(e.nearDist >= 0.f && e.farDist > e.nearDist && e.gain >= 0.f)) {
+            err = who + ": \"far\" must exceed \"near\", \"gain\" must not be negative";
+        } else if (!e.when.empty() && !flags.count(e.when)) {
+            err = who + " waits for unknown flag '" + e.when + "'";
+        } else {
+            continue;
+        }
+        return false;
     }
     return true;
 }
@@ -238,7 +352,7 @@ bool crossCheck(const GameData& d, std::string& err)
             return false;
         }
     }
-    return true;
+    return checkAudio(d, flags, err);
 }
 
 } // namespace
@@ -350,6 +464,8 @@ bool parseGameData(const std::string& src, GameData& out, std::string& err)
         i.grants = strings(o, "grants");
         if (!parseEffects(o, i.id, i.effects, err))
             return false;
+        if (const std::string voice = text(o, "voice"); !voice.empty())
+            i.effects.insert(i.effects.begin(), { Effect::Kind::Voice, voice });
         d.items.push_back(std::move(i));
     }
     for (const Json& o : list(root, "interactables")) {
@@ -363,6 +479,7 @@ bool parseGameData(const std::string& src, GameData& out, std::string& err)
         }
         i.radius = number(o, "radius", i.radius);
         i.needs = strings(o, "needs");
+        i.missingVoice = text(o, "missingVoice");
         if (!parseEffects(o, i.id, i.effects, err))
             return false;
         d.interactables.push_back(std::move(i));
@@ -395,6 +512,8 @@ bool parseGameData(const std::string& src, GameData& out, std::string& err)
         m.mat = material(o, "mat");
         d.marks.push_back(m);
     }
+    if (const Json* a = root.find("audio"))
+        parseAudio(*a, d.audio);
     for (const Json& o : list(root, "objectives")) {
         ObjectiveDef ob;
         ob.text = text(o, "text");

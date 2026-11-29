@@ -35,6 +35,19 @@ constexpr Switch kSwitches[] = {
     { "fog", &Settings::fog, 0 },
     { "motionBlur", &Settings::motionBlur, 0 },
     { "depthOfField", &Settings::depthOfField, 0 },
+    { "spatialAudio", &Settings::spatialAudio, 0 },
+};
+
+struct Volume {
+    const char* name; // as a script names it
+    const char* key;  // in settings.json
+    float Settings::* field;
+};
+
+constexpr Volume kVolumes[] = {
+    { "music", "musicVolume", &Settings::musicVolume },
+    { "effects", "effectsVolume", &Settings::effectsVolume },
+    { "voice", "voiceVolume", &Settings::voiceVolume },
 };
 
 constexpr Renderer kRenderers[] = { Renderer::Surfels, Renderer::Voxels,
@@ -57,6 +70,14 @@ bool* Settings::option(const std::string& name)
     for (const Switch& s : kSwitches)
         if (name == s.name)
             return &(this->*s.field);
+    return nullptr;
+}
+
+float* Settings::volume(const std::string& name)
+{
+    for (const Volume& v : kVolumes)
+        if (name == v.name)
+            return &(this->*v.field);
     return nullptr;
 }
 
@@ -108,6 +129,8 @@ std::string Settings::toJson() const
     root.set("furLength", Json::makeNumber(furLength));
     root.set("furOpacity", Json::makeNumber(furOpacity));
     root.set("exposure", Json::makeNumber(exposure));
+    for (const Volume& v : kVolumes)
+        root.set(v.key, Json::makeNumber(this->*v.field));
     return root.dump();
 }
 
@@ -132,6 +155,10 @@ bool Settings::fromJson(const std::string& text)
         furOpacity = std::clamp(float(v->num(furOpacity)), 0.0f, 1.0f);
     if (const Json* v = root.find("exposure"))
         exposure = std::clamp(float(v->num(exposure)), 0.5f, 2.0f);
+    for (const Volume& vol : kVolumes)
+        if (const Json* v = root.find(vol.key))
+            this->*vol.field =
+                std::clamp(float(v->num(this->*vol.field)), 0.0f, 1.0f);
     return true;
 }
 

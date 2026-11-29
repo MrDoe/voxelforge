@@ -121,6 +121,8 @@ bool App::initGame()
     const char* slot = getenv("VF_SAVE_DIR");
     g.settingsFile = (slot && *slot ? g.saveDir : g.root + "/saves") + "/settings.json";
     m_editActive = false;
+    if (!gameLoadAudio())
+        return false;
     if (!g.headless)
         g.audio.init();
     return true;
@@ -375,6 +377,7 @@ void App::gameApply(const std::vector<vf::game::Effect>& effects)
             g.winDelay = 3.0f;
             spdlog::info("game: won");
             break;
+        case Kind::Voice: gameSpeak(e.arg); break;
         case Kind::Flag: break;
         }
     }
@@ -481,6 +484,7 @@ void App::gameUse()
         g.targetItem.clear();
         g.prompt.clear();
         gameReloadMicro(); // without the prop
+        g.audio.mixer()->hush(); // a new remark replaces the old
         gameApply(effects);
     } else if (!g.targetInteract.empty()) {
         const std::string id = g.targetInteract;
@@ -488,6 +492,11 @@ void App::gameUse()
         case vf::game::InteractResult::Missing:
             g.audio.play("click");
             gameMessage(g.data.interactable(id)->missing);
+            if (const std::string& line = g.data.interactable(id)->missingVoice;
+                !line.empty() && !g.audio.mixer()->queued("voice:" + line)) {
+                g.audio.mixer()->hush();
+                gameSpeak(line);
+            }
             break;
         case vf::game::InteractResult::Done:
             spdlog::info("game: used '{}'", id);
@@ -499,6 +508,7 @@ void App::gameUse()
                                 return m.runsWhen == "done:" + id;
                             }))
                 gameReloadMicro();
+            g.audio.mixer()->hush();
             gameApply(effects);
             break;
         default: break;
@@ -576,6 +586,8 @@ void App::gameNewGame()
     g.started = false;
     g.messages.clear();
     g.winText.clear();
+    g.audio.mixer()->hush();
+    g.heardScreen = GameScreen::Win; // the intro is read again
     g.winDelay = -1.0f;
     g.prompt.clear();
     gameRefreshProps();
@@ -832,6 +844,20 @@ bool App::gameMenu(const std::string& action)
         g.settings.splatSize = std::clamp(v, vf::game::Settings::kMinSplatSize,
                                           vf::game::Settings::kMaxSplatSize);
         changed();
+    } else if (action.rfind("page ", 0) == 0 && at == GameScreen::Options) {
+        g.showPage = action.substr(5);
+    } else if (action.rfind("volume ", 0) == 0 && at == GameScreen::Options) {
+        const size_t space = action.find(' ', 7);
+        float* volume = space == std::string::npos
+                            ? nullptr
+                            : g.settings.volume(action.substr(7, space - 7));
+        char* end = nullptr;
+        const char* text = volume ? action.c_str() + space + 1 : nullptr;
+        const float v = text ? std::strtof(text, &end) : 0.f;
+        if (!volume || end == text || !std::isfinite(v))
+            return false;
+        *volume = std::clamp(v, 0.f, 1.f);
+        changed();
     } else if (action.rfind("toggle ", 0) == 0) {
         bool* flag = g.settings.option(action.substr(7));
         if (!flag)
@@ -985,22 +1011,7 @@ void App::updateGame(float dt)
         }
     }
     g.prevDig = keys.dig;
-    g.gullIn -= dt;
-    if (g.gullIn <= 0.f) {
-        g.gullIn = 5.f + 7.f * std::abs(std::sin(g.time * 12.9f));
-        const bool near = std::any_of(
-            m_microBehaviours.begin(), m_microBehaviours.end(),
-            [&](const vf::voxel::MicroBehaviour& b) {
-                return b.active && b.kind == vf::voxel::MicroBehaviour::Kind::Soar &&
-                       glm::distance(b.pivot + b.offset, m_camera.pos) < 35.f;
-            });
-        if (near && g.screen == GameScreen::Playing)
-            g.audio.play("gull");
-    }
-    // surf is louder near the water
-    const float above = std::max(0.0f, g.player.pos.y - g.data.player.waterLevel);
-    g.audio.loop("waves", 0.12f + 0.45f * std::clamp(1.0f - above / 8.0f, 0.0f, 1.0f));
-    g.audio.setVolume(g.screen == GameScreen::Playing ? 1.0f : 0.4f);
+    gameUpdateAudio(dt);
     gameUpdateTorch();
 }
 

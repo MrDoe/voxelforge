@@ -9,6 +9,8 @@ world. It also lists every control and the fixes for common problems.
 - CMake 3.24 or newer, Ninja, and a C++20 compiler
 - `glslangValidator`, which compiles the shaders
 - Python 3, used by the test suite
+- Optional, for 3D audio in the game: OpenBLAS and LAPACKE
+  (`libopenblas-dev`, `liblapacke-dev`)
 - Optional: an [OpenCode](https://opencode.ai) server, for the in-app AI
   assistant (see [AI editing](ai-editing.md))
 

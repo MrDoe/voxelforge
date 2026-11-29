@@ -275,6 +275,35 @@ GameKeys App::gameScriptKeys(float dt)
             const bool on = arg == "on";
             ok = (on || arg == "off") && g.settings.animalFur == on &&
                  m_furPass.coatsDrawn() == on;
+        } else if (what == "voice" || what == "said" || what == "music" ||
+                   what == "played" || what == "loop" || what == "noloop") {
+            // what the mixer was asked to play (nothing needs a sound card)
+            is >> arg;
+            auto mix = g.audio.mixer();
+            if (what == "voice") // speaking now or waiting its turn; "none"
+                ok = arg == "none" ? mix->speaking().empty()
+                                   : mix->queued("voice:" + arg);
+            else if (what == "said")
+                ok = mix->timesPlayed("voice:" + arg) > 0;
+            else if (what == "music")
+                ok = mix->musicName() == "music:" + arg;
+            else if (what == "played")
+                ok = mix->timesPlayed(arg) > 0;
+            else {
+                // an ambience by its own name, or a looping emitter by sound
+                std::string key = arg;
+                for (size_t i = 0; i < g.data.audio.emitters.size(); ++i)
+                    if (g.data.audio.emitters[i].loop &&
+                        g.data.audio.emitters[i].sound == arg)
+                        key = "emitter" + std::to_string(i);
+                ok = mix->looping(key) == (what == "loop");
+            }
+        } else if (what == "volume") {
+            std::string name;
+            float want = 0.f;
+            is >> name >> want;
+            const float* v = g.settings.volume(name);
+            ok = bool(is) && v && std::abs(*v - want) < 0.005f;
         } else if (what == "screen") {
             is >> arg;
             ok = arg == screenName(g.screen);

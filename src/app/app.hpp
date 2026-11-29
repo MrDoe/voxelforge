@@ -1399,6 +1399,10 @@ public:
     void gameNewGame();
     GameKeys gamePollKeys();
     void gameFootsteps(bool moving, bool run, float walkedBefore, float dt);
+    bool gameLoadAudio();                      // game/game_audio.cpp
+    void gameUpdateAudio(float dt);
+    void gameSpeak(const std::string& line);   // queue a voice line; "" = none
+    bool gameEmitterPlace(size_t i, vf::audio::Place& out);
     void gameUpdateTorch();
     bool gameLoadScript(const char* path); // game/game_script.cpp
     GameKeys gameScriptKeys(float dt);

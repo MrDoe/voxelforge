@@ -47,7 +47,7 @@ timings for both modes.
 
 You need Linux, a GPU with Vulkan 1.3, CMake 3.24 or newer, Ninja, a C++20
 compiler, `glslangValidator` and Python 3. CMake downloads all libraries for
-you.
+you. For 3D audio in the game, also install OpenBLAS and LAPACKE.
 
 ```sh
 cmake -S . -B build -G Ninja
@@ -70,7 +70,8 @@ and lists fixes for common problems.
 
 Voxelforge runs games that are defined by data in a scenery folder. The first
 one, **Castaway**, plays on LighthouseIsle: you wash ashore in the evening and
-have to light the lighthouse before a passing ship is gone. How to get there is
+have to light the lighthouse before a passing ship is gone. It has sound,
+music and spoken lines ([credits](scenery/LighthouseIsle/audio/CREDITS.md)). How to get there is
 yours to find out.
 
 ```sh
@@ -88,7 +89,7 @@ yours to find out.
 | `L` | torch, once you have one |
 | `Esc` / `F11` | pause menu / fullscreen |
 
-The main menu also holds the display and rendering options. Saves, options, the
+The main menu also holds the display, rendering and sound options. Saves, options, the
 `game.json` format and testing are described in [Game mode](docs/game.md).
 
 ## Editor controls

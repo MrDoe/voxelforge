@@ -4,6 +4,10 @@ wait 0.5
 expect screen playing
 expect noflag item:backpack
 expect clock 17:00 17:01
+# sound (checked in the mixer; no sound card is used)
+expect music explore
+expect loop shore
+expect voice none
 
 # 1. the backpack by the jetty
 walk 0.7 -24.5
@@ -12,6 +16,8 @@ log
 expect prompt backpack
 use
 expect flag item:backpack
+expect voice backpack
+expect played pickup
 
 # 2. the compass, up the path
 walk 1.0 -19.5
@@ -33,6 +39,10 @@ log
 expect prompt radio
 use
 expect flag item:radio
+expect voice radio
+expect voice radio_reply
+expect played radio
+expect played step_grass
 
 # 4. the torch in the barn
 walk -11.7 -10.5
@@ -65,6 +75,8 @@ log
 expect prompt fuel
 use
 expect flag item:gascan
+expect voice gascan
+expect played dig
 expect resource sand 20
 
 # 6. the key to the generator house, by the driftwood on the south-east beach
@@ -76,6 +88,9 @@ log
 expect prompt brass key
 use
 expect flag item:genkey
+expect voice genkey
+expect played key
+expect played step_sand
 
 # 7. the windmill will not turn without its cog
 walk 11.0 -23.5
@@ -100,7 +115,11 @@ log
 expect prompt generator house
 use
 expect flag done:genhouse_door
+expect voice door_open
+expect played unlock
+expect played door
 wait 0.5
+expect said door_open
 # in through the open door
 walk 14.0 -5.2
 walk 13.3 -5.2
@@ -115,7 +134,12 @@ expect material 12.45 4.15 -3.75 2
 expect nolight 13.15 4.75 -5.2 1.0
 use
 expect flag done:windmill
-wait 0.5
+expect voice power
+expect played cog_fit
+expect played generator
+wait 5
+# the turning wheel creaks
+expect played creak
 expect material -1.55 3.05 -23.95 10
 expect light -1.55 3.1 -23.95 1.5
 expect light -8.46 2.9 -6.96 1.5
@@ -208,10 +232,17 @@ log
 expect prompt lamp
 use
 expect flag done:generator
+expect voice win
+expect played horn
 settle
 wait 4
 expect screen win
 expect flag won
+expect music win
+# animals have called along the way
+expect played sheep
+expect played goat
+expect played gull
 # lighting the lamp brought the night on
 expect clock 20:00 20:00
 # the rebuilt night world is lit by the lamp, not only glowing

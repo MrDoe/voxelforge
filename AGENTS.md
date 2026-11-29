@@ -994,6 +994,11 @@ one costs a whole turn, because the bad call is rejected before any work runs.
   renders. `tools/scene_slice.cpp` — ASCII cross-sections of the field.
 
 ## Game mode — `--game` (docs/game.md)
+- Sound: `src/audio/mixer.*` is pure (tests render into buffers); the device
+  is only a consumer. NEVER play audio while testing: run the game with
+  `VF_NO_AUDIO=1` and check sound through script expectations or
+  `VF_AUDIO_RECORD`. Which file plays where is `game.json` data. SAF's GPL
+  modules stay off.
 - `./play.sh` runs Castaway on LighthouseIsle. Rules are pure and unit-tested in
   `src/game/` (+ `src/audio/synth.cpp`), library `vf_game`; the engine binding is
   `src/app/game/`. `frame/run.cpp` calls `updateGame` INSTEAD of `updateCamera`,

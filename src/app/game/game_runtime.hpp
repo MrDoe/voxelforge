@@ -5,6 +5,7 @@
 //   game_mode.cpp    start-up, the per-frame update, interaction and effects
 //   game_hud.cpp     what is drawn over the view, and the menus
 //   game_script.cpp  a scripted, deterministic playthrough (VF_GAME_SCRIPT)
+//   game_audio.cpp   music, speech and the sounds around the player
 #include "audio/audio_engine.hpp"
 #include "game/game_state.hpp"
 #include "game/present_watch.hpp"
@@ -12,6 +13,7 @@
 
 #include <glm/glm.hpp>
 
+#include <random>
 #include <string>
 #include <vector>
 
@@ -51,6 +53,12 @@ struct GameMessage {
     float ttl = 0.f;
 };
 
+// A placed sound of the scenery while the game runs (game_audio.cpp).
+struct GameEmitter {
+    std::string layerFile; // the micro object that carries it, if any
+    float timer = 0.f;     // seconds until its next call
+};
+
 struct GameRuntime {
     bool active = false;
     bool worldReady = false;  // the player has been placed in the loaded world
@@ -86,8 +94,12 @@ struct GameRuntime {
     float digCooldown = 0.f;
     float stepAccum = 0.f;    // metres walked since the last footstep
     float autosaveIn = 5.f;
-    float gullIn = 3.f;       // seconds until a nearby gull calls again
     float time = 0.f;
+    // the scenery's emitters, parallel to data.audio.emitters
+    std::vector<GameEmitter> emitters;
+    std::mt19937 rng { 11u };
+    GameScreen heardScreen = GameScreen::Win; // for what starts with a screen
+    std::string showPage; // Options page to open ("picture", "sound"), once
     bool wasInWater = false;
     float winDelay = -1.f;    // seconds until the win panel, < 0 = none
 

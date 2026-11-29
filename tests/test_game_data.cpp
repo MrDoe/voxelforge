@@ -209,3 +209,90 @@ TEST_CASE("game data: the clock reads times of day and refuses nonsense")
                                     "\"secondsPerMinute\": 0")),
                    "clock"));
 }
+
+namespace {
+
+std::string withAudio(const std::string& audio)
+{
+    return replaced(validGame(), "\"marks\"", "\"audio\": " + audio + ", \"marks\"");
+}
+
+const char* kAudio = R"({
+  "sounds": { "baa": ["audio/a.flac", "audio/b.flac"], "hum": ["audio/h.flac"] },
+  "music": { "title": "audio/t.mp3", "explore": "audio/e.mp3" },
+  "voices": { "hi": "audio/hi.mp3", "no": "audio/no.mp3" },
+  "intro": "hi",
+  "emitters": [
+    { "layer": "sheep_1", "sound": "baa", "every": [5, 9], "near": 3, "far": 20 },
+    { "pos": [1, 2, 3], "sound": "hum", "loop": true, "when": "done:door", "gain": 0.5 }
+  ]
+})";
+
+} // namespace
+
+TEST_CASE("game data: the audio block names sounds, music, voices and emitters")
+{
+    GameData d;
+    std::string err;
+    REQUIRE_MESSAGE(parseGameData(withAudio(kAudio), d, err), err);
+    REQUIRE(d.audio.sounds.size() == 2);
+    CHECK(d.audio.sounds.at("baa").size() == 2);
+    CHECK(d.audio.music.at("explore") == "audio/e.mp3");
+    CHECK(d.audio.voices.at("no") == "audio/no.mp3");
+    CHECK(d.audio.intro == "hi");
+    REQUIRE(d.audio.emitters.size() == 2);
+    CHECK(d.audio.emitters[0].layer == "sheep_1");
+    CHECK(d.audio.emitters[0].everyMin == doctest::Approx(5.f));
+    CHECK(d.audio.emitters[0].everyMax == doctest::Approx(9.f));
+    CHECK(d.audio.emitters[0].farDist == doctest::Approx(20.f));
+    CHECK_FALSE(d.audio.emitters[0].loop);
+    CHECK(d.audio.emitters[1].loop);
+    CHECK(d.audio.emitters[1].when == "done:door");
+    CHECK(d.audio.emitters[1].gain == doctest::Approx(0.5f));
+    // a game without the block is valid and silent about it
+    REQUIRE_MESSAGE(parseGameData(validGame(), d, err), err);
+    CHECK(d.audio.emitters.empty());
+}
+
+TEST_CASE("game data: spoken lines are effects, also as an item's or a refusal's voice")
+{
+    GameData d;
+    std::string err;
+    std::string text = withAudio(kAudio);
+    text = replaced(text, "\"grants\": [\"dig\"]", "\"grants\": [\"dig\"], \"voice\": \"hi\"");
+    text = replaced(text, "\"needs\": [\"item:key\"],",
+                    "\"needs\": [\"item:key\"], \"missingVoice\": \"no\",");
+    text = replaced(text, "{\"flag\": \"open\"}", "{\"flag\": \"open\"}, {\"voice\": \"no\"}");
+    REQUIRE_MESSAGE(parseGameData(text, d, err), err);
+    REQUIRE(d.items[0].effects.size() == 1);
+    CHECK(d.items[0].effects[0].kind == Effect::Kind::Voice);
+    CHECK(d.items[0].effects[0].arg == "hi");
+    CHECK(d.interactables[0].missingVoice == "no");
+    CHECK(d.interactables[0].effects[1].kind == Effect::Kind::Voice);
+}
+
+TEST_CASE("game data: broken audio references are refused by name")
+{
+    const std::string good = withAudio(kAudio);
+    const auto broken = [&](const char* from, const char* to) {
+        return errorOf(replaced(good, from, to));
+    };
+    CHECK(mentions(broken("\"intro\": \"hi\"", "\"intro\": \"ghost\""), "ghost"));
+    CHECK(mentions(broken("\"sound\": \"baa\"", "\"sound\": \"moo\""), "moo"));
+    CHECK(mentions(broken("\"when\": \"done:door\"", "\"when\": \"done:roof\""), "done:roof"));
+    CHECK(mentions(broken("audio/b.flac", "../b.flac"), "baa"));
+    CHECK(mentions(broken("audio/t.mp3", "/etc/t.mp3"), "title"));
+    CHECK(mentions(broken("\"title\": \"audio", "\"finale\": \"audio"), "finale"));
+    CHECK(mentions(broken("\"every\": [5, 9], ", ""), "sheep_1"));
+    CHECK(mentions(broken("\"every\": [5, 9]", "\"every\": [9, 5]"), "sheep_1"));
+    CHECK(mentions(broken("\"layer\": \"sheep_1\", ", ""), "baa"));
+    CHECK(mentions(broken("\"near\": 3, \"far\": 20", "\"near\": 30, \"far\": 20"), "sheep_1"));
+    CHECK(mentions(errorOf(replaced(good, "{\"flag\": \"open\"}", "{\"voice\": \"ghost\"}")),
+                   "ghost"));
+    // an emitter may use a synthesised sound without listing files
+    GameData d;
+    std::string err;
+    CHECK_MESSAGE(parseGameData(replaced(good, "\"sound\": \"baa\"", "\"sound\": \"gull\""), d,
+                                err),
+                  err);
+}
