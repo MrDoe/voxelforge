@@ -67,6 +67,11 @@ vec3 rimFade(ivec2 p, ivec2 sz, vec3 colour)
     float d = depthAt(p, sz);
     if (d >= kFarAway)
         return colour;
+    // A voxel face square (hit type 1.25, common_surfel.glsl) is exact geometry:
+    // a post a few pixels wide is all rim, and fading it erased it.
+    float hit = imageLoad(uGPos, p).w;
+    if (hit > 1.1 && hit < 1.4)
+        return colour;
     float radius = clamp(pc.p.z * kRimMetres / max(d, 0.1), 1.5, 30.0);
     float step_ = max(kRimBack, 0.035 * d);
     float behind = 0.0;

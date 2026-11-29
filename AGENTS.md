@@ -558,10 +558,36 @@ one costs a whole turn, because the bad call is rejected before any work runs.
   occlude the background). The depth prepass itself always runs: it is the
   opaque/water depth-resolve reference the base and band passes test
   against. `VF_SPLAT_DIRECT`/`VF_NO_INDIRECT_BARRIER` legacy A/B paths.
+- **Only one-voxel-thick sticks are face squares; everything else is splats**
+  (`isExactFaceCell`, `surfelize.cpp`, shared by bake and store path). A stick
+  cell is a non-foliage object cell whose cross-section along some lattice axis
+  is one voxel or two side by side (diagonal contacts count, so stepped roofs
+  and slanted walls are sheets) and stays that thin one cell further on; a
+  one-thick joint touching a stick joins it. Such a cell emits one surfel per
+  exposed face, flagged `mat_ao.x = material + 0.375`. Both splat backends draw
+  exactly that voxel square, opaque (no kernel, edge window, radius scale or
+  lone fade), and write G-buffer hit type 1.25 so the 3DGS rim fade leaves it
+  alone. Do not widen the rule to sheets or to 2-3 thick rods: both were tried
+  (2026-11-29) and turned the barn's ceilings and stairs into voxels, which the
+  user rejected.
+  `VF_THIN_FACES=0` restores disks for an A/B. A face-expanded neighbour is
+  never part of normal smoothing (its key holds a face, not the cell's
+  direction), and both paths give non-exact face entries the thin footprint.
+- **Only true corners take the full edge shrink** (`sharpCornerAt`): a corner
+  is an opaque object cell with three open faces (`EdgeInfo::cornerCount`). It
+  shrinks by `edgeShrink` (app default 0.45, radius 0.077 m), a long thin
+  footprint on it included. A plain edge (two open sides) stops at
+  `kEdgeShrinkLimit` 0.25 (0.105 m) and its thin footprint is left alone, so
+  above 0.25 the slider changes corners only. A corner on a stair step (the next
+  step touches diagonally) or between faces exactly two voxels wide stops at
+  0.25 too: measured 2026-11-29, 0.45 on steps and two-wide faces showed sky
+  through the barn roof (1760 px in one view) and slits down wall beams. Edges
+  were shrunk by 0.45 for one revision the same day; the user wants corners
+  only. Terrain and foliage are unchanged.
 - Splat kernel knobs: `VF_ANISO=0` disables the anisotropic footprint bake
   (disks stretch up to 1.6x along the local crease; store path shares the rule),
   `VF_EDGE_SHRINK=0..1` tightens only opaque object parents with two
-  non-opposite exposed lattice faces; normal disagreement never shrinks object
+  non-opposite exposed lattice faces (edges up to 0.25, see above); normal disagreement never shrinks object
   coverage. `VF_EDGE_FILL=0` disables the derived small tangent-aligned crease
   bridges (GUI: **Rendering → Interpolate crease splats**, default **off** —
   turning them off is a coverage/complexity trade, not a free one: ~0.6
@@ -579,7 +605,7 @@ one costs a whole turn, because the bad call is rejected before any work runs.
   fell from 5 to 4. Never read a shrink in failure count as a fix. The
   chunk layout is `[base | edge bridges]`: bridges stay in
   the always-on opaque range, add no draw call, and carry no extra shadow/AO
-  march (GUI: **Sharp-edge fit**, default 0.35; changes trigger a world/surfel
+  march (GUI: **Sharp-edge fit**, default 0.45; changes trigger a world/surfel
   rebuild). `VF_LOD_SPLIT=0` restores the
   single-majority LOD disk,
   `VF_SPLAT_SIGMA` (Gaussian variance in normalized
@@ -1646,7 +1672,10 @@ one costs a whole turn, because the bad call is rejected before any work runs.
   isotropic disk). `mat_ao.w` is
   `AO + 2` for water and `AO + 8 + 16*ownerId` for a placed object owner
   (IDs 1–254); ID 0 object/live geometry stays unowned. Packing happens after
-  AO smoothing, which otherwise averages the metadata away.
+  AO smoothing, which otherwise averages the metadata away. A fraction in
+  `mat_ao.x` is a shape flag (+0.375 = voxel face square, see thin solid
+  structures above; +0.25 = single-face disk, unused by the shaders); every
+  material reader must round.
   `shaders/common_surfel.glsl` is the shared decoder/encoder contract for the
   forward, GPU-cull, and tile shaders. The selected-owner `RotUBO` carries
   the relative rotation and an optional Move translation; shaders compare the

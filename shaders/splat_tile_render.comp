@@ -101,7 +101,9 @@ bool diskHit(Surfel s, vec3 ro, vec3 rd, bool noCollapse, float extent,
     const float rU = max(s.pos_rU.w, 1e-4) * rScale;
     const float rV = max(s.normal_rV.w, 1e-4) * rScale;
     const float matf = s.mat_ao.x;
-    const bool thinShell = abs(matf - 8.0) < 0.5 || abs(matf - 7.0) < 0.5;
+    const bool exact = surfelIsExactFace(matf);
+    const bool thinShell =
+        !exact && (abs(matf - 8.0) < 0.5 || abs(matf - 7.0) < 0.5);
     if (facing < 0.0 && !noCollapse && !thinShell)
         return false;
     if (facing < 0.0 && thinShell)
@@ -126,6 +128,11 @@ bool diskHit(Surfel s, vec3 ro, vec3 rd, bool noCollapse, float extent,
     const float u = dot(q - c, tT) / max(rU, 1e-5);
     const float v = dot(q - c, tB) / max(rV, 1e-5);
     h.d2 = u * u + v * v;
+    if (exact) {
+        // the face square, as the forward path's quad cuts it
+        const float half_ = kExactFaceHalf * pc.b.y;
+        return abs(dot(q - c, tT)) <= half_ && abs(dot(q - c, tB)) <= half_;
+    }
     return h.d2 <= extent * extent;
 }
 
@@ -206,6 +213,7 @@ void main()
 
         const vec4 vMat = s.mat_ao;
         const bool isWater = surfelIsWater(vMat.w);
+        const bool exact = surfelIsExactFace(vMat.x);
 
         // Single-face clip (NOT APPLIED - measured net loss, see splat.frag for
         // the numbers): the tile path must clip the same disks the forward
@@ -232,7 +240,7 @@ void main()
             if (!(fragDepthQ - depthTol < depth))
                 continue;
             alphaKernel = sp.uSplat2.y * exp(-0.5 * d2 / sigma2);
-            alpha = alphaKernel * edge;
+            alpha = exact ? 1.0 : alphaKernel * edge;
             if (alpha < 0.004)
                 continue;
         }
@@ -257,6 +265,8 @@ void main()
             t = tW;
             q = pw;
         } else {
+            if (exact)
+                hitType = kHitSolidFace;
             const uint mId = uint(vMat.x + 0.5);
             const vec3 alb = kPalette[clamp(mId, 0u, 56u)];
             const vec2 rr = vec2(vMat.y, vMat.z) / 255.0;
@@ -303,7 +313,7 @@ void main()
             gpos = vec4(q, hitType);
             gnorm = vec4(0.0, 1.0, 0.0, 0.0);
         } else if (fragDepthQ == depth &&
-                   (sealAlpha <= 0.0 || alphaKernel >= sealAlpha)) {
+                   (exact || sealAlpha <= 0.0 || alphaKernel >= sealAlpha)) {
             // Base seal mirror (PASS_MODE 4): the exact nearest fragment writes
             // opaque colour so the sky can never bleed through the band's
             // low-alpha rims - and so it stands in for the geometry the depth

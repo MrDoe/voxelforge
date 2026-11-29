@@ -250,7 +250,9 @@ void main()
     // the seal threshold stops being a threshold at all — measured: seal
     // thresholds 0.65/0.8/0.9 all produced the same frame).
     const float alphaKernel = sp.uSplat2.y * exp(-0.5 * d2 / sigma2);
-    float alpha = alphaKernel * edge;
+    // a face square (the vertex stage already cut the quad to it) is opaque
+    const bool exact = surfelIsExactFace(vMat.x);
+    float alpha = exact ? 1.0 : alphaKernel * edge;
     // The opacity of a lone disk is a Gaussian from its centre to its rim (a
     // disk with a few neighbours keeps a solid middle and fades outside it).
     // The faded part stays out of the depth buffer and the solid passes, so
@@ -418,6 +420,8 @@ void main()
         t = tW;
         q = pw;
     } else {
+        if (exact)
+            hitType = kHitSolidFace;
         uint mId = uint(vMat.x + 0.5);
         vec3 alb = kPalette[clamp(mId, 0u, 56u)];
         vec2 rr = vec2(vMat.y, vMat.z) / 255.0;
@@ -561,7 +565,7 @@ void main()
         // pass draws the full radial gradient (alpha 1 at centre -> 0 at edge)
         // instead of a hard opaque disk. The seal is what otherwise paints
         // every (even rim) fragment at alpha 1, hiding the gradient.
-        if (sp.uSplat2.w > 0.0 || sp.uSplat3.x > 0.0)
+        if (!exact && (sp.uSplat2.w > 0.0 || sp.uSplat3.x > 0.0))
             discard;
         // uSplat3.x = base-seal alpha threshold (VF_SPLAT_SEAL_ALPHA, 0 =
         // seal everything = the previous behaviour exactly).
@@ -603,7 +607,7 @@ void main()
         // sealAlpha is the run-time threshold (uSplat3.x / VF_SPLAT_SEAL_ALPHA,
         // 0 = seal everything = the old behaviour exactly); see the shared
         // common_surfel.glsl note on why it cannot be a literal here.
-        if (sealAlpha > 0.0 && alphaKernel < sealAlpha)
+        if (!exact && sealAlpha > 0.0 && alphaKernel < sealAlpha)
             discard;
         oHdr = vec4(col, 1.0);
     } else if (PASS_MODE == 6) {

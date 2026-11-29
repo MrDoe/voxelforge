@@ -122,8 +122,10 @@ void main()
                     t = normalize(tProj);
                 }
                 const vec3 bb = normalize(cross(n, t));
-                const float rU = max(s.pos_rU.w, 1e-4) * rScale;
-                const float rV = max(s.normal_rV.w, 1e-4) * rScale;
+                // a face square keeps its size at every splat radius
+                const float k = surfelIsExactFace(s.mat_ao.x) ? 1.0 : rScale;
+                const float rU = max(s.pos_rU.w, 1e-4) * k;
+                const float rV = max(s.normal_rV.w, 1e-4) * k;
                 // quad corners in view space (vx, vy, vz)
                 vec3 vpos[4];
                 for (int k = 0; k < 4; ++k) {

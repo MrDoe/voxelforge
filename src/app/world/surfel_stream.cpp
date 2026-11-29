@@ -304,6 +304,9 @@ vf::voxel::SurfelParams App::surfelParams(bool fullBake) const
     sp.anisotropy = true;
     if (const char* e = getenv("VF_ANISO"))
         sp.anisotropy = atoi(e) != 0;
+    // thin solid structures as their voxel faces (VF_THIN_FACES=0: disks)
+    if (const char* e = getenv("VF_THIN_FACES"))
+        sp.exactThinFaces = atoi(e) != 0;
     // debug/experiment overrides for the surfel bake (default = tuned values)
     if (const char* e = getenv("VF_FLOAT_DROP"))
         sp.dropFloating = atoi(e) != 0;

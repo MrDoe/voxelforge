@@ -126,8 +126,10 @@ void main()
     // collapse when viewed from below the eaves, leaving see-through slits
     // between steps unless both sides render.
     float facing = dot(n, pc.camPos.xyz - c);
+    bool exact = surfelIsExactFace(s.mat_ao.x);
     bool foliage = abs(s.mat_ao.x - 8.0) < 0.5;
-    bool thinShell = foliage || abs(s.mat_ao.x - 7.0) < 0.5;
+    // a face square is closed geometry: its backface never has to cover a gap
+    bool thinShell = !exact && (foliage || abs(s.mat_ao.x - 7.0) < 0.5);
     vec2 corner = vec2((gl_VertexIndex & 1) == 0 ? -1.0 : 1.0,
                        (gl_VertexIndex & 2) == 0 ? -1.0 : 1.0);
     float extent = max(sp.uSplat.z, 1.0);
@@ -143,6 +145,14 @@ void main()
     if (PASS_MODE == 6)
         extent *= mix(1.0, kLoneReach, soft);
     vec3 q = c + (t * (corner.x * rU) + b * (corner.y * rV)) * extent;
+    if (exact) {
+        // the quad IS the face; the radii only keep the fragment's disk test
+        // true everywhere on it
+        float h = kExactFaceHalf * pc.b.y;
+        q = c + (t * corner.x + b * corner.y) * h;
+        rU = rV = 2.0 * h;
+        soft = 0.0;
+    }
     if (facing < 0.0 && sp.uSplat.w < 0.5 && sp.uSplat.x < 0.5 && !thinShell)
         q = c;
 

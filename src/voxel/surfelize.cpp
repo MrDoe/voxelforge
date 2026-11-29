@@ -427,6 +427,175 @@ bool thinCellAt(SolidAt solidAt, glm::vec3 cellCentre)
     return thinRunsAt(solidAt, cellCentre, run, best);
 }
 
+// ---- exact voxel faces ----------------------------------------------------
+// Only a STICK one voxel thick renders as its voxel faces - one square surfel
+// per exposed face, the geometry the voxel raymarcher shows. Everything wider
+// or thicker, ceilings, walls and roofs included, stays splats. A disk cannot
+// stand for a stick: it is several times wider than the stick is, an ellipse
+// stretched along it rounds off its ends, and a mean normal cancels its
+// opposite faces away. Foliage keeps its soft footprints. Shared by the bake
+// and the store path. `objectAt(p)` answers whether world point p is inside
+// solid OBJECT geometry (the ground a stick stands in does not thicken it).
+
+// Is the slice through this cell, across `axis`, one voxel or two side by side?
+// The slice is followed through diagonal contacts too: the steps of a roof or
+// of a slanted wall are one wide slice, not a row of separate sticks.
+template <typename ObjectAt>
+bool thinSliceAt(ObjectAt objectAt, glm::vec3 cellCentre, int axis)
+{
+    const int u = (axis + 1) % 3, v = (axis + 2) % 3;
+    const auto filled = [&](int du, int dv) {
+        glm::vec3 q = cellCentre;
+        q[u] += VOXEL * float(du);
+        q[v] += VOXEL * float(dv);
+        return objectAt(q);
+    };
+    int pu = 0, pv = 0; // the one other voxel of the slice, if any
+    for (int du = -1; du <= 1; ++du)
+        for (int dv = -1; dv <= 1; ++dv) {
+            if ((!du && !dv) || !filled(du, dv))
+                continue;
+            if ((du && dv) || pu || pv)
+                return false; // a diagonal contact, or a third voxel
+            pu = du;
+            pv = dv;
+        }
+    if (!pu && !pv)
+        return true;
+    // the pair ends there: the partner touches nothing but this cell
+    for (int du = -1; du <= 1; ++du)
+        for (int dv = -1; dv <= 1; ++dv)
+            if ((du || dv) && (du != -pu || dv != -pv) &&
+                filled(pu + du, pv + dv))
+                return false;
+    return true;
+}
+
+// A stick cell: along some lattice axis the slice is thin here and still thin
+// one cell further on. The second condition keeps the ragged edge of a sheet,
+// whose tip is alone in its own slice, from counting.
+template <typename ObjectAt>
+bool stickCellAt(ObjectAt objectAt, glm::vec3 cellCentre)
+{
+    for (int axis = 0; axis < 3; ++axis) {
+        if (!thinSliceAt(objectAt, cellCentre, axis))
+            continue;
+        bool continues = false;
+        for (float side : { -1.0f, 1.0f }) {
+            glm::vec3 q = cellCentre;
+            q[axis] += side * VOXEL;
+            if (!objectAt(q))
+                continue;
+            continues = true;
+            if (thinSliceAt(objectAt, q, axis))
+                return true;
+        }
+        if (!continues)
+            return true;
+    }
+    return false;
+}
+
+// Along how many axes the object is one voxel thick here: open on both sides.
+template <typename ObjectAt>
+int openPairsAt(ObjectAt objectAt, glm::vec3 cellCentre)
+{
+    int pairs = 0;
+    for (int axis = 0; axis < 3; ++axis) {
+        const glm::vec3 step = kThinAxes[2 * axis] * VOXEL;
+        if (!objectAt(cellCentre + step) && !objectAt(cellCentre - step))
+            ++pairs;
+    }
+    return pairs;
+}
+
+// A joint where sticks meet is wider than a stick in every direction. It is
+// still one voxel thick and holds on to a stick; as a disk it would lose its
+// two open faces and leave a hole between the squares around it.
+template <typename ObjectAt>
+bool jointCellAt(ObjectAt objectAt, glm::vec3 cellCentre)
+{
+    if (openPairsAt(objectAt, cellCentre) < 1)
+        return false;
+    for (const glm::vec3& dir : kThinAxes) {
+        const glm::vec3 q = cellCentre + dir * VOXEL;
+        if (objectAt(q) && stickCellAt(objectAt, q))
+            return true;
+    }
+    return false;
+}
+
+template <typename ObjectAt>
+bool isExactFaceCell(ObjectAt objectAt, glm::vec3 cellCentre, bool obj,
+                     uint8_t mat, unsigned exposedFaces, const SurfelParams& params)
+{
+    if (!params.exactThinFaces || !obj || mat == 8 || exposedFaces == 0)
+        return false;
+    if (stickCellAt(objectAt, cellCentre) || jointCellAt(objectAt, cellCentre))
+        return true;
+    // the single voxel a stick sticks out beyond a joint: a post's top above a
+    // rail (free on four sides, unlike the ragged edge of a block)
+    if (openPairsAt(objectAt, cellCentre) < 2)
+        return false;
+    for (const glm::vec3& dir : kThinAxes) {
+        const glm::vec3 q = cellCentre + dir * VOXEL;
+        if (objectAt(q) && jointCellAt(objectAt, q))
+            return true;
+    }
+    return false;
+}
+
+// How far a splat on a plain edge may shrink, and one on a corner that is not
+// sharp: below 0.105 m sloped roofs showed pinholes and beams see-through slits.
+constexpr float kEdgeShrinkLimit = 0.25f;
+
+// A SHARP corner has, among its open face pairs, an edge of the object's own,
+// where a small splat leaves no gap: past neither of the two faces does the
+// surface carry on one step over (on a stair step the next step touches
+// diagonally), and neither face is just two voxels wide - there both columns are
+// edges, and only their own splats close the middle between them.
+template <typename SolidAt>
+bool sharpCornerAt(SolidAt solidAt, glm::vec3 cellCentre, const EdgeInfo& edge)
+{
+    const auto twoWide = [&](glm::vec3 back) {
+        return solidAt(cellCentre - back) && !solidAt(cellCentre - 2.0f * back);
+    };
+    for (int p = 0; p < edge.pairCount; ++p) {
+        const glm::vec3 f0 = edge.faces[p * 2] * VOXEL;
+        const glm::vec3 f1 = edge.faces[p * 2 + 1] * VOXEL;
+        if (!solidAt(cellCentre + f0 - f1) && !solidAt(cellCentre - f0 + f1) &&
+            !twoWide(f0) && !twoWide(f1))
+            return true;
+    }
+    return false;
+}
+
+// Hold an explicit footprint on a corner to the shrunk round radius.
+inline void capCornerRadii(float& along, float& across, float baseR,
+                           float edgeShrink)
+{
+    if (edgeShrink <= 0.0f)
+        return;
+    const float cap = baseR * (1.0f - std::min(edgeShrink, 1.0f));
+    along = std::min(along, cap);
+    across = std::min(across, cap);
+}
+
+// Turn a parent surfel into the square of the voxel face it is centred on. Its
+// normal is already the face's axis; the tangent spans the square. Never a lone
+// disk: the square's own edge is the silhouette.
+inline void makeExactFace(Surfel& s, uint8_t mat, uint8_t tex)
+{
+    const glm::vec3 n(s.normal_rV);
+    const glm::vec3 tangent = std::fabs(n.x) > 0.5f   ? glm::vec3(0.0f, 1.0f, 0.0f)
+                              : std::fabs(n.y) > 0.5f ? glm::vec3(0.0f, 0.0f, 1.0f)
+                                                      : glm::vec3(1.0f, 0.0f, 0.0f);
+    s.pos_rU.w = kSurfelExactFaceRadius;
+    s.normal_rV.w = kSurfelExactFaceRadius;
+    s.mat_ao.x = float(mat) + kSurfelExactFaceFlag;
+    s.tan_aspect = glm::vec4(tangent, float(tex));
+}
+
 template <typename SolidAt>
 ThinFootprint thinFootprintAt(SolidAt solidAt, glm::vec3 cellCentre, glm::vec3 n,
                               int x, int y, int z)
@@ -682,7 +851,10 @@ void emitMicroSurfelsForCell(int x, int y, int z, const Surfel& b,
         // tag, so micro disks stayed behind while their base surfels rotated.
         const uint8_t parentLayer = surfelLayerId(b.mat_ao.w);
         const float childAo = surfelBakedAo(b.mat_ao.w) * aoMul;
-        m.mat_ao = glm::vec4(b.mat_ao.x, b.mat_ao.y, b.mat_ao.z,
+        // A child is a disk even when its parent is a face square.
+        const float childMat =
+            surfelIsExactFace(b.mat_ao.x) ? float(mat) : b.mat_ao.x;
+        m.mat_ao = glm::vec4(childMat, b.mat_ao.y, b.mat_ao.z,
                              packSurfelAo(childAo, parentLayer));
         // xyz = blade tangent (zero = isotropic disk); w INHERITS the parent's
         // per-cell texture override. Leaving it at 0 made every micro disk
@@ -963,15 +1135,21 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
     std::vector<glm::vec3> normals2;
     std::vector<EdgeInfo> edgeInfos2;
     std::vector<uint8_t> faceEntry;
+    std::vector<uint8_t> exactEntry; // face entries drawn as the face square
     keys2.reserve(keys.size() + keys.size() / 8);
     normals2.reserve(keys.size() + keys.size() / 8);
     edgeInfos2.reserve(keys.size() + keys.size() / 8);
     faceEntry.reserve(keys.size() + keys.size() / 8);
+    exactEntry.reserve(keys.size() + keys.size() / 8);
     {
         const int dirs[6][3] = { { 1, 0, 0 },  { -1, 0, 0 }, { 0, 1, 0 },
                                  { 0, -1, 0 }, { 0, 0, 1 },  { 0, 0, -1 } };
         const auto solidW = [&](glm::vec3 q) {
             return field.sampleWorld(q).d <= 0.0f;
+        };
+        const auto objectW = [&](glm::vec3 q) {
+            const auto c = field.sampleWorld(q);
+            return c.obj && c.d <= 0.0f;
         };
         for (size_t i = 0; i < keys.size(); ++i) {
             int x, y, z;
@@ -981,34 +1159,50 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
                 -51.2f + (z + 0.5f) * voxel);
             const bool degenerate =
                 glm::dot(rawNormals[i], rawNormals[i]) < 1e-6f;
+            const auto cell = field.sample(x, y, z);
+            if (!degenerate && !cell.obj) { // terrain: nothing to expand
+                keys2.push_back(keys[i]);
+                normals2.push_back(rawNormals[i]);
+                edgeInfos2.push_back(edgeInfos[i]);
+                faceEntry.push_back(0);
+                exactEntry.push_back(0);
+                continue;
+            }
+            unsigned exposed = 0;
+            for (int d = 0; d < 6; ++d) {
+                const int nx = x + dirs[d][0], ny = y + dirs[d][1],
+                          nz = z + dirs[d][2];
+                // out-of-lattice counts as air, matching meanNormal()
+                if (nx < 0 || nx >= latN || ny < 0 || ny >= latN || nz < 0 ||
+                    nz >= latN || field.sample(nx, ny, nz).d > 0.0f)
+                    exposed |= 1u << d;
+            }
+            const bool exact = isExactFaceCell(objectW, cellCentre, cell.obj,
+                                               cell.mat, exposed, params);
             bool thinCorner = false;
-            if (!degenerate && field.sample(x, y, z).obj) {
+            if (!degenerate && !exact) {
                 const glm::vec3 an = glm::abs(rawNormals[i]);
                 const int nonZero = (an.x > 1e-3f) + (an.y > 1e-3f) +
                                     (an.z > 1e-3f);
                 thinCorner = nonZero >= 2 && thinCellAt(solidW, cellCentre);
             }
-            if (!degenerate && !thinCorner) {
+            if (!degenerate && !thinCorner && !exact) {
                 keys2.push_back(keys[i]);
                 normals2.push_back(rawNormals[i]);
                 edgeInfos2.push_back(edgeInfos[i]);
                 faceEntry.push_back(0);
+                exactEntry.push_back(0);
                 continue;
             }
             for (int d = 0; d < 6; ++d) {
-                const int nx = x + dirs[d][0], ny = y + dirs[d][1],
-                          nz = z + dirs[d][2];
-                // out-of-lattice counts as air, matching meanNormal()
-                const bool air =
-                    nx < 0 || nx >= latN || ny < 0 || ny >= latN || nz < 0 ||
-                    nz >= latN || field.sample(nx, ny, nz).d > 0.0f;
-                if (!air)
+                if (!(exposed & (1u << d)))
                     continue;
                 keys2.push_back(keys[i]);
                 normals2.push_back(glm::vec3(float(dirs[d][0]), float(dirs[d][1]),
                                              float(dirs[d][2])));
                 edgeInfos2.push_back(edgeInfos[i]);
                 faceEntry.push_back(uint8_t(d + 1));
+                exactEntry.push_back(exact ? 1 : 0);
             }
         }
     }
@@ -1081,7 +1275,7 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
                     // as a field of hard-edged cobblestones.
                     glm::vec3 hfN(0.0f);
                     bool terrainTop = false;
-                    if (params.terrainHeightfieldNormals) {
+                    if (params.terrainHeightfieldNormals && !exactEntry[i]) {
                         const int16_t colTop =
                             field.colTops()[size_t(z) * latN + size_t(x)];
                         if (colTop >= 0 && y == colTop) {
@@ -1121,7 +1315,11 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
                         for (auto& d : faceDirs) {
                             const uint64_t nk = packKey(x + d[0], y + d[1], z + d[2]);
                             auto it = std::lower_bound(keys.begin(), keys.end(), nk);
-                            if (it != keys.end() && *it == nk) {
+                            // An expanded neighbour is skipped: what is
+                            // stored under its key is one of its faces, not a
+                            // direction of the cell.
+                            if (it != keys.end() && *it == nk &&
+                                faceEntry[size_t(it - keys.begin())] == 0) {
                                 const glm::vec3 nn = rawNormals[size_t(it - keys.begin())];
                                 acc += nn;
                                 ++wsum;
@@ -1221,8 +1419,9 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
                     //    fat blob however far it is stretched.
                     //  - everything else - thick masses AND small blobs that
                     //    are thin but not long - keeps the round disk.
+                    const bool exact = exactEntry[i] != 0;
                     const ThinFootprint fp =
-                        params.anisotropy
+                        params.anisotropy && !exact
                             ? thinFootprintAt(
                                   [&](glm::vec3 q) { return field.sampleWorld(q).d <= 0.0f; },
                                   cellCentre, n, x, y, z)
@@ -1242,15 +1441,27 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
                     // keeps the base radius and the voxel silhouette.
                     const float foliageGrow = (mat == 8 && !s.obj) ? 2.0f : 1.0f;
                     // Only a genuine lattice hard edge tightens an opaque
-                    // object parent. Explicit thin footprints already encode
-                    // their true width and must not be reduced a second time.
-                    const bool hardEdge =
+                    // object parent. A TRUE corner (three open faces) takes the
+                    // whole shrink, long thin footprints included: a splat there
+                    // sticks out past the object by whatever it exceeds the face
+                    // by. A plain edge stops at kEdgeShrinkLimit.
+                    const bool edgeCell =
                         s.obj && mat != 8 && !(mat >= 9 && mat <= 15) &&
-                        edgeInfos[i].pairCount > 0 && !fp.thin;
+                        edgeInfos[i].pairCount > 0 && !exact;
+                    const bool corner = edgeCell && edgeInfos[i].cornerCount > 0;
+                    // the crease bridges belong to shrunk round parents only
+                    const bool hardEdge = edgeCell && !fp.thin;
+                    const bool sharp =
+                        corner && sharpCornerAt(
+                                      [&](glm::vec3 q) {
+                                          return field.sampleWorld(q).d <= 0.0f;
+                                      },
+                                      cellCentre, edgeInfos[i]);
+                    const float shrink =
+                        sharp ? params.edgeShrink
+                              : std::min(params.edgeShrink, kEdgeShrinkLimit);
                     const float edgeFactor =
-                        hardEdge
-                            ? 1.0f - glm::clamp(params.edgeShrink, 0.0f, 1.0f)
-                            : 1.0f;
+                        hardEdge ? 1.0f - glm::clamp(shrink, 0.0f, 1.0f) : 1.0f;
                     const float rr =
                         baseR * std::min(foliageGrow * rChaos * edgeFactor, 2.2f);
                     float rU = rr, rV = rr;
@@ -1259,6 +1470,8 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
                         rU = fp.along;
                         rV = fp.across;
                         tanOut = fp.axis;
+                        if (corner)
+                            capCornerRadii(rU, rV, baseR, shrink);
                     } else if (hardEdge) {
                         // The bridge carries the edge-aligned elongation. Keep
                         // the tightened parent isotropic so its full diameter,
@@ -1291,6 +1504,8 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
                         x, y, z, n);
                     sl.tan_aspect =
                         glm::vec4(tanOut, float(s.tex) + surfelLoneFraction(near));
+                    if (exact)
+                        makeExactFace(sl, mat, s.tex);
                     surfels[i] = sl;
                     isObj[i] = s.obj ? 1 : 0;
                     tightened[i] = hardEdge ? 1 : 0;
@@ -1563,7 +1778,7 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
             // bridge/cap set per lattice cell is sufficient.
             if (i > 0 && keys[source] == keys[order[i - 1]])
                 continue;
-            if (!isObj[source])
+            if (!isObj[source] || surfelIsExactFace(surfels[i].mat_ao.x))
                 continue;
             const EdgeInfo& ei = edgeInfos[source];
             // A bridge exists to fill the hole the hard-edge SHRINK opened.
@@ -2168,6 +2383,7 @@ struct SurfelCand {
     EdgeInfo edge;      // exposed-face hard-edge pairs only
     unsigned exposedFaces = 0; // lattice faces whose neighbour is air
     bool faceEntry = false;    // per-face expansion: never smoothed
+    bool exact = false;        // a face entry drawn as the face square
     // Exactly one exposed lattice face: the disk lies ON that face and may be
     // clipped to its square by the shader (mat_ao.x fraction +0.25). Same
     // rule as the bake; a divergent flag re-aims untouched splats.
@@ -2183,6 +2399,16 @@ inline bool storeSolidAt(const ChunkStore& store, glm::vec3 p)
     const int cy = int(std::floor((p.y + 0.5f * WORLD) / VOXEL));
     const int cz = int(std::floor((p.z + 0.5f * WORLD) / VOXEL));
     return store.cellAt(cx, cy, cz).solid;
+}
+
+// Is world point p inside a solid object cell? The store twin of the bake's
+// object predicate for the stick rule.
+inline bool storeObjectAt(const ChunkStore& store, glm::vec3 p)
+{
+    const int cx = int(std::floor((p.x + 0.5f * WORLD) / VOXEL));
+    const int cy = int(std::floor((p.y + 0.5f * WORLD) / VOXEL));
+    const int cz = int(std::floor((p.z + 0.5f * WORLD) / VOXEL));
+    return store.solidObjAt(cx, cy, cz);
 }
 
 // Store-space neighbour pass, in the bake's order. The 6 lattice neighbours
@@ -2208,11 +2434,13 @@ void computeCandidateAnisotropy(const ChunkStore& store,
         int x, y, z;
         unpackKey(cd.key, x, y, z);
         cd.edge = cd.cell.obj ? edgeInfoFromMask(cd.exposedFaces) : EdgeInfo {};
-        if (cd.faceEntry)
-            continue; // an axis-aligned face entry has nothing to smooth
-        // A single-face cell keeps its exact axis normal for the same reason:
-        // the shader's face clip is derived from it.
-        if (params.smoothNormals && !cd.faceClip) {
+        if (cd.exact)
+            continue; // a face square: its footprint is fixed
+        // An axis-aligned face entry has nothing to smooth (it still gets the
+        // thin footprint below, as in the bake). A single-face cell keeps its
+        // exact axis normal for the same reason: the shader's face clip is
+        // derived from it.
+        if (params.smoothNormals && !cd.faceEntry && !cd.faceClip) {
             glm::vec3 bendSum(0.0f);
             glm::vec3 acc = cd.n;
             float wsum = 1.0f;
@@ -2221,8 +2449,8 @@ void computeCandidateAnisotropy(const ChunkStore& store,
                 auto it = std::lower_bound(
                     cands.begin(), cands.end(), nk,
                     [](const SurfelCand& c, uint64_t k) { return c.key < k; });
-                if (it == cands.end() || it->key != nk)
-                    continue;
+                if (it == cands.end() || it->key != nk || it->faceEntry)
+                    continue; // as in the bake: expanded cells are skipped
                 acc += it->rawN;
                 ++wsum;
                 bendSum += it->rawN - cd.rawN;
@@ -2388,8 +2616,11 @@ std::vector<SurfelCand> collectChunkCandidates(const ChunkStore& store, int chun
                 base.layer = provenance.obj ? provenance.layer : uint8_t(0);
                 base.rawN = safeNormalize(raw); // a cancelling sum stays zero
                 const bool degenerate = glm::dot(raw, raw) < 1e-6f;
+                const bool exact = isExactFaceCell(
+                    [&](glm::vec3 q) { return storeObjectAt(store, q); }, wp, c.obj,
+                    c.mat, exposed, params);
                 bool thinCorner = false;
-                if (!degenerate && c.obj) {
+                if (!degenerate && !exact && c.obj) {
                     const glm::vec3 an = glm::abs(base.rawN);
                     const int nonZero = (an.x > 1e-3f) + (an.y > 1e-3f) +
                                         (an.z > 1e-3f);
@@ -2400,7 +2631,7 @@ std::vector<SurfelCand> collectChunkCandidates(const ChunkStore& store, int chun
                                      },
                                      wp);
                 }
-                if (degenerate || thinCorner) {
+                if (degenerate || thinCorner || exact) {
                     for (int d = 0; d < 6; ++d) {
                         if (!(exposed & (1u << d)))
                             continue;
@@ -2408,6 +2639,7 @@ std::vector<SurfelCand> collectChunkCandidates(const ChunkStore& store, int chun
                         face.n = glm::vec3(float(dirs[d][0]), float(dirs[d][1]),
                                            float(dirs[d][2]));
                         face.faceEntry = true;
+                        face.exact = exact;
                         // A per-face entry is a thin/degenerate structure's
                         // face, not a single-face cell: never clip it.
                         face.faceClip = false;
@@ -2494,15 +2726,22 @@ void shadeCandidates(const ChunkStore& store, const std::vector<SurfelCand>& can
         // sparse coverage, object foliage keeps the base radius so clusters
         // stay separate and the branches between them stay visible.
         const float foliageGrow = (mat == 8 && !cd.cell.obj) ? 2.0f : 1.0f;
-        // Match the full bake: only genuine hard-edge, non-thin opaque object
-        // parents tighten. Smooth curvature and explicit thin footprints keep
-        // their coverage radius.
-        const bool hardEdge =
+        // Match the full bake: only genuine hard-edge opaque object parents
+        // tighten, true corners all the way and plain edges up to the limit.
+        // Smooth curvature keeps its coverage radius.
+        const bool edgeCell =
             cd.cell.obj && mat != 8 && !(mat >= 9 && mat <= 15) &&
-            cd.edge.pairCount > 0 && cd.thinTall <= 0.0f;
+            cd.edge.pairCount > 0 && !cd.exact;
+        const bool corner = edgeCell && cd.edge.cornerCount > 0;
+        const bool hardEdge = edgeCell && cd.thinTall <= 0.0f;
+        const bool sharp =
+            corner && sharpCornerAt(
+                          [&](glm::vec3 q) { return storeSolidAt(store, q); },
+                          cd.pos, cd.edge);
+        const float shrink = sharp ? params.edgeShrink
+                                   : std::min(params.edgeShrink, kEdgeShrinkLimit);
         const float edgeFactor =
-            hardEdge ? 1.0f - glm::clamp(params.edgeShrink, 0.0f, 1.0f)
-                     : 1.0f;
+            hardEdge ? 1.0f - glm::clamp(shrink, 0.0f, 1.0f) : 1.0f;
         const float r = baseR * foliageGrow * edgeFactor;
         // Long-thin structures carry explicit radii (tall and narrow); the
         // crease rule only applies when they are absent. Hard-edge parents
@@ -2513,6 +2752,8 @@ void shadeCandidates(const ChunkStore& store, const std::vector<SurfelCand>& can
             rU = cd.thinTall;
             rV = cd.thinNarrow;
             tanOut = cd.tan;
+            if (corner)
+                capCornerRadii(rU, rV, baseR, shrink);
         } else if (!hardEdge && params.anisotropy && cd.aspect > 1.0f) {
             rU = r * cd.aspect;
             tanOut = cd.tan;
@@ -2533,6 +2774,8 @@ void shadeCandidates(const ChunkStore& store, const std::vector<SurfelCand>& can
             cz, cd.n);
         sl.tan_aspect =
             glm::vec4(tanOut, float(cd.cell.tags) + surfelLoneFraction(near));
+        if (cd.exact)
+            makeExactFace(sl, mat, cd.cell.tags);
         out[i] = sl;
     }
 }
@@ -2552,7 +2795,7 @@ void appendCandidateEdgeBridges(const std::vector<SurfelCand>& cands,
         return;
     for (size_t i = 0; i < cands.size(); ++i) {
         const SurfelCand& cd = cands[i];
-        if (!cd.cell.obj)
+        if (!cd.cell.obj || cd.exact)
             continue;
         const int mat = int(base[i].mat_ao.x + 0.5f);
         if (mat == 8 || (mat >= 9 && mat <= 15))

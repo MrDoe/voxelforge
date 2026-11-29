@@ -309,12 +309,13 @@ void App::drawPanelRender()
                 requestWorldReload();
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Reduce only opaque parents on genuine voxel edges; "
-                                  "smooth curvature keeps full coverage. Rebuilds.");
+                                  "smooth curvature keeps full coverage. Above 0.25 "
+                                  "only corners shrink further. Rebuilds.");
             if (ImGui::Checkbox("Interpolate crease splats", &m_edgeFill))
                 requestWorldReload();
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Bridge the crease between a shrunk parent and its "
-                                  "neighbour. Off by default: with edgeShrink 0.25 "
+                                  "neighbour. Off by default: at edgeShrink 0.25 "
                                   "turning this off moves ~1.2%% of pixels by >12 at "
                                   "the house view (a coverage/complexity trade, not "
                                   "a free off switch). Rebuilds.");

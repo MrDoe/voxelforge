@@ -64,8 +64,10 @@ struct SurfelParams {
     // helps; cost is overdraw.
     float baseRadius = 1.4f * VOXEL;
     // Radius reduction for opaque object parents on genuine hard edges only
-    // (two or more non-opposite exposed lattice faces). Smooth curvature keeps
-    // its coverage radius. The app exposes this as VF_EDGE_SHRINK.
+    // (two or more non-opposite exposed lattice faces). True corners (three
+    // open faces) take the whole value, plain edges at most 0.25. Smooth
+    // curvature keeps its coverage radius. The app exposes this as
+    // VF_EDGE_SHRINK.
     float edgeShrink = 0.0f;
     // Add small tangent-aligned bridges on the geometric crease. They live in
     // the always-on base+edge range, not the distance-culled micro tail, so a
@@ -163,6 +165,13 @@ struct SurfelParams {
     // (mat 8) is exempt. Default OFF (unit tests pin exact base values); the
     // app enables it (VF_ANISO=0 disables).
     bool anisotropy = false;
+    // Solid object sticks one voxel thick (posts, braces, rails; at most two
+    // voxels wide, foliage excepted) render as their real voxel faces: one
+    // square surfel per exposed face (see isExactFaceCell). Everything wider or
+    // thicker stays splats. A disk cannot stand for a stick - it is several
+    // times wider - so this is on everywhere; off only for tests of the disk
+    // rules on small synthetic shapes.
+    bool exactThinFaces = true;
     // Drop splats that no other splat reaches (they render as specks hanging
     // in space), UNLESS the cell is a genuinely single solid voxel in space -
     // a lone voxel IS meant to be visible. Requires the whole surfel set to be
@@ -190,6 +199,23 @@ struct Surfel {
                           // w = per-cell texture override (integer part), plus
                           // the lone-disk level as a fraction. Zero xyz = isotropic.
 };
+
+// ---- exact voxel faces ----------------------------------------------------
+// A surfel flagged with mat_ao.x = material + kSurfelExactFaceFlag is not a
+// disk: it is the square voxel face centred on it, spanned by its tangent and
+// normal x tangent. The renderers draw exactly that square, opaque. The radius
+// stored with it covers the square's corners, so everything that treats surfels
+// as disks (culling, picking, audits) stays conservative. Every material reader
+// rounds, so the fraction does not change the material.
+// Keep the GLSL contract in shaders/common_surfel.glsl in sync.
+inline constexpr float kSurfelExactFaceFlag = 0.375f;
+inline constexpr float kSurfelExactFaceRadius = 0.75f * VOXEL;
+
+inline bool surfelIsExactFace(float packedMat)
+{
+    const float f = packedMat - std::floor(packedMat);
+    return f > 0.3f && f < 0.45f;
+}
 
 // ---- lone disks -----------------------------------------------------------
 // A disk with few neighbours facing the same way has an edge nothing covers; the

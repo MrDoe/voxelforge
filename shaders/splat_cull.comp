@@ -109,8 +109,10 @@ void main()
             if (!collapse) {
                 // conservative sphere frustum test (radii grow with the
                 // runtime scale like the VS quads do)
-                const float rU = max(s.pos_rU.w, 1e-4) * rScale;
-                const float rV = max(s.normal_rV.w, 1e-4) * rScale;
+                // a face square keeps its size at every splat radius
+                const float k = surfelIsExactFace(s.mat_ao.x) ? 1.0 : rScale;
+                const float rU = max(s.pos_rU.w, 1e-4) * k;
+                const float rV = max(s.normal_rV.w, 1e-4) * k;
                 const float maxR = ext * sqrt(rU * rU + rV * rV);
                 keep = true;
                 for (int p = 0; p < 6; ++p) {
@@ -134,8 +136,10 @@ void main()
                 }
                 vec3 b = normalize(cross(cn, t));
                 const float rScale = clamp(sp.uSplat2.x, 0.5, 2.0);
-                const float rU = max(s.pos_rU.w, 1e-4) * rScale;
-                const float rV = max(s.normal_rV.w, 1e-4) * rScale;
+                // a face square keeps its size at every splat radius
+                const float k = surfelIsExactFace(s.mat_ao.x) ? 1.0 : rScale;
+                const float rU = max(s.pos_rU.w, 1e-4) * k;
+                const float rV = max(s.normal_rV.w, 1e-4) * k;
                 const float extent = max(sp.uSplat.z, 1.0);
                 vec2 minNdc = vec2(1e10);
                 vec2 maxNdc = vec2(-1e10);

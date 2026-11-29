@@ -224,20 +224,23 @@ in `App::rebuildSurfels`, ~0.6 s for ~1.3 M surfels):
   neighbourhood-averaging pass. Position = cell centre + n·VOXEL/2.
 - **Hard-edge fit + crease bridges** (`SurfelParams::edgeShrink` /
   `edgeFill`): only opaque object parents with two non-opposite exposed lattice
-  faces are tightened. Normal disagreement may still shape anisotropy, but it
-  never reduces object coverage; terrain, foliage, emissive materials, and
-  explicit thin footprints keep their watertight radius. Each exposed face pair
+  faces are tightened. A true corner (three open faces) takes the whole value,
+  a thin footprint on it included; a plain edge stops at 0.25, and so does a
+  corner on a stair step or between two-wide faces. Normal disagreement may
+  still shape anisotropy, but it never reduces object coverage; terrain,
+  foliage, emissive materials, and thin footprints on plain edges keep their
+  radius. Each exposed face pair
   also emits one smaller tangent-aligned splat on the true face-plane
   intersection. Bridges inherit the parent's baked AO/shadow/bent normal,
   material, texture override, and owner ID, so they cost geometry but no extra
   shadow/AO march. Per chunk the stream is `[base | edge bridges]`;
   bridges stay in the always-on opaque range and add no draw
   call. The app exposes
-  **Rendering → Sharp-edge fit** (`0.00–0.80`, default `0.35`) and **Interpolate
+  **Rendering → Sharp-edge fit** (`0.00–0.80`, default `0.45`) and **Interpolate
   crease splats** (default **off**); either change queues `requestWorldReload()` so
   full-bake and live-store paths rebuild together. `VF_EDGE_SHRINK` and
   `VF_EDGE_FILL=0/1` are launch overrides. Turning bridges off is a
-  coverage-vs-complexity call, not a free one: with the default 0.35 shrink it
+  coverage-vs-complexity call, not a free one: at a 0.35 shrink it
   moves ~0.6 L2/code at the house view (~1.2 % of pixels by >12) while mean
   luma and silhouette coverage stay flat, and the same magnitude shows up at a
   thin-beam close-up on the cabin corner posts (0.54 L2, 1.14 % of pixels by
@@ -408,7 +411,8 @@ active brush; 16 owner mask: selected layer green, other object owners red,
 terrain/water dark blue),
 `VF_RENDER_FLAGS`, `VF_SURFEL_SMOOTH`
 /`VF_SURFEL_HFBLEND` (bake variants), `VF_ANISO` (anisotropic footprint bake),
-`VF_EDGE_SHRINK` (hard-edge parent reduction, launch default 0.35; GUI
+`VF_EDGE_SHRINK` (hard-edge parent reduction, launch default 0.45, above 0.25
+corners only; GUI
 **Rendering → Sharp-edge fit**) / `VF_EDGE_FILL=0` (disable derived crease
 bridges), `VF_VOLFOG` / `VF_MOTIONBLUR` / `VF_DOF` (headless overrides for the J/K/L toggles),
 `VF_SSAO_STRENGTH` (0..1, default 0.6), `VF_SSAO_RADIUS` (far-band world

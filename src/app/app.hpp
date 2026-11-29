@@ -1007,7 +1007,7 @@ private:
     // the house view (1.24% of pixels move by >12) even though mean luma and
     // world coverage stay flat. They are off because the coverage they add is
     // redundant on this scene, not because they cost nothing.
-    float m_edgeShrink = 0.25f;
+    float m_edgeShrink = 0.45f;
     bool m_edgeFill = false;
     float m_edgeBridgeSize = 1.0f;
     bool m_cornerFill = false;

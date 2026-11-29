@@ -137,6 +137,25 @@ bool surfelInsideFace(vec3 q, vec3 centre, vec3 n, float voxel)
     return abs(dot(d, t1)) <= h && abs(dot(d, t2)) <= h;
 }
 
+// ---- exact voxel faces -----------------------------------------------------
+// mat_ao.x = material + 0.375 (surfelize.hpp: kSurfelExactFaceFlag): the surfel
+// is not a disk but the square voxel face centred on it, spanned by its tangent
+// and normal x tangent. Sticks one voxel thick are built from these, because a
+// disk is several times wider than they are. Every renderer draws exactly that
+// square, opaque: no kernel, edge window, radius scale, seal decline or fade.
+bool surfelIsExactFace(float packedMat)
+{
+    float f = fract(packedMat);
+    return f > 0.3 && f < 0.45;
+}
+
+// half the square's side in voxels; the 1 % overlap closes the seams between
+// neighbouring squares
+const float kExactFaceHalf = 0.505;
+// G-buffer hit type of an exact face: a solid surface (readers test < 0.5 for
+// sky and > 1.5 for water) whose outline the 3DGS rim fade leaves alone
+const float kHitSolidFace = 1.25;
+
 // ---- Brush hover preview volume (shared by both backends) ----------------
 // The app fills a std140 BrushUBO (binding 13 in BOTH the splat fragment
 // pipeline and the SVO compute pipeline) with the active edit-brush volume so
