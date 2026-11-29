@@ -519,7 +519,7 @@ bool FurPass::init(const Context& ctx)
     b[n++] = { 22, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, gfx, nullptr };
     b[n++] = { 23, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, gfx, nullptr };
     // 25: the explicit point lights. 26: the coarse irradiance volume.
-    b[n++] = { 25, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, gfx, nullptr };
+    b[n++] = { 25, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, gfx, nullptr };
     b[n++] = { 26, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, gfx, nullptr };
     // 30: the per-object table (cards/grid ranges, the transforms, the bones).
     b[n++] = { 30, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, gfx, nullptr };
@@ -654,7 +654,7 @@ bool FurPass::init(const Context& ctx)
         gpi.pColorBlendState = &cb;
         gpi.pDynamicState = &dy;
         gpi.layout = m_layout;
-        const VkResult r = vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gpi,
+        const VkResult r = vkCreateGraphicsPipelines(dev, m_ctx->pipelineCache(), 1, &gpi,
                                                      nullptr, &m_drawPipe);
         if (r != VK_SUCCESS) {
             spdlog::critical("fur: raster pipeline failed ({})", int(r));
@@ -727,7 +727,7 @@ bool FurPass::init(const Context& ctx)
         gpi.pColorBlendState = &cb;
         gpi.pDynamicState = &dy;
         gpi.layout = m_layout;
-        const VkResult r = vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gpi,
+        const VkResult r = vkCreateGraphicsPipelines(dev, m_ctx->pipelineCache(), 1, &gpi,
                                                      nullptr, &m_grassDrawPipe);
         if (r != VK_SUCCESS) {
             spdlog::critical("fur: grass raster pipeline failed ({})", int(r));
@@ -745,7 +745,7 @@ bool FurPass::init(const Context& ctx)
         cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
         cpi.stage.module = cs;
         cpi.stage.pName = "main";
-        const VkResult r = vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &cpi, nullptr,
+        const VkResult r = vkCreateComputePipelines(dev, m_ctx->pipelineCache(), 1, &cpi, nullptr,
                                                     &m_compPipe);
         if (r != VK_SUCCESS) {
             spdlog::critical("fur: composite pipeline failed ({})", int(r));
@@ -765,7 +765,7 @@ bool FurPass::init(const Context& ctx)
     // STORAGE_BUFFER 0/1/2/31 (4), UNIFORM_BUFFER 23/25/30 (3),
     // COMBINED_IMAGE_SAMPLER 11/12/22/26 (4).
     VkDescriptorPoolSize sizes[4] = { { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 9 },
-                                       { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 },
+                                       { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 5 },
                                        { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3 },
                                        { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4 } };
     VkDescriptorPoolCreateInfo pi { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
@@ -919,20 +919,23 @@ void FurPass::setLights(const vf::voxel::LightUBO& lights)
     if (!m_ctx)
         return;
     if (!m_lightsBuf.buf)
-        m_lightsBuf = makeBuffer(*m_ctx, sizeof(vf::voxel::LightUBO),
-                                 VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+        m_lightsBuf = makeBuffer(*m_ctx,
+                                 sizeof(vf::voxel::LightUBO) + vf::voxel::LampShadowAtlas::gpuBytes(),
+                                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                  VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
     if (!m_lightsBuf.buf || !m_lightsBuf.mapped)
         return;
     memcpy(m_lightsBuf.mapped, &lights, sizeof(lights));
+    vf::voxel::lampShadows().upload(static_cast<uint8_t*>(m_lightsBuf.mapped) + sizeof(lights),
+                                    lights.posRadius, lights.count, m_shadowSeen);
     // Bind binding 25 ONCE per set: the buffer never changes after creation,
     // and vkUpdateDescriptorSets on a set that in-flight frames still use is
     // undefined behaviour (no UPDATE_AFTER_BIND). Only the contents change.
     if (m_set && m_lightsBoundSet != m_set) {
         m_lightsBoundSet = m_set;
-        VkDescriptorBufferInfo info { m_lightsBuf.buf, 0, sizeof(lights) };
+        VkDescriptorBufferInfo info { m_lightsBuf.buf, 0, VK_WHOLE_SIZE };
         VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 25, 0,
-                                 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &info,
+                                 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &info,
                                  nullptr };
         vkUpdateDescriptorSets(m_ctx->device(), 1, &w, 0, nullptr);
     }

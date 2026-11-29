@@ -187,13 +187,17 @@ int App::recordHeadlessFrame(FrameSync& fr)
                                     VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
                                     VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT,
                                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+                m_splatPass.setSoftRims(m_renderMode == RenderMode::Dgs &&
+                                                 vf::dgsEdges().support
+                                             ? m_oitEdgeOpacity
+                                             : 0.0f);
                 m_splatPass.record(fr.cmd, push,
                                    { m_offscreen.extent.width,
                                      m_offscreen.extent.height });
                 // --mode 3dgs: accumulate all surfels into the OIT targets with
                 // no depth rejection, then composite into m_hdr. record()
                 // above already filled the G-buffer + depth for the FX chain.
-                if (m_renderMode == RenderMode::Dgs) {
+                if (m_renderMode == RenderMode::Dgs && vf::dgsEdges().oit) {
                     const VkExtent2D shotExtent { m_offscreen.extent.width,
                                                   m_offscreen.extent.height };
                     auto toAtt = [&](VkImage img) {
@@ -229,7 +233,8 @@ int App::recordHeadlessFrame(FrameSync& fr)
                     hb.dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT |
                                       VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
                     hb.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT |
-                                       VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+                                       VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT |
+                       VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
                     VkDependencyInfo hdi { VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
                     hdi.memoryBarrierCount = 1;
                     hdi.pMemoryBarriers = &hb;
@@ -255,7 +260,9 @@ int App::recordHeadlessFrame(FrameSync& fr)
                     cdi.pMemoryBarriers = &cb;
                     vkCmdPipelineBarrier2(fr.cmd, &cdi);
                     m_oitPass.record(fr.cmd, shotExtent.width, shotExtent.height, m_sunDir.y,
-                               m_oitEdgeOpacity);
+                               m_oitEdgeOpacity,
+                               0.5f * float(shotExtent.height) / push.a.x,
+                               glm::vec3(push.camPos));
                 }
                 // barrier: HDR/G-buffer written -> read by post pass. For Dgs
                 // the HDR came from the composite compute pass, so include its
@@ -516,7 +523,8 @@ int App::recordHeadlessFrame(FrameSync& fr)
             // A broken reveal blend reads as T ~ 1 everywhere (sky wash); a
             // broken accum blend reads as alpha ~ 0. These numbers pin which
             // half of the chain is wrong instead of guessing from a still.
-            if (m_renderMode == RenderMode::Dgs && getenv("VF_OIT_DUMP")) {
+            if (m_renderMode == RenderMode::Dgs && vf::dgsEdges().oit &&
+                getenv("VF_OIT_DUMP")) {
                 const uint32_t ow = m_offscreen.extent.width;
                 const uint32_t oh = m_offscreen.extent.height;
                 std::vector<float> acc, rev, bg, base;

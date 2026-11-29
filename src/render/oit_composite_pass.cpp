@@ -28,22 +28,22 @@ bool OitCompositePass::init(const Context& ctx)
     m_ctx = &ctx;
     VkDevice dev = ctx.device();
 
-    VkDescriptorSetLayoutBinding b[5] = {};
-    for (uint32_t i = 0; i < 5; ++i) {
+    VkDescriptorSetLayoutBinding b[6] = {};
+    for (uint32_t i = 0; i < 6; ++i) {
         b[i].binding = i;
         b[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         b[i].descriptorCount = 1;
         b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     }
     VkDescriptorSetLayoutCreateInfo li { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-    li.bindingCount = 5;
+    li.bindingCount = 6;
     li.pBindings = b;
     if (vkCreateDescriptorSetLayout(dev, &li, nullptr, &m_setLayout) != VK_SUCCESS)
         return false;
 
-    // Push: x = sun height (night gate), y = edge opacity. Everything else
-    // comes from the five images (the pass used to be pure image-to-image).
-    VkPushConstantRange range { VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(glm::vec4) };
+    // Push: sun height (night gate), edge opacity, focal length, camera.
+    // Everything else comes from the six images.
+    VkPushConstantRange range { VK_SHADER_STAGE_COMPUTE_BIT, 0, 2 * sizeof(glm::vec4) };
     VkPipelineLayoutCreateInfo pli { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
     pli.setLayoutCount = 1;
     pli.pSetLayouts = &m_setLayout;
@@ -66,7 +66,7 @@ bool OitCompositePass::init(const Context& ctx)
     cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
     cpi.stage.module = mod;
     cpi.stage.pName = "main";
-    const VkResult r = vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &cpi, nullptr,
+    const VkResult r = vkCreateComputePipelines(dev, m_ctx->pipelineCache(), 1, &cpi, nullptr,
                                                 &m_pipeline);
     vkDestroyShaderModule(dev, mod, nullptr);
     if (r != VK_SUCCESS) {
@@ -74,7 +74,7 @@ bool OitCompositePass::init(const Context& ctx)
         return false;
     }
 
-    VkDescriptorPoolSize size { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 5 };
+    VkDescriptorPoolSize size { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 6 };
     VkDescriptorPoolCreateInfo pi { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
     pi.maxSets = 1;
     pi.poolSizeCount = 1;
@@ -92,34 +92,40 @@ bool OitCompositePass::init(const Context& ctx)
 
 void OitCompositePass::updateDescriptors(VkImageView accum, VkImageView reveal,
                                          VkImageView backdrop, VkImageView hdr,
-                                         VkImageView base)
+                                         VkImageView base, VkImageView gpos)
 {
     if (!m_set || !m_ctx)
         return;
-    VkDescriptorImageInfo ii[5] = {
+    VkDescriptorImageInfo ii[6] = {
         { VK_NULL_HANDLE, accum, VK_IMAGE_LAYOUT_GENERAL },
         { VK_NULL_HANDLE, reveal, VK_IMAGE_LAYOUT_GENERAL },
         { VK_NULL_HANDLE, backdrop, VK_IMAGE_LAYOUT_GENERAL },
         { VK_NULL_HANDLE, hdr, VK_IMAGE_LAYOUT_GENERAL },
         { VK_NULL_HANDLE, base, VK_IMAGE_LAYOUT_GENERAL },
+        { VK_NULL_HANDLE, gpos, VK_IMAGE_LAYOUT_GENERAL },
     };
-    VkWriteDescriptorSet w[5] = {};
-    for (uint32_t i = 0; i < 5; ++i) {
+    VkWriteDescriptorSet w[6] = {};
+    for (uint32_t i = 0; i < 6; ++i) {
         w[i] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, i, 0, 1,
                  VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ii[i], nullptr, nullptr };
     }
-    vkUpdateDescriptorSets(m_ctx->device(), 5, w, 0, nullptr);
+    vkUpdateDescriptorSets(m_ctx->device(), 6, w, 0, nullptr);
 }
 
 void OitCompositePass::record(VkCommandBuffer cmd, uint32_t width, uint32_t height,
-                              float sunY, float edgeOpacity) const
+                              float sunY, float edgeOpacity, float focalPx,
+                              glm::vec3 camPos) const
 {
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_layout, 0, 1, &m_set,
                             0, nullptr);
-    const glm::vec4 params(sunY, glm::clamp(edgeOpacity, 0.0f, 1.0f), 0.0f, 0.0f);
+    const glm::vec4 params[2] = {
+        { sunY, glm::clamp(edgeOpacity, 0.0f, 1.0f), focalPx,
+          dgsEdges().screen ? 1.0f : 0.0f },
+        { camPos, 0.0f }
+    };
     vkCmdPushConstants(cmd, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params),
-                       &params);
+                       params);
     vkCmdDispatch(cmd, (width + 7) / 8, (height + 7) / 8, 1);
 }
 

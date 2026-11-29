@@ -61,6 +61,9 @@ layout(location = 6) out vec3 vView;  // cornerWorld - camPos (ray, perspective-
 layout(location = 7) out float vFace; // dot(n, camPos-c): <0 would-collapse
 layout(location = 8) out vec4 vShade; // xyz = baked bent normal, w = baked shadow
 layout(location = 9) out float vTex;  // per-surfel texture override (0 = material slot)
+layout(location = 10) flat out float vSoft; // how far this lone disk fades, 0..1
+layout(constant_id = 1) const int PASS_MODE = 0; // see splat.frag
+const float kLoneReach = 0.8; // the same constant as splat.frag
 
 layout(constant_id = 0) const int SKY_MODE = 0;
 
@@ -77,6 +80,7 @@ void main()
         vN = vec3(0.0, 1.0, 0.0); vRadii = vec2(1.0); vMat = vec4(0.0); vFace = 1.0;
         vShade = vec4(0.0, 1.0, 0.0, 1.0);
         vTex = 0.0;
+        vSoft = 0.0;
         gl_Position = vec4(ndc, 0.5, 1.0);
         return;
     }
@@ -127,6 +131,17 @@ void main()
     vec2 corner = vec2((gl_VertexIndex & 1) == 0 ? -1.0 : 1.0,
                        (gl_VertexIndex & 2) == 0 ? -1.0 : 1.0);
     float extent = max(sp.uSplat.z, 1.0);
+    // How lonely the disk is: the fraction of tan_aspect.w (surfelLoneFraction
+    // in surfelize.hpp, 0.1 per level, three levels). Disks only a few pixels
+    // wide stay solid: nobody sees their rim, and fading them is what costs.
+    float tex = floor(s.tan_aspect.w + 0.02);
+    float depth = max(dot(c - pc.camPos.xyz, pc.camFwd.xyz), 0.1);
+    float pixels = max(rU, rV) * 0.5 * pc.a.w / (pc.a.x * depth);
+    float soft = sp.uSplat3.w * smoothstep(3.0, 6.0, pixels) *
+                 clamp(floor((s.tan_aspect.w - tex) * 10.0 + 0.5) / 3.0, 0.0, 1.0);
+    // the rim pass ends where the Gaussian has all but died out
+    if (PASS_MODE == 6)
+        extent *= mix(1.0, kLoneReach, soft);
     vec3 q = c + (t * (corner.x * rU) + b * (corner.y * rV)) * extent;
     if (facing < 0.0 && sp.uSplat.w < 0.5 && sp.uSplat.x < 0.5 && !thinShell)
         q = c;
@@ -139,7 +154,12 @@ void main()
     vMat = s.mat_ao;
     vFace = facing;
     vShade = s.bent_sh;
-    vTex = s.tan_aspect.w; // per-cell texture override (phase 2)
+    vTex = tex; // per-cell texture override (phase 2)
+    vSoft = soft;
+    // the rim pass draws nothing but lone disks, and the solid passes nothing
+    // of a disk that has no solid part left
+    if (PASS_MODE == 6 ? soft <= 0.0 : (PASS_MODE != 5 && soft > 0.999))
+        q = c;
     vView = q - pc.camPos.xyz;
 
     // Manual projection with the shared camera convention. w = view depth

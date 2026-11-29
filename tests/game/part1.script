@@ -7,13 +7,40 @@ lookat 1.3 0.2 -25.4
 dig 2
 expect nodig
 
-# walls hide items: the radio from outside the cottage's east wall
+# the fuel can cannot be taken while it is still in the sand (the wide beach
+# covers it from the water side too)
+teleport 6.0 -0.5 -27.9
+wait 1
+lookat 6.0 -0.45 -26.95
+expect noprompt
+use
+expect noflag item:gascan
+
+# the animals cannot be walked over or climbed
+teleport 4.75 3.0 -13.6
+wait 0.8
+charge isle_sheep_1 8
+teleport -17.0 2.4 -15.0
+wait 0.8
+charge isle_goat_1 8
+
+# walls hide things: the radio from outside the cottage's east wall
 teleport -9.3 2.55 -7.6
 wait 0.5
 lookat -11.3 2.55 -7.6
 expect noprompt
 use
-expect noflag item:radio
+expect noflag done:radio
+
+# without power the radio is dead
+teleport -11.7 2.4 -8.5
+wait 0.5
+lookat -11.3 2.55 -7.6
+expect prompt radio
+use
+expect noflag done:radio
+expect voice radio_dead
+wait 6
 
 # the great lamp refuses without petrol and power
 teleport 27.43 16.0 -4.3
@@ -49,10 +76,9 @@ use
 expect noflag done:windmill
 
 # the backpack, then a hole next to it
-teleport 1.0 0.0 -26.0
-wait 0.5
-walk 0.7 -24.5
-lookat 0.4 0.72 -23.4
+teleport -22.0 1.0 -16.4
+wait 0.8
+lookat -23.1 0.72 -17.2
 use
 expect flag item:backpack
 

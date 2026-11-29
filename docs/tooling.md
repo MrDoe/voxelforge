@@ -188,6 +188,12 @@ LighthouseIsle has its own baker: `./scenery/LighthouseIsle/bake.sh` (see
 |---|---|
 | `vf_trees` | generate tree layers |
 | `vf_microvox`, `vf_micro_skin`, `vf_micro_mesh_check` | build micro objects, their skinning and mesh checks |
+| `tools/make_sounds.py --source DIR [--music-source DIR]` | build a game's effects (mono FLAC) and music (MP3) from downloaded files; the needed files are listed at the top of the script. Needs ffmpeg |
+| `tools/make_voices.py` | speak `audio/lines.json` with CosyVoice; model and reference clips are given as arguments (`--help`). Needs ffmpeg |
+| `tools/isle_building_textures.py` | the house and barn textures from CC0 ambientCG photos (downloaded once) |
+| `tools/isle_buildings.py` | sort the house and barn shells into parts with their own materials, build the upper house and its stair, clear trees from the walls |
+| `tools/isle_lanterns.py` | turn the small voxel wall lamps into lanterns |
+| `tools/isle_micro.py [NAME ...]` | the island's own micro objects (animals, wind wheel, cog, note, lanterns) |
 | `tools/*.py` | texture fetching and preparation (`check_texture.py`, `prepare_texture.py`), scripted scenery content, diagnostics |
 
 ## Animation studio (`--anim`)

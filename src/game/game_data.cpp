@@ -462,6 +462,8 @@ bool parseGameData(const std::string& src, GameData& out, std::string& err)
         i.prompt = text(o, "prompt", "Pick up " + i.name);
         i.message = text(o, "message");
         i.grants = strings(o, "grants");
+        i.buried = flagOf(o, "buried", false);
+        i.note = text(o, "note");
         if (!parseEffects(o, i.id, i.effects, err))
             return false;
         if (const std::string voice = text(o, "voice"); !voice.empty())

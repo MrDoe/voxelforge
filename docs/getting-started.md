@@ -77,6 +77,10 @@ or switch worlds inside the app from the **World** section of the sidebar. See
 fullscreen. It has its own controls and menus; the table below is for the
 editor. See [Game mode](game.md).
 
+The game has sound, music and speech. With headphones, leave **Options → Sound →
+3D audio** on; for loudspeakers, switch it off. `VF_NO_AUDIO=1 ./play.sh` starts
+it silent.
+
 ## Controls
 
 ### Moving
@@ -211,6 +215,8 @@ VF_SAVE_DIR=/tmp/vf-save VF_GAME_SCRIPT=tests/game/castaway.script \
 | Crash or freeze on present (NVIDIA + X11) | MAILBOX presentation deadlocks on that setup, so the default is IMMEDIATE. Override with `VF_PRESENT=immediate` or `VF_PRESENT=mailbox`. |
 | Panels missing or off-screen | Window layouts are saved in `imgui.ini`. Delete it to reset them. |
 | The whole interface is blank | The frame loop must wrap ImGui drawing in its own dynamic-rendering pass. If you changed `src/app/frame/`, check that wrap. |
+| The game is silent | Check **Options → Sound** and that `VF_NO_AUDIO` is not set. Without a usable output device the game runs silently and says so in its log. |
+| Sounds only pan left and right with 3D audio on | The build found no OpenBLAS or LAPACKE. Install `libopenblas-dev` and `liblapacke-dev`, run `cmake -S . -B build` again and rebuild. |
 | AI chat says it can't connect | The OpenCode server isn't running or can't be found. See [AI editing → Setup](ai-editing.md#setup). |
 | AI edits don't appear | Check that the `ai_edits` layer is enabled in **World**. Files are polled about twice a second. |
 | A shader change has no effect | Shaders compile to `build/shaders/*.spv`. Rebuild with `ninja -C build`. |

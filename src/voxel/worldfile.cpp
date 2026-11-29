@@ -979,6 +979,15 @@ LampTuning loadLampTuning(const std::string& path)
                     out.body = std::min(v, 2.0f);
                 else if (k == "day" && j.num(v))
                     out.day = std::clamp(v, 0.0f, 1.0f);
+                else if (k == "open" && j.eat('[')) {
+                    float m = 0.0f;
+                    while (!j.peek(']') && j.num(m)) {
+                        out.open.push_back(int(m));
+                        if (!j.eat(','))
+                            break;
+                    }
+                    j.eat(']');
+                }
                 else
                     j.skipValue();
                 if (!j.eat(','))

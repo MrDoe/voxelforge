@@ -12,6 +12,8 @@
 // nearer than what the main backend already resolved there. That makes the
 // world/micro boundary fall out of a distance comparison instead of a depth
 // attachment, and it is why no edit to the splat or water pass is needed.
+#include "voxel/lamp_shadow.hpp"
+#include <array>
 #include "rhi/context.hpp"
 #include "rhi/resources.hpp"
 #include "render/svo_pass.hpp" // RaymarchPush (same camera push layout)
@@ -207,6 +209,7 @@ private:
     VkImageView m_irrView = VK_NULL_HANDLE;
     VkSampler m_irrSampler = VK_NULL_HANDLE;
     Buffer m_lightsBuf {};
+    std::array<uint32_t, vf::voxel::kShadowLampSlots> m_shadowSeen {}; // maps in it
     VkDescriptorSet m_lightsBoundSet = VK_NULL_HANDLE; // set binding 25 was written to
 };
 

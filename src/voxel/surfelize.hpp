@@ -187,8 +187,49 @@ struct Surfel {
                           //      march; terrain/water leave it 0 and w < 1.5)
     glm::vec4 mat_ao;     // x=mat(float), y=refl, z=rough, w=packed AO metadata
     glm::vec4 tan_aspect; // xyz = in-plane tangent (unit; radiusU runs along it),
-                          // w = per-cell texture override. Zero xyz = isotropic.
+                          // w = per-cell texture override (integer part), plus
+                          // the lone-disk level as a fraction. Zero xyz = isotropic.
 };
+
+// ---- lone disks -----------------------------------------------------------
+// A disk with few neighbours facing the same way has an edge nothing covers; the
+// 3DGS mode fades it out. Levels 0 (well surrounded) to kSurfelLoneLevels ride
+// in the fraction of tan_aspect.w (splat.vert decodes them).
+inline constexpr float kSurfelLoneStep = 0.1f;
+inline constexpr int kSurfelLoneLevels = 3;
+
+// How many of the 26 cells around (x,y,z) show a face turned roughly the way
+// the unit normal `n` points. `solid(x, y, z)` says whether a cell is filled.
+template <class SolidAt>
+int comparableNeighbours(const SolidAt& solid, int x, int y, int z, const glm::vec3& n)
+{
+    const auto shows = [&](glm::ivec3 c) {
+        for (int a = 0; a < 3; ++a) {
+            if (std::abs(n[a]) <= 0.5f)
+                continue;
+            glm::ivec3 front = c;
+            front[a] += n[a] > 0.f ? 1 : -1;
+            if (!solid(front.x, front.y, front.z))
+                return true;
+        }
+        return false;
+    };
+    int count = 0;
+    for (int dz = -1; dz <= 1; ++dz)
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx)
+                if ((dx || dy || dz) && solid(x + dx, y + dy, z + dz) &&
+                    shows({ x + dx, y + dy, z + dz }))
+                    ++count;
+    return count;
+}
+
+// What to add to the texture byte: nothing from five neighbours on (the straight
+// edge of a wall), the most with two or fewer.
+inline float surfelLoneFraction(int neighbours)
+{
+    return kSurfelLoneStep * float(std::clamp(5 - neighbours, 0, kSurfelLoneLevels));
+}
 
 // Keep the GLSL contract in shaders/common_surfel.glsl in sync. A zero layer
 // means terrain, water or unowned live-edit geometry. Object IDs occupy the

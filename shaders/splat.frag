@@ -63,6 +63,7 @@ layout(location = 6) in vec3 vView;  // interpolated ray (cornerWorld - camPos)
 layout(location = 7) in float vFace; // dot(n, camPos-c): <0 would-collapse
 layout(location = 8) in vec4 vShade; // xyz = baked bent normal, w = baked shadow
 layout(location = 9) in float vTex;  // per-surfel texture override (0 = material slot)
+layout(location = 10) flat in float vSoft; // how far this lone disk fades, 0..1
 
 layout(location = 0) out vec4 oHdr;
 layout(location = 1) out vec4 oGPos;
@@ -102,7 +103,14 @@ layout(constant_id = 0) const int SKY_MODE = 0;
 //       test, so splats BEHIND the nearest surface are shaded too - that is the
 //       whole point: a low-alpha front splat reveals the ones behind it, not
 //       the sky that was painted first.
+//   6 = lone-disk rims (3DGS): the faded outer part of disks with few
+//       neighbours, blended over whatever the earlier passes drew behind them.
 layout(constant_id = 1) const int PASS_MODE = 0;
+
+// how steeply a lone disk's opacity falls off: exp(-k r^2), shifted to reach
+// zero exactly at the rim (4 = 36 % at half the radius, 9 % at three quarters)
+const float kLoneFalloff = 4.0;
+const float kLoneReach = 0.8; // beyond this share of the fade nothing is drawn
 
 const float kWaterLevel = -0.9;
 
@@ -243,6 +251,25 @@ void main()
     // thresholds 0.65/0.8/0.9 all produced the same frame).
     const float alphaKernel = sp.uSplat2.y * exp(-0.5 * d2 / sigma2);
     float alpha = alphaKernel * edge;
+    // The opacity of a lone disk is a Gaussian from its centre to its rim (a
+    // disk with a few neighbours keeps a solid middle and fades outside it).
+    // The faded part stays out of the depth buffer and the solid passes, so
+    // what is behind it gets drawn; pass 6 then lays it over that.
+    float fade = 1.0;
+    if (vSoft > 0.0) {
+        const float core = 1.0 - vSoft; // solid radius: none for a lone disk
+        const bool rim = rN >= core;
+        if (PASS_MODE != 5 && rim != (PASS_MODE == 6))
+            discard;
+        const float out_ = clamp((rN - core) / max(1.0 - core, 1e-3), 0.0, 1.0);
+        if (PASS_MODE == 6 && out_ > kLoneReach)
+            discard; // under 6 % opacity: not worth shading
+        const float tail = exp(-kLoneFalloff);
+        fade = (exp(-kLoneFalloff * out_ * out_) - tail) / (1.0 - tail);
+        if (PASS_MODE == 5)
+            alpha *= fade;
+    } else if (PASS_MODE == 6)
+        discard;
     if (PASS_MODE == 3) {
         // depth-only prepass: the nearest full-disk plane depth (no core
         // threshold) seeds both the Hi-Z occlusion pyramid and the water
@@ -579,6 +606,8 @@ void main()
         if (sealAlpha > 0.0 && alphaKernel < sealAlpha)
             discard;
         oHdr = vec4(col, 1.0);
+    } else if (PASS_MODE == 6) {
+        oHdr = vec4(col, fade);
     } else
         oHdr = (PASS_MODE == 1) ? vec4(col, alpha) : vec4(col * alpha, alpha);
     // PASS_MODE 5 writes alpha into attachment 1 (the reveal target) here, at

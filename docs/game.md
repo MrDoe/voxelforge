@@ -14,6 +14,8 @@ scenery folder. The first game is **Castaway** on LighthouseIsle.
 The game opens on the main menu (continue or start, new game, options, quit)
 in fullscreen.
 
+![Castaway's main menu over the island in the evening](images/castaway_title.png)
+
 | Input | What it does |
 |---|---|
 | `W` `A` `S` `D` or arrows | walk |
@@ -26,15 +28,14 @@ in fullscreen.
 | `Esc` | pause menu: resume, options, main menu, return to the start, new game, quit |
 | `F11` | fullscreen on or off |
 
-**Options:** fullscreen, renderer, splat size, 3DGS edge opacity (1 =
-transparent silhouette edges, 0 = the opaque surfel frame), graphics quality (low, medium,
-high), single rendering switches (shadows, ambient occlusion, contact shading,
-reflections, surface detail, grass, grass shadows, anti-aliasing, mist, motion
-blur, depth of field, animal fur) and brightness. The collapsed "Fur coat"
-section adds density, strand length and opacity (defaults: 5 / cell, 40 mm,
-0.9). They apply at once and are remembered.
+**Options** has two pages. Changes apply at once and are remembered.
 
-**Splat size** (0.5 to 2) grows or shrinks the surfel disks of the *Surfels* and
+| Page | Contents |
+|---|---|
+| Picture | fullscreen, renderer, surfel size, quality (low, medium, high), single rendering switches (shadows, ambient occlusion, contact shading, reflections, surface detail, grass and leaves, grass shadows, smooth edges, mist, motion blur, depth of field, animal fur) and brightness. The collapsed "Fur coat" section adds density, strand length and opacity (defaults: 5 / cell, 40 mm, 0.9) |
+| Sound | music, effects and voice volume, and 3D audio for headphones ([Sound](#sound)) |
+
+**Surfel size** (0.5 to 2) grows or shrinks the surfel disks of the *Surfels* and
 *3DGS* renderers: small is crisper but can leave gaps, large is softer. **Animal
 fur** draws the coats of the animals; the low preset switches it off.
 
@@ -90,7 +91,7 @@ stops with a message naming the broken entry.
 | `surfaces[]` | per material id: `name` (counted when dug), `sound` (`sand`, `grass`, `wood`, `stone`), `diggable` |
 | `props[]` | `id`, `file` (a micro `.vxw` in the scenery), `pos` (centre of the base), `yaw`, `tilt` (about X), `scale`. Props exist only in the game, not in `world.json` |
 | `machines[]` | `layer` (a micro layer of `world.json`), `runsWhen` (flag), `brokenFile`: until the flag holds, the broken file stands in its place, still |
-| `items[]` | `id`, `prop`, `name`, `prompt`, `message`, `voice`, `grants` (`dig`, `compass`, `torch`), `effects` |
+| `items[]` | `id`, `prop`, `name`, `prompt`, `message`, `voice`, `grants` (`dig`, `compass`, `torch`), `buried` (can only be taken once it is dug out), `effects` |
 | `interactables[]` | `id`, `pos`, `radius`, `prompt`, `needs` (flags), `missing` (text), `missingVoice`, `effects` |
 | `audio` | sounds, music, speech and placed sounds; see [Sound](#sound) |
 | `regions[]` | `id`, `min`, `max`, `lit`, `unlit`: a new game paints `lit` voxels in the box to `unlit`; the `light` effect paints every `unlit` voxel in the box to `lit` |
@@ -119,8 +120,9 @@ These are scenery features, visible in the editor too.
 
 - Only emissive voxels with air next to them glow and cast light, whether they
   are world voxels or cells of a micro object. The `world.json` key
-  `"lamps": { "reach", "body", "day" }` scales a scenery's lamp lights, stops a
-  light's shadow ray short of its own glass, and dims lamps in daylight.
+  `"lamps": { "reach", "body", "day", "open" }` scales a scenery's lamp lights,
+  dims lamps in daylight and names the materials of the lanterns themselves.
+  Walls stop lamp light, however thin; a lit window shines out of both faces.
 - The `world.json` key `"wind": { "strength", "heading" }` sways the ground
   grass in gusts over a steady breeze (strength 0 to 2; heading in degrees,
   0 = east). Without it the air is still. A headless render shows the moment

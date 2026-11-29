@@ -366,9 +366,7 @@
    "rotX": 0.0,
    "rotZ": 0.0,
    "enabled": true,
-   "scale": 2.0,
-   "meshSource": "models/isle_lamp.stl",
-   "meshUp": "y"
+   "scale": 2.0
   },
   {
    "file": "micro/isle_vase.vxw",
@@ -392,34 +390,30 @@
    "role": "micro",
    "name": "isle_lamp_barn",
    "pos": [
-    -8.5,
-    2.5,
-    -7.0
+    -6.85,
+    3.55,
+    -6.53
    ],
    "rot": 0.0,
    "rotX": 0.0,
    "rotZ": 0.0,
    "enabled": true,
-   "scale": 2.0,
-   "meshSource": "models/isle_lamp_barn.stl",
-   "meshUp": "y"
+   "scale": 2.0
   },
   {
    "file": "micro/isle_lamp_jetty.vxw",
    "role": "micro",
    "name": "isle_lamp_jetty",
    "pos": [
-    -2.8,
-    0.5,
-    -23.0
+    -1.61,
+    2.9,
+    -24.01
    ],
    "rot": 0.0,
    "rotX": 0.0,
    "rotZ": 0.0,
    "enabled": true,
-   "scale": 2.0,
-   "meshSource": "models/isle_lamp.stl",
-   "meshUp": "y"
+   "scale": 2.6
   },
   {
    "file": "micro/isle_vase_house.vxw",
@@ -822,7 +816,10 @@
  "lamps": {
   "reach": 2.0,
   "body": 0.45,
-  "day": 0.1
+  "day": 0.1,
+  "open": [
+   45
+  ]
  },
  "lights": [
   {
@@ -1044,6 +1041,56 @@
    "file": "textures/gravel.png",
    "mat": 23,
    "scale": 1.2
+  },
+  {
+   "file": "textures/isle_bld_tiles.png",
+   "mat": 36,
+   "scale": 1.5
+  },
+  {
+   "file": "textures/isle_bld_plaster.png",
+   "mat": 37,
+   "scale": 1.7
+  },
+  {
+   "file": "textures/isle_bld_beam.png",
+   "mat": 38,
+   "scale": 1.0
+  },
+  {
+   "file": "textures/isle_bld_stone.png",
+   "mat": 39,
+   "scale": 1.4
+  },
+  {
+   "file": "textures/isle_bld_thatch.png",
+   "mat": 40,
+   "scale": 1.1
+  },
+  {
+   "file": "textures/isle_bld_boards.png",
+   "mat": 41,
+   "scale": 1.5
+  },
+  {
+   "file": "textures/isle_bld_floor.png",
+   "mat": 42,
+   "scale": 1.6
+  },
+  {
+   "file": "textures/isle_bld_trim.png",
+   "mat": 43,
+   "scale": 1.1
+  },
+  {
+   "file": "textures/isle_bld_cloth.png",
+   "mat": 44,
+   "scale": 0.7
+  },
+  {
+   "file": "textures/isle_lantern_iron.png",
+   "mat": 45,
+   "scale": 0.5
   }
  ],
  "ui": {

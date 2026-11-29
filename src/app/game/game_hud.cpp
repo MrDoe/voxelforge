@@ -81,6 +81,8 @@ void App::drawGameHud()
         if (target)
             plate(dl, ImVec2(mid.x, mid.y + fs * 1.5f), ImVec2(0.5f, 0.f),
                   "[E]  " + g.prompt, fs, kInk);
+        else if (!g.hint.empty())
+            plate(dl, ImVec2(mid.x, mid.y + fs * 1.5f), ImVec2(0.5f, 0.f), g.hint, fs, kDim);
 
         for (const glm::vec3& at : gameVisibleItems()) {
             if (glm::dot(at - m_camera.pos, m_camera.forward()) < 0.2f)
@@ -202,6 +204,12 @@ void App::drawGameHud()
         ImGui::TextWrapped("%s", g.data.intro.c_str());
         ImGui::Spacing();
         press("Begin  (E)", "begin");
+        break;
+    case GameScreen::Note:
+        title(g.noteTitle);
+        ImGui::TextWrapped("%s", g.noteText.c_str());
+        ImGui::Spacing();
+        press("Put it down  (E)", "close");
         break;
     case GameScreen::Paused:
         title("Paused");

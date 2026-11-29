@@ -358,6 +358,22 @@ float terrainHeightAt(float x, float z)
 
     float h = glm::mix(bed, land, smoothstepf(1.045f, 0.88f, d));
 
+    // ---- the strand all round the island: a broad, gently falling beach laid
+    // OUTWARD from the old shore. It only ever raises ground, so everything
+    // standing on the island keeps its footing. It leaves the water about
+    // 7 m further out and runs on as a shallow shelf for the breakers.
+    if (d > 0.90f) {
+        const float dryAt = 1.0f, wetAt = 1.23f; // coast distance
+        float strand = d < wetAt
+            ? glm::mix(WATER_LEVEL + 0.42f, WATER_LEVEL,
+                       glm::clamp((d - dryAt) / (wetAt - dryAt), 0.f, 1.f))
+            : WATER_LEVEL - 2.6f * (d - wetAt) - 9.0f * std::pow(std::max(d - 1.36f, 0.f), 1.6f);
+        // low ripples of blown and washed sand
+        strand += fbm2(x * 0.5f - 2.f, z * 0.5f + 5.f) * 0.05f *
+                  glm::clamp((wetAt - d) / 0.08f, 0.f, 1.f);
+        h = std::max(h, strand);
+    }
+
     // ---- cenote (blue hole): REMOVED (v3) — a dish the plane fills is an
     // object baked into terrain, and the user rule separates the two.
     // ---- tidal pool: REMOVED (v3), same reason.

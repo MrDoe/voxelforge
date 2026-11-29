@@ -68,11 +68,23 @@ These replace older statements below where they differ.
   import); its wheel is a micro object. The small building beside it comes from
   `tools/isle_genhouse.py`.
 - **Animals** (`tools/isle_micro.py`): sheep, goats, crabs and flying gulls.
-- **Lamps** on the jetty and the buildings glow and cast light; the game
-  switches them.
+- **Lamps** are iron lanterns: three are micro objects (one by the lighthouse
+  path, one on the wall beside the barn door, one on the jetty post), the rest
+  are small voxel lanterns (`tools/isle_lanterns.py`). They glow and cast light;
+  the game switches them.
+- The **house and barn** wear their own textures (tiles, plaster with a timber
+  frame, thatch, boards, stone; `tools/isle_building_textures.py`), and a
+  larger **upper house** on the barn roof holds a bedroom, reached by a stair
+  from the barn floor. `tools/isle_buildings.py` builds all of it from the
+  imported shells, clears trees that grew through the walls and closes the
+  corner where the cottage reaches into the barn.
 - **Grass** sways in the wind (the manifest's `wind` key).
 - The **rowboat** lies on the grass by the shore; the bedroom at the volcano is
   disabled in the manifest.
+- A broad **beach** runs all round the island and carries breaking waves (the
+  water shader); the **volcano** has gullies, buttresses and a jagged rim.
+- The game's **sounds, music and speech** are in `audio/`
+  ([credits](../scenery/LighthouseIsle/audio/CREDITS.md)).
 
 The game itself is described in [Game mode](game.md).
 
@@ -104,7 +116,7 @@ imported walls.
 | terrain | `tools/isle_gen.cpp`, compiled standalone by `bake.sh` (not part of the CMake build) |
 | trees, palms, lighthouse, jetty, rocks, driftwood | procedural voxels from `tools/isle_nature.py` via `vf_mcp write_object`. Trees are split across `isle_forest` and `isle_jungle`, because one `write_object` call is capped at 200k voxels. |
 | furniture | procedural voxels from `tools/isle_interiors.py`, placed using the measured bounds of each imported building |
-| house, barn, windmill, sailing ship, rowboat | CC0 meshes by Quaternius, converted with `vf_mesh2vox` (`--shell` for anything with an interior). Sources are in `assets/models/isle_*.{obj,mtl}`, and licence details in `scenery/LighthouseIsle/meshes/LICENSE.txt`. `tools/fetch_isle_meshes.py` downloads them and `isle_meshes.sh` imports them. |
+| house, barn, sailing ship, rowboat | CC0 meshes by Quaternius, converted with `vf_mesh2vox` (`--shell` for anything with an interior). Sources are in `assets/models/isle_*.{obj,mtl}`, and licence details in `scenery/LighthouseIsle/meshes/LICENSE.txt`. `tools/fetch_isle_meshes.py` downloads them and `isle_meshes.sh` imports them. |
 | grass and ground cover | **never voxels.** Terrain materials 0 and 1 drive a shader-level grass layer (`applyFlora`), and photo cards handle ground cover. |
 
 The mesh importer maps each OBJ material colour to the nearest palette entry.
@@ -146,6 +158,8 @@ A full re-bake has **not** been verified since the Castaway changes. Some of the
 were made directly to layer files or the manifest (the lighthouse-barn path was
 re-laid, stray voxels were removed from `ai_edits`, the ship and rowboat are
 moved with their manifest `pos`), so check `git diff` before keeping a re-bake.
+`isle_meshes.sh` ends by dressing the house and barn and building the lanterns
+(`isle_building_textures.py`, `isle_buildings.py`, `isle_lanterns.py`).
 
 ```sh
 ./scenery/LighthouseIsle/bake.sh

@@ -106,7 +106,7 @@ bool SplatPass::init(const Context& ctx)
                  VkShaderStageFlags(VK_SHADER_STAGE_VERTEX_BIT |
                                     VK_SHADER_STAGE_COMPUTE_BIT), nullptr };
     // explicit point lights (same binding as the SVO backend)
-    b[17] = { 25, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
+    b[17] = { 25, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
              VkShaderStageFlags(VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT),
              nullptr };
     // coarse irradiance volume (sampler3D, common_irradiance.glsl) - stage
@@ -138,7 +138,7 @@ bool SplatPass::init(const Context& ctx)
     if (!createPipelines(VK_FORMAT_R16G16B16A16_SFLOAT))
         return false;
 
-    VkDescriptorPoolSize sizes[4] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 },
+    VkDescriptorPoolSize sizes[4] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 5 },
                                           { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4 },
                                           { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 7 },
                                           // 10 (Hi-Z sampled) + 12 (depth) +
@@ -303,8 +303,8 @@ bool SplatPass::initTileResources(const Context& ctx)
         // tile path cannot reuse forward binding 14 (HDR storage image), so
         // the same rotation UBO is mirrored at compute-only binding 24.
         ubo(24),
-        // explicit point lights (same UBO/binding number as the forward set)
-        ubo(25),
+        // explicit point lights and their shadow maps (as in the forward set)
+        ssbo(25),
         // coarse irradiance volume - same binding number as the forward set
         // so common_irradiance.glsl's single declaration serves both
         sampler(26)
@@ -332,7 +332,7 @@ bool SplatPass::initTileResources(const Context& ctx)
     if (vkCreatePipelineLayout(dev, &tpli, nullptr, &m_tileLayout) != VK_SUCCESS)
         return false;
 
-    VkDescriptorPoolSize tps[4] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 13 },
+    VkDescriptorPoolSize tps[4] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 14 },
                                     { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 5 },
                                     { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 5 },
                                     // 11/12 IBL + 22 atlas + 26 irradiance
@@ -373,7 +373,7 @@ bool SplatPass::initTileResources(const Context& ctx)
         VkComputePipelineCreateInfo cpi { VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
         cpi.layout = m_tileLayout;
         cpi.stage = st;
-        VkResult r = vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &cpi, nullptr, out);
+        VkResult r = vkCreateComputePipelines(dev, m_ctx->pipelineCache(), 1, &cpi, nullptr, out);
         vkDestroyShaderModule(dev, mod, nullptr);
         if (r != VK_SUCCESS) {
             spdlog::critical("splat: tile pipeline '{}' failed", name);
@@ -553,7 +553,8 @@ bool SplatPass::createPipelines(VkFormat hdrFormat)
                         bool depthWrite, VkCompareOp depthOp, bool blend,
                         bool depthBias, bool colorWrite,
                         VkFormat depthFmt, VkPipeline* out,
-                        bool stencilCount = false, bool stencilSeal = false) {
+                        bool stencilCount = false, bool stencilSeal = false,
+                        bool colourOnly = false) {
         VkSpecializationMapEntry entries[2] = { { 0, 0, sizeof(int32_t) },
                                                 { 1, sizeof(int32_t), sizeof(int32_t) } };
         int32_t specData[2] = { skyMode, passMode };
@@ -611,10 +612,12 @@ bool SplatPass::createPipelines(VkFormat hdrFormat)
                           VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT)
                        : 0u;
         cba[0].colorWriteMask = mask;
-        cba[1].colorWriteMask = mask;
-        cba[2].colorWriteMask = mask;
-        cba[3].colorWriteMask = mask;
-        cba[4].colorWriteMask = mask;
+        // colourOnly: the G-buffer keeps describing the surface underneath
+        const VkColorComponentFlags gmask = colourOnly ? 0u : mask;
+        cba[1].colorWriteMask = gmask;
+        cba[2].colorWriteMask = gmask;
+        cba[3].colorWriteMask = gmask;
+        cba[4].colorWriteMask = gmask;
         // att0 (HDR): source-over for the translucent Gaussian/water paths.
         // att1 (G-buffer world pos), att2 (G-buffer shading normal), att3
         // (albedo/roughness) and att4 (lighting/reflectance) must never blend:
@@ -652,7 +655,7 @@ bool SplatPass::createPipelines(VkFormat hdrFormat)
         gpi.pDynamicState = &dy;
         gpi.layout = m_layout;
         // NOTE: spec points at stack `mode`, consumed synchronously by create.
-        return vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gpi, nullptr, out) ==
+        return vkCreateGraphicsPipelines(dev, m_ctx->pipelineCache(), 1, &gpi, nullptr, out) ==
                VK_SUCCESS;
     };
 
@@ -690,7 +693,10 @@ bool SplatPass::createPipelines(VkFormat hdrFormat)
         // Base seal, but only where >= 2 disks cover the pixel: interiors keep
         // their opaque replacement, lone silhouette disks stay transparent.
         makePipe(0, 4, true, false, VK_COMPARE_OP_EQUAL, false,
-                 false, true, kDepthFmt, &m_opaqueBaseCovPipe, false, true);
+                 false, true, kDepthFmt, &m_opaqueBaseCovPipe, false, true) &&
+        // Rims of lone disks (3DGS): source-over like the band, colour only.
+        makePipe(0, 6, true, false, VK_COMPARE_OP_LESS, true,
+                 true, true, kDepthFmt, &m_rimPipe, false, false, true);
 
     // --mode 3dgs OIT pipelines. Same shader + descriptor layout, but a
     // different render-target contract:
@@ -765,7 +771,7 @@ bool SplatPass::createPipelines(VkFormat hdrFormat)
         gpi.pColorBlendState = &cb;
         gpi.pDynamicState = &dy;
         gpi.layout = m_layout;
-        return vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gpi, nullptr, out) ==
+        return vkCreateGraphicsPipelines(dev, m_ctx->pipelineCache(), 1, &gpi, nullptr, out) ==
                VK_SUCCESS;
     };
     ok = ok &&
@@ -823,26 +829,29 @@ void SplatPass::setLights(const vf::voxel::LightUBO& lights)
     if (!m_ctx)
         return;
     if (!m_lightsBuf.buf)
-        m_lightsBuf = makeBuffer(*m_ctx, sizeof(vf::voxel::LightUBO),
-                                 VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+        m_lightsBuf = makeBuffer(*m_ctx,
+                                 sizeof(vf::voxel::LightUBO) + vf::voxel::LampShadowAtlas::gpuBytes(),
+                                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                  VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
     if (!m_lightsBuf.buf || !m_lightsBuf.mapped)
         return;
     memcpy(m_lightsBuf.mapped, &lights, sizeof(lights));
-    VkDescriptorBufferInfo info{ m_lightsBuf.buf, 0, sizeof(lights) };
+    vf::voxel::lampShadows().upload(static_cast<uint8_t*>(m_lightsBuf.mapped) + sizeof(lights),
+                                    lights.posRadius, lights.count, m_shadowSeen);
+    VkDescriptorBufferInfo info{ m_lightsBuf.buf, 0, VK_WHOLE_SIZE };
     // Bind binding 25 ONCE per set: the buffer never changes after creation,
     // and vkUpdateDescriptorSets on a set that in-flight frames still use is
     // undefined behaviour (no UPDATE_AFTER_BIND). Only the contents change.
     if (m_set && m_lightsBoundSet != m_set) {
         m_lightsBoundSet = m_set;
         VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 25,
-                                 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &info, nullptr };
+                                 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &info, nullptr };
         vkUpdateDescriptorSets(m_ctx->device(), 1, &w, 0, nullptr);
     }
     if (m_tileReady && m_lightsBoundTile != m_tileSet) {
         m_lightsBoundTile = m_tileSet;
         VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_tileSet, 25,
-                                 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &info, nullptr };
+                                 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &info, nullptr };
         vkUpdateDescriptorSets(m_ctx->device(), 1, &w, 0, nullptr);
     }
 }
@@ -1309,7 +1318,7 @@ bool SplatPass::createCullPipeline()
     cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
     cpi.stage.module = mod;
     cpi.stage.pName = "main";
-    VkResult r = vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &cpi, nullptr, &m_cullPipe);
+    VkResult r = vkCreateComputePipelines(dev, m_ctx->pipelineCache(), 1, &cpi, nullptr, &m_cullPipe);
     vkDestroyShaderModule(dev, mod, nullptr);
     if (r != VK_SUCCESS) {
         spdlog::critical("splat: cull pipeline failed");
@@ -1684,7 +1693,7 @@ bool SplatPass::createDepthResources(uint32_t w, uint32_t h)
         cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
         cpi.stage.module = mod;
         cpi.stage.pName = "main";
-        VkResult r = vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &cpi, nullptr, &m_hizPipe);
+        VkResult r = vkCreateComputePipelines(dev, m_ctx->pipelineCache(), 1, &cpi, nullptr, &m_hizPipe);
         vkDestroyShaderModule(dev, mod, nullptr);
         if (r != VK_SUCCESS) { spdlog::critical("splat: hiz pipeline failed"); return false; }
     }
@@ -2131,7 +2140,8 @@ void SplatPass::record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D
     if (m_paramsBuf.mapped) {
         glm::vec4 words[3] = { params,
                                glm::vec4(m_radiusScale, opacity, depthTol, edgeStart),
-                               glm::vec4(sealAlpha, oitWeight, m_shadowFade, 0.0f) };
+                               glm::vec4(sealAlpha, oitWeight, m_shadowFade,
+                                         m_softRims) };
         memcpy(m_paramsBuf.mapped, words, sizeof(words));
     }
     // brush hover preview feed (fragment tint of the splats the edit brush
@@ -2597,6 +2607,11 @@ void SplatPass::record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D
             vkCmdDrawIndirect(cmd, m_waterCmds[m_cmdSlot].buf, 0, m_waterDraws, stride);
         }
     }
+    // lone-disk rims last, over whatever lies behind them (same band bias)
+    if (nDraws > 0 && m_softRims > 0.0f) {
+        vkCmdSetDepthBias(cmd, -depthTol * float(1 << 23), 0.0f, 0.0f);
+        drawOpaque(m_rimPipe, 0);
+    }
     m_cmdSlot = (m_cmdSlot + 1) % 3;
 
     vkCmdEndRendering(cmd);
@@ -2716,6 +2731,8 @@ void SplatPass::destroy()
         vkDestroyPipeline(dev, m_prepassPipe, nullptr);
     if (m_coveragePipe)
         vkDestroyPipeline(dev, m_coveragePipe, nullptr);
+    if (m_rimPipe)
+        vkDestroyPipeline(dev, m_rimPipe, nullptr);
     if (m_opaqueBaseCovPipe)
         vkDestroyPipeline(dev, m_opaqueBaseCovPipe, nullptr);
     if (m_oitSkyPipe)
@@ -2783,6 +2800,7 @@ void SplatPass::destroy()
     m_layout = VK_NULL_HANDLE;
     m_skyPipe = m_opaqueBasePipe = m_opaquePipe = m_waterPipe = VK_NULL_HANDLE;
     m_prepassPipe = m_coveragePipe = m_opaqueBaseCovPipe = VK_NULL_HANDLE;
+    m_rimPipe = VK_NULL_HANDLE;
     m_oitSkyPipe = m_oitPipe = VK_NULL_HANDLE;
     m_accumView = m_revealView = m_backdropView = VK_NULL_HANDLE;
 }

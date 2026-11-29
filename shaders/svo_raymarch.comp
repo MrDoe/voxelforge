@@ -113,7 +113,11 @@ vec3 waterColor(vec3 ro, vec3 rd, vec3 pw, float tWater)
     float shoreF = 1.0 - smoothstep(0.02, 0.42 - 0.09 * surge, kWaterLevel - bedH);
     float fp = vnoise(pw.xz * 3.7 + vec2(pc.misc.y * 0.35, -pc.misc.y * 0.22));
     fp = smoothstep(0.66, 0.90, fp + 0.28 * shoreF - 0.20);
-    col = mix(col, vec3(0.92, 0.94, 0.95), fp * shoreF * 0.55);
+    col = mix(col, vec3(0.92, 0.94, 0.95), fp * shoreF * 0.35);
+    vec2 surf = breakers(pw.xz, max(kWaterLevel - bedH, 0.0));
+    col *= 1.0 - 0.28 * surf.y;
+    vec3 foamCol = clamp(skyColor(vec3(0.0, 1.0, 0.0)) * 0.75 + sunCol() * 0.45, 0.0, 1.1);
+    col = mix(col, foamCol, surf.x * 0.92);
     // refracted-sun caustic web at the surface; same formula and
     // scale as the splat backend's shadeWaterSplat, so the two
     // backends stay in sync (the bed is hidden past ~0.7 m by the

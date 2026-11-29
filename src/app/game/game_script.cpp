@@ -15,13 +15,16 @@
 //                          menu splatsize X, expect splatsize X, expect
 //                          fur on|off)
 //   torch                  press the torch key
+//   charge LAYER SECONDS   walk and jump straight at an animal; fails if the
+//                          player gets onto it (or never reaches it)
 //   pause                  press the menu key (opens / closes the menu)
 //   wait SECONDS
 //   settle                 wait for a pending world reload
 //   newgame                the menu's "New game" (follow with settle, use)
 //   log                    print the player's position and the prompt
 //   expect flag F | noflag F | near X Z R | height LO HI | prompt TEXT |
-//          noprompt | resource NAME MIN | nodig | screen NAME |
+//          noprompt | stuck | nostuck (an item still buried in view) |
+//          resource NAME MIN | nodig | screen NAME |
 //          solid X Y Z | air X Y Z | material X Y Z M |
 //          light X Y Z R | nolight X Y Z R   (a lamp shining within R)
 #include "app/app.hpp"
@@ -50,6 +53,7 @@ const char* screenName(GameScreen s)
     case GameScreen::Paused: return "paused";
     case GameScreen::ConfirmNew: return "confirm";
     case GameScreen::Win: return "win";
+    case GameScreen::Note: return "note";
     }
     return "?";
 }
@@ -147,6 +151,32 @@ GameKeys App::gameScriptKeys(float dt)
     } else if (cmd == "use") {
         keys.use = s.tick == 1;
         done = s.tick >= 2;
+    } else if (cmd == "charge") {
+        std::string layer;
+        float seconds = 0.f;
+        is >> layer >> seconds;
+        size_t animal = m_microOccluders.size();
+        for (size_t i = 0; i < m_microOccluders.size(); ++i)
+            if (m_microOccluders[i].layerFile == "micro/" + layer + ".vxw")
+                animal = i;
+        glm::vec3 lo, hi;
+        if (!is || !microWorldBounds(animal, lo, hi)) {
+            failure = "charge needs the micro layer of an animal and a time";
+        } else {
+            const glm::vec3 to = 0.5f * (lo + hi) - feet;
+            if (s.tick == 0)
+                s.closest = 1e9f;
+            s.closest = std::min(s.closest, glm::length(glm::vec2(to.x, to.z)));
+            m_camera.yaw = std::atan2(to.z, to.x);
+            m_camera.pitch = 0.f;
+            keys.move = { 0.f, 1.f };
+            keys.jump = s.tick % 50 == 25;
+            if (microAnimalAt(animal, feet + glm::vec3(0.f, 0.5f, 0.f)))
+                failure = "walked onto the animal";
+            done = s.elapsed >= seconds;
+            if (done && s.closest > 1.2f)
+                failure = "never reached the animal";
+        }
     } else if (cmd == "torch") {
         keys.torch = s.tick == 1;
         done = s.tick >= 2;
@@ -212,6 +242,8 @@ GameKeys App::gameScriptKeys(float dt)
             ok = !arg.empty() && g.prompt.find(arg) != std::string::npos;
         } else if (what == "noprompt") {
             ok = g.prompt.empty();
+        } else if (what == "stuck" || what == "nostuck") {
+            ok = g.hint.empty() == (what == "nostuck");
         } else if (what == "resource") {
             int min = 0;
             is >> arg >> min;

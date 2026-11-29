@@ -446,7 +446,11 @@ vec3 shadeWaterSplat(vec3 pw, vec3 rd, vec3 ro, float tWater, out float outA)
     float shoreF = 1.0 - smoothstep(0.02, 0.42 - 0.09 * surge, kWaterLevel - bedH);
     float fp = vnoise(pw.xz * 3.7 + vec2(pc.misc.y * 0.35, -pc.misc.y * 0.22));
     fp = smoothstep(0.66, 0.90, fp + 0.28 * shoreF - 0.20);
-    col = mix(col, vec3(0.92, 0.94, 0.95), fp * shoreF * 0.55);
+    col = mix(col, vec3(0.92, 0.94, 0.95), fp * shoreF * 0.35);
+    vec2 surf = breakers(pw.xz, max(kWaterLevel - bedH, 0.0)) * (1.0 - gSeaCalm);
+    col *= 1.0 - 0.28 * surf.y;
+    vec3 foamCol = clamp(skyColor(vec3(0.0, 1.0, 0.0)) * 0.75 + sunCol() * 0.45, 0.0, 1.1);
+    col = mix(col, foamCol, surf.x * 0.92);
     // refracted-sun caustic web, applied AT THE SURFACE: the light path is
     // sun -> surface -> bed -> back up, but the bed itself is hidden behind
     // the absorption alpha (0.35 + depth*0.9 saturates at ~0.7 m), so the web
@@ -460,7 +464,8 @@ vec3 shadeWaterSplat(vec3 pw, vec3 rd, vec3 ro, float tWater, out float outA)
     // the wave crests lights the sand from within with a turquoise glow.
     col += sunCol() * vec3(0.35, 0.65, 0.55) * exp(-depth * 1.6)
          * pow(max(dot(-rd, kSunDir), 0.0), 2.0) * 0.18;
-    outA = clamp(0.35 + depth * 0.9, 0.0, 0.97);
+    // foam is opaque however shallow the water under it is
+    outA = max(clamp(0.35 + depth * 0.9, 0.0, 0.97), surf.x * 0.95);
     return col;
 }
 

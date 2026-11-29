@@ -20,7 +20,7 @@
 namespace vf {
 namespace app {
 
-enum class GameScreen { Title, Intro, Playing, Paused, ConfirmNew, Options, Win };
+enum class GameScreen { Title, Intro, Playing, Paused, ConfirmNew, Options, Win, Note };
 
 // What the player is asking for this frame. Movement is held state; the
 // actions are edges the update consumes once.
@@ -44,6 +44,7 @@ struct GameScript {
     int count = 0;         // repetitions done (dig N)
     glm::vec2 lastPos { 0.f };
     float stuckFor = 0.f;
+    float closest = 1e9f;  // charge: how near the animal was reached
     bool finished = false;
     bool passed = false;
 };
@@ -86,6 +87,8 @@ struct GameRuntime {
     bool fullscreenRefused = false;
     // crosshair targets, refreshed every playing frame
     std::string targetItem, targetInteract, prompt;
+    std::string hint; // why the thing in view cannot be taken yet
+    std::string noteTitle, noteText; // the paper being read
     std::vector<GameMessage> messages;
     std::string winText;
 

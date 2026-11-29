@@ -138,6 +138,19 @@ full authoring loop is in `.opencode/skills/voxel-object/SKILL.md`.
    code.
 4. Run `test-textures` and `test-visual`.
 
+### Add a sound or a spoken line
+
+Which file plays where is data in the scenery's `game.json`
+([Game mode → Sound](game.md#sound)).
+
+1. For a downloaded effect, add its source to `tools/make_sounds.py` and
+   `audio/CREDITS.md` (check the licence), then run the script.
+2. For a line, add it to `audio/lines.json` and run `tools/make_voices.py` with
+   its id.
+3. Name the file in `game.json` under `audio.sounds` or `audio.voices`, and use
+   it from an effect, an item or an emitter.
+4. Run `test-game`. The mixer tests render into buffers, so nothing is heard.
+
 ### Change a world constant
 
 Follow rule 3 above, regenerate the baked data, and run the world, surfel and

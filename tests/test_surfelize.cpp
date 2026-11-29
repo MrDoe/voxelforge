@@ -630,3 +630,32 @@ TEST_CASE("surfelize: crease bridges only fire where the parent was shrunk")
     const SurfelSet notThin = build(post, q);
     CHECK(notThin.edgeBridgeCount > 0);
 }
+
+TEST_CASE("surfelize lone disks: neighbours that face the same way are counted")
+{
+    using namespace vf::voxel;
+    const glm::vec3 up(0.f, 1.f, 0.f);
+    // a floor 9 x 9 cells, its top at y = 0
+    const auto floor = [](int x, int y, int z) {
+        return y == 0 && x >= 0 && x < 9 && z >= 0 && z < 9;
+    };
+    CHECK(comparableNeighbours(floor, 4, 0, 4, up) == 8); // inside
+    CHECK(comparableNeighbours(floor, 0, 0, 4, up) == 5); // along an edge
+    CHECK(comparableNeighbours(floor, 0, 0, 0, up) == 3); // at a corner
+    // a single cube hanging in the air
+    const auto cube = [](int x, int y, int z) { return x == 0 && y == 0 && z == 0; };
+    CHECK(comparableNeighbours(cube, 0, 0, 0, up) == 0);
+    // a 45 degree staircase is one surface, not a row of loners
+    const auto stair = [](int x, int y, int z) { return y <= x && x < 9 && z >= 0 && z < 9; };
+    CHECK(comparableNeighbours(stair, 4, 4, 4, glm::normalize(glm::vec3(-1.f, 1.f, 0.f))) >= 5);
+    // the other face of a thin plate is not a neighbour surface of this one
+    const auto post = [](int x, int y, int z) { return x == 0 && z == 0 && y >= 0 && y < 9; };
+    CHECK(comparableNeighbours(post, 0, 4, 0, glm::vec3(1.f, 0.f, 0.f)) == 2);
+
+    // the level stored with the texture byte: solid from five neighbours on
+    CHECK(surfelLoneFraction(8) == 0.0f);
+    CHECK(surfelLoneFraction(5) == 0.0f);
+    CHECK(surfelLoneFraction(3) == doctest::Approx(0.2f));
+    CHECK(surfelLoneFraction(2) == doctest::Approx(0.3f));
+    CHECK(surfelLoneFraction(0) == doctest::Approx(0.3f));
+}

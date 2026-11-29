@@ -9,7 +9,7 @@ expect flag done:windmill
 expect flag done:genhouse_door
 expect material 27.05 17.2 -4.95 10
 expect light -1.55 3.1 -23.95 1.5
-expect light -8.46 2.9 -6.96 1.5
+expect light -6.8 3.75 -6.5 1.0
 expect light 27.05 17.5 -4.95 2.5
 # a later dig refreshes the lights incrementally: the lamp must survive it
 teleport 1.0 0.0 -26.0

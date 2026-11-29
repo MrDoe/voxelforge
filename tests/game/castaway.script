@@ -9,9 +9,14 @@ expect music explore
 expect loop shore
 expect voice none
 
-# 1. the backpack by the jetty
-walk 0.7 -24.5
-lookat 0.4 0.95 -23.4
+# 1. the backpack, far along the western shore
+walk -4.0 -25.8
+walk -10.0 -24.4
+walk -15.0 -22.2
+walk -19.0 -19.8
+walk -21.4 -17.8
+walk -22.0 -16.5
+lookat -23.1 0.8 -17.2
 log
 expect prompt backpack
 use
@@ -19,8 +24,10 @@ expect flag item:backpack
 expect voice backpack
 expect played pickup
 
-# 2. the compass, up the path
-walk 1.0 -19.5
+# 2. the compass, on the gravel path
+walk -17.0 -16.0
+walk -9.0 -15.5
+walk -4.5 -15.5
 walk -1.8 -14.4
 walk -3.4 -13.4
 lookat -4.0 2.18 -12.8
@@ -29,19 +36,16 @@ expect prompt compass
 use
 expect flag item:compass
 
-# 3. the radio in the cottage
+# 3. the radio in the cottage is dead without power
 walk -8.0 -11.0
 walk -11.7 -10.5
 walk -11.7 -8.5
-log
-lookat -11.3 2.7 -7.6
+lookat -11.3 2.55 -7.6
 log
 expect prompt radio
 use
-expect flag item:radio
-expect voice radio
-expect voice radio_reply
-expect played radio
+expect noflag done:radio
+expect voice radio_dead
 expect played step_grass
 
 # 4. the torch in the barn
@@ -56,8 +60,145 @@ use
 expect flag item:torch
 torch
 
-# 5. dig up the fuel can on the beach
+# the bedroom: up the barn stair into the house on the roof, and back down
+walk -8.3 -5.4
+walk -7.45 -5.83
+walk -7.3 -4.29
+walk -7.19 -3.19
+walk -7.08 -2.1
+walk -6.97 -1.01
+walk -6.94 -0.65
+log
+expect height 6.9 7.2
+walk -8.1 -0.9
+walk -8.4 -2.2
+walk -8.45 -1.0
+log
+expect height 6.9 7.2
+# the keeper's note on the desk says where the cog went
+lookat -9.32 7.92 -0.74
+log
+expect prompt note
+use
+expect screen note
+expect flag item:note
+expect voice note
+use
+expect screen playing
+walk -8.1 -0.9
+walk -6.94 -0.65
+walk -6.97 -1.01
+walk -7.08 -2.1
+walk -7.19 -3.19
+walk -7.3 -4.29
+walk -7.45 -5.83
+log
+expect height 2.2 2.8
+# out past the foot of the handrail
+walk -7.45 -6.0
+walk -8.4 -5.9
+
+# 5. the key to the generator house, by the driftwood on the south-east beach
 walk -8.6 -5.0
+walk -8.6 -8.5
+walk -4.0 -13.5
+walk 1.0 -19.5
+walk 6.0 -24.0
+walk 6.0 -25.4
+walk 9.0 -25.4
+walk 11.5 -25.4
+walk 13.4 -25.8
+lookat 13.4 -0.25 -24.95
+log
+expect prompt brass key
+use
+expect flag item:genkey
+expect voice genkey
+expect played key
+expect played step_sand
+
+# 6. the windmill will not turn without its cog, far to the north-east
+walk 13.0 -21.0
+walk 13.0 -15.5
+walk 13.0 -10.0
+walk 17.5 -7.5
+walk 20.5 -2.0
+walk 22.8 2.0
+walk 22.8 5.0
+walk 23.5 9.0
+walk 24.5 11.2
+lookat 25.2 1.35 12.0
+log
+expect prompt cog
+use
+expect flag item:cog
+
+walk 23.5 9.0
+walk 22.8 5.0
+walk 22.8 2.0
+walk 20.5 -2.0
+walk 17.5 -7.5
+
+# 7. unlock the generator house and fit the cog into the dynamo
+walk 16.8 -8.0
+walk 16.8 -5.2
+walk 15.55 -5.2
+lookat 14.65 3.75 -5.2
+log
+expect prompt generator house
+use
+expect flag done:genhouse_door
+expect voice door_open
+expect played unlock
+expect played door
+wait 0.5
+expect said door_open
+# in through the open door
+walk 14.0 -5.2
+walk 13.3 -5.2
+lookat 12.5 3.45 -5.2
+log
+expect prompt dynamo
+# no power yet: the jetty lantern and the small lamps are dark
+expect nolight -1.55 3.1 -23.95 1.5
+expect nolight -6.8 3.75 -6.5 1.0
+expect material 12.45 4.15 -3.75 2
+expect nolight 13.15 4.75 -5.2 1.0
+use
+expect flag done:windmill
+expect voice power
+expect played cog_fit
+expect played generator
+wait 5
+# the turning wheel creaks
+expect played creak
+expect light -1.55 3.1 -23.95 1.5
+expect light -6.8 3.75 -6.5 1.0
+expect material 12.45 4.15 -3.75 10
+expect light 13.15 4.8 -5.2 1.0
+walk 15.6 -5.2
+walk 17.0 -7.0
+
+# 8. the power is back: the radio works
+walk 13.0 -10.0
+walk 13.0 -15.5
+walk 6.0 -19.5
+walk 1.0 -19.5
+walk -4.0 -13.5
+walk -8.0 -11.0
+walk -11.7 -10.5
+walk -11.7 -8.5
+lookat -11.3 2.55 -7.6
+log
+expect prompt radio
+use
+expect flag done:radio
+expect voice radio
+expect voice radio_reply
+expect played radio
+
+# 9. dig up the fuel can on the beach
+walk -11.7 -10.5
 walk -8.6 -8.5
 walk -4.0 -13.5
 walk 1.0 -19.5
@@ -79,77 +220,11 @@ expect voice gascan
 expect played dig
 expect resource sand 20
 
-# 6. the key to the generator house, by the driftwood on the south-east beach
-walk 9.0 -25.4
-walk 11.5 -25.4
-walk 13.4 -25.8
-lookat 13.4 -0.25 -24.95
-log
-expect prompt brass key
-use
-expect flag item:genkey
-expect voice genkey
-expect played key
-expect played step_sand
-
-# 7. the windmill will not turn without its cog
+# 10. up the lighthouse stairs to the great lamp
+walk 6.0 -24.0
 walk 11.0 -23.5
-walk 10.0 -20.8
-walk 9.5 -19.8
-lookat 9.5 0.55 -19.0
-log
-expect prompt cog
-use
-expect flag item:cog
-
-walk 11.0 -18.0
-walk 13.0 -15.5
-walk 13.0 -10.0
-
-# 8. unlock the generator house and fit the cog into the dynamo
-walk 16.8 -8.0
-walk 16.8 -5.2
-walk 15.55 -5.2
-lookat 14.65 3.75 -5.2
-log
-expect prompt generator house
-use
-expect flag done:genhouse_door
-expect voice door_open
-expect played unlock
-expect played door
-wait 0.5
-expect said door_open
-# in through the open door
-walk 14.0 -5.2
-walk 13.3 -5.2
-lookat 12.5 3.45 -5.2
-log
-expect prompt dynamo
-# no power yet: the jetty lantern and the small lamps are dark
-expect material -1.55 3.05 -23.95 16
-expect nolight -1.55 3.1 -23.95 1.5
-expect nolight -8.46 2.9 -6.96 1.5
-expect material 12.45 4.15 -3.75 2
-expect nolight 13.15 4.75 -5.2 1.0
-use
-expect flag done:windmill
-expect voice power
-expect played cog_fit
-expect played generator
-wait 5
-# the turning wheel creaks
-expect played creak
-expect material -1.55 3.05 -23.95 10
-expect light -1.55 3.1 -23.95 1.5
-expect light -8.46 2.9 -6.96 1.5
-expect material 12.45 4.15 -3.75 10
-expect light 13.15 4.8 -5.2 1.0
-walk 15.6 -5.2
-walk 17.0 -7.0
-
-# 9. up the lighthouse stairs to the great lamp
-walk 20.0 -9.0
+walk 13.0 -18.0
+walk 20.0 -13.0
 walk 24.0 -13.0
 walk 27.05 -12.45
 walk 27.05 -7.85

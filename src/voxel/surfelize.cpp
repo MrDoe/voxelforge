@@ -1283,7 +1283,14 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
                     // atlas slot): phase-2 per-object textures ride the
                     // otherwise spare channel. Raw integer 0..255; the shader
                     // tests > 0.5 so an unset (0) override never fires
-                    sl.tan_aspect = glm::vec4(tanOut, float(s.tex));
+                    const int near = comparableNeighbours(
+                        [&](int cx, int cy, int cz) {
+                            const glm::vec3 d(float(cx - x), float(cy - y), float(cz - z));
+                            return field.sampleWorld(cellCentre + d * voxel).d <= 0.0f;
+                        },
+                        x, y, z, n);
+                    sl.tan_aspect =
+                        glm::vec4(tanOut, float(s.tex) + surfelLoneFraction(near));
                     surfels[i] = sl;
                     isObj[i] = s.obj ? 1 : 0;
                     tightened[i] = hardEdge ? 1 : 0;
@@ -2519,7 +2526,13 @@ void shadeCandidates(const ChunkStore& store, const std::vector<SurfelCand>& can
         // unchanged. Mirror of the bake's pack.
         sl.mat_ao = glm::vec4(float(mat) + (cd.faceClip ? 0.25f : 0.0f), refl,
                               rough, packSurfelAo(ao, cd.layer));
-        sl.tan_aspect = glm::vec4(tanOut, float(cd.cell.tags));
+        int cx, cy, cz;
+        unpackKey(cd.key, cx, cy, cz);
+        const int near = comparableNeighbours(
+            [&](int x, int y, int z) { return store.cellAt(x, y, z).solid; }, cx, cy,
+            cz, cd.n);
+        sl.tan_aspect =
+            glm::vec4(tanOut, float(cd.cell.tags) + surfelLoneFraction(near));
         out[i] = sl;
     }
 }

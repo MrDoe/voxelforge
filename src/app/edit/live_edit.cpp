@@ -406,6 +406,17 @@ void App::applyEditLive()
 void App::commitStoreEdits(std::vector<vf::voxel::StoreEdit>& edits, int riseCells,
                            const char* what, int margin)
 {
+    if (!edits.empty()) { // lamps near the change cast new shadows
+        glm::ivec3 lo(INT32_MAX), hi(INT32_MIN);
+        for (const vf::voxel::StoreEdit& e : edits) {
+            lo = glm::min(lo, glm::ivec3(e.x, e.y, e.z));
+            hi = glm::max(hi, glm::ivec3(e.x, e.y, e.z));
+        }
+        const float half = 0.5f * vf::voxel::WORLD;
+        vf::voxel::lampShadows().invalidate(
+            glm::vec3(lo) * vf::voxel::VOXEL - half,
+            glm::vec3(hi + 1) * vf::voxel::VOXEL - half);
+    }
     if (edits.empty())
         return;
     const auto t0 = std::chrono::steady_clock::now();
@@ -636,6 +647,7 @@ void App::finishStroke()
                                 m_foliageRegion.z, m_foliageRegion.w);
         m_foliageRegion = glm::vec4(1e30f, 1e30f, -1e30f, -1e30f);
     }
+    refreshLampShadows();
 }
 
 void App::undoEdit()

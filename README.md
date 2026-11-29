@@ -11,11 +11,6 @@ reloads them when they change.
 A scenery can also be played as a first-person game: see
 [Castaway](#castaway-the-game).
 
-Two renderers ship side by side. The default is a Gaussian-surfel rasterizer
-(smooth, fast, the one you'll actually look at); the other is a chunked SVO
-sphere tracer kept as the pixel reference. Press `F` to flip between them on
-the exact same world.
-
 ![The Voxelforge editor: a photo-textured thatched cottage sculpted live in the running world](docs/images/barn1.png)
 
 *The editor. The sidebar on the left is the whole interface: Edit, World,
@@ -36,9 +31,9 @@ Press `F` to switch between them.
 |---|---|
 | ![The thatched cottage](docs/images/barn2.png) | ![The cottage drawn with the voxel reference renderer](tests/screenshots/barn_svo.png) |
 
-| The LighthouseIsle world | Surfels vs. voxels on the island |
+| The LighthouseIsle world | Its animals |
 |---|---|
-| ![The tropical LighthouseIsle scenery](docs/images/isle_day.png) | ![LighthouseIsle drawn with surfels and with raw voxels](tests/screenshots/isle_wide.png) |
+| ![LighthouseIsle from the air: beach, jungle, volcano, lighthouse and a ship at sea](docs/images/isle_day.png) | ![Sheep grazing in the tall grass between the trees](docs/images/castaway_animals.png) |
 
 The [renderer comparison](docs/rendering-comparison.md) has close-up crops and
 timings for both modes.
@@ -70,9 +65,18 @@ and lists fixes for common problems.
 
 Voxelforge runs games that are defined by data in a scenery folder. The first
 one, **Castaway**, plays on LighthouseIsle: you wash ashore in the evening and
-have to light the lighthouse before a passing ship is gone. It has sound,
-music and spoken lines ([credits](scenery/LighthouseIsle/audio/CREDITS.md)). How to get there is
+have to light the lighthouse before a passing ship is gone. How to get there is
 yours to find out.
+
+![The island in the evening, seen from the sea, with the ship far out](docs/images/castaway_evening.png)
+
+The game has quiet music, spoken lines, and sounds that come from where things
+are: waves, animals, your own steps. With headphones they are placed all around
+you ([credits](scenery/LighthouseIsle/audio/CREDITS.md)).
+
+| The main menu | Sound options |
+|---|---|
+| ![Castaway's main menu over the island](docs/images/castaway_title.png) | ![The Sound page of the options: volumes and 3D audio](docs/images/castaway_options.png) |
 
 ```sh
 ./play.sh               # build if needed, continue or start the game

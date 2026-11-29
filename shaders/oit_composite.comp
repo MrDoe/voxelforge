@@ -18,26 +18,78 @@
 //   edge  = 1 - smoothstep(lo, hi, accum.a)
 //   colour = mix(base, oit, edge)
 //
+// That alone leaves a lone disk solid whenever anything lies behind it (the
+// wall behind a handrail fills T). So a second rule works on the front
+// surface: a pixel on the rim of a surface that stands clearly in front of
+// what is around it - a splat edge no neighbour covers - lets what is behind
+// show through, the more the further out on the rim it is.
+//
 // At a solid interior (accum.a >> hi) this is bit-identical to `base`. At a
 // silhouette (accum.a < lo) the OIT transmittance takes over, and the low-alpha
 // front splat reveals the splats it overlaps instead of just the sky.
 //
-// No push constants: everything this pass needs is in the five storage images.
+// Besides the images it needs only the sun height, the opacity and the camera.
 
 layout(set = 0, binding = 0, rgba16f) uniform readonly image2D uAccum;
 layout(set = 0, binding = 1, rgba16f) uniform readonly image2D uReveal;
 layout(set = 0, binding = 2, rgba16f) uniform readonly image2D uBackdrop;
 layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D uHdr;
 layout(set = 0, binding = 4, rgba16f) uniform readonly image2D uBase;
+// xyz = world position of the front surface, w = hit type (0 = sky)
+layout(set = 0, binding = 5, rgba16f) uniform readonly image2D uGPos;
 
 // x = the frame's sun height (direction toward the sun, -1..1).
 // y = "3DGS edge opacity": scales how much of the OIT reveal replaces the
 // opaque base at sparse-coverage silhouettes (1 = authored, 0 = no reveal).
 layout(push_constant) uniform PC {
-    vec4 p;
+    vec4 p;   // x = sun height, y = edge opacity, z = focal length (pixels),
+              // w = screen-space rim rule on (VF_DGS_EDGE)
+    vec4 cam; // xyz = camera position
 } pc;
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+const float kRimMetres = 0.085; // how far in from an edge the fade reaches
+const float kRimBack = 0.22;     // "behind": this much farther (m), two voxels
+const float kFarAway = 1.0e4;
+
+float depthAt(ivec2 q, ivec2 sz)
+{
+    vec4 g = imageLoad(uGPos, clamp(q, ivec2(0), sz - 1));
+    return g.w < 0.5 ? kFarAway : distance(g.xyz, pc.cam.xyz);
+}
+
+// The front surface's own edge: which share of the ring around a pixel drops
+// away behind it, and what colour is seen there. A receding floor or wall is no
+// edge: there the far side is mirrored by a near one.
+vec3 rimFade(ivec2 p, ivec2 sz, vec3 colour)
+{
+    float d = depthAt(p, sz);
+    if (d >= kFarAway)
+        return colour;
+    float radius = clamp(pc.p.z * kRimMetres / max(d, 0.1), 1.5, 30.0);
+    float step_ = max(kRimBack, 0.035 * d);
+    float behind = 0.0;
+    vec3 seen = vec3(0.0);
+    for (int ring = 1; ring <= 3; ++ring) {
+        for (int k = 0; k < 8; ++k) {
+            float a = (float(k) + 0.33 * float(ring)) * 0.7853982;
+            ivec2 o = ivec2(round(vec2(cos(a), sin(a)) * radius * float(ring) / 3.0));
+            float there = depthAt(p + o, sz);
+            if (there - d <= step_ || there + depthAt(p - o, sz) - 2.0 * d <= step_)
+                continue;
+            behind += 1.0;
+            seen += imageLoad(uBase, clamp(p + o, ivec2(0), sz - 1)).rgb;
+        }
+    }
+    if (behind < 0.5)
+        return colour;
+    // A disk sticking out on its own has more than half its ring in the open;
+    // the straight edge of a wall has at most half, so it only softens a
+    // little and openings keep a clean outline.
+    float rim = smoothstep(0.24, 0.66, behind / 24.0);
+    return mix(colour, seen / behind, 0.94 * rim);
+}
 
 void main()
 {
@@ -78,5 +130,9 @@ void main()
     // has T close to 1. Sky also has T = 1, but there oit == base == backdrop,
     // so the mix is harmless there.
     float edge = smoothstep(0.08, 0.6, T) * clamp(pc.p.y, 0.0, 1.0);
-    imageStore(uHdr, p, vec4(mix(base, oit, edge), 1.0));
+    vec3 colour = mix(base, oit, edge);
+    float opacity = clamp(pc.p.y, 0.0, 1.0) * pc.p.w;
+    if (opacity > 0.0)
+        colour = mix(colour, rimFade(p, sz, colour), opacity);
+    imageStore(uHdr, p, vec4(colour, 1.0));
 }

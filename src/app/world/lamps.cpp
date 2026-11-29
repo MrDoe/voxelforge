@@ -46,6 +46,42 @@ void App::collectMicroEmitters(const std::vector<glm::vec3>& emission)
     }
 }
 
+vf::voxel::LightBlocker App::lampBlocker()
+{
+    const vf::voxel::ChunkStore& store = m_layers.store();
+    return [this, &store](int x, int y, int z) {
+        const vf::voxel::StoreCell c = store.cellAt(x, y, z);
+        if (!c.solid)
+            return false;
+        // lamps' own glass and ironwork let their light out
+        const glm::vec3 e = size_t(c.mat) < m_lampEmission.size() ? m_lampEmission[c.mat]
+                                                                  : glm::vec3(0.f);
+        return e.r + e.g + e.b <= 0.f &&
+               std::find(m_lampTuning.open.begin(), m_lampTuning.open.end(),
+                         int(c.mat)) == m_lampTuning.open.end();
+    };
+}
+
+void App::bakeLampShadows(const vf::voxel::LightUBO& ubo)
+{
+    std::vector<glm::vec4> lamps(ubo.posRadius,
+                                 ubo.posRadius + std::clamp(ubo.count, 0,
+                                                            vf::voxel::kShadowCarried));
+    vf::voxel::lampShadows().bake(lampBlocker(), lamps);
+}
+
+void App::refreshLampShadows()
+{
+    if (!vf::voxel::lampShadows().anyStale())
+        return;
+    bakeLampShadows(m_baseLights);
+    ++m_baseLightsSerial;
+    m_svoPass.setLights(m_baseLights);
+    m_splatPass.setLights(m_baseLights);
+    m_microSvoPass.setLights(m_baseLights);
+    m_furPass.setLights(m_baseLights);
+}
+
 int App::fillSceneLights(
     const std::vector<vf::voxel::VoxelField::EmissiveCluster>& world,
     vf::voxel::LightUBO& ubo, bool warn)
@@ -69,6 +105,7 @@ int App::fillSceneLights(
     ubo.perPixelK = std::clamp(m_lightK, 1, vf::voxel::worldfile::kLightKMax);
     ubo.bodyCm = int(std::lround(m_lampTuning.body * 100.0f));
     ubo.dayDimPct = int(std::lround((1.0f - m_lampTuning.day) * 100.0f));
+    bakeLampShadows(ubo);
     return count;
 }
 

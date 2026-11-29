@@ -189,7 +189,8 @@ bool App::ensureOitTargets()
     // them here, at the same point the images come into existence.
     m_splatPass.setOitTargets(m_oitAccum.view, m_oitReveal.view, m_oitBackdrop.view);
     m_oitPass.updateDescriptors(m_oitAccum.view, m_oitReveal.view,
-                                m_oitBackdrop.view, m_hdr.view, m_oitBase.view);
+                                m_oitBackdrop.view, m_hdr.view, m_oitBase.view,
+                                m_gpos.view);
     spdlog::info("3dgs: created OIT targets {}x{} ({} MiB)", w, h,
                  double(w) * h * 8.0 * 4.0 / (1024.0 * 1024.0));
     return true;
@@ -278,6 +279,8 @@ void App::uploadLightSources()
     const int budget =
         std::clamp(m_lightBudget, 1, vf::voxel::kMaxLights);
     m_lampTuning = vf::voxel::worldfile::loadLampTuning(m_manifestPath);
+    m_lampEmission = emission;
+    vf::voxel::lampShadows().clear(); // a new world, new walls
     collectMicroEmitters(emission);
     const int n = fillSceneLights(clusters, ubo, true);
     m_baseLights = ubo;
@@ -421,6 +424,9 @@ bool App::initVulkan()
         m_splatPass.setCoverage(on);
         spdlog::info("splat: stencil coverage edges {}", on ? "ON" : "off");
     }
+    // The "3DGS edge softness" slider's starting value (0..1), for tests.
+    if (const char* e = getenv("VF_OIT_EDGE_OPACITY"))
+        m_oitEdgeOpacity = std::clamp(float(atof(e)), 0.0f, 1.0f);
     // Micro-voxel overlay: its OWN pass + buffers, holding separate fine-lattice
     // SVO worlds. Initialised here so its descriptor set exists before any
     // setter writes to it (the same ordering trap that makes a silently unbound
@@ -623,6 +629,7 @@ bool App::initVulkan()
         m_profPool = VK_NULL_HANDLE; // profiling is best-effort, never fatal
         spdlog::warn("timestamp query pool unavailable - GPU profiling disabled");
     }
+    m_ctx.savePipelineCache(); // every pipeline exists now
     return true;
 }
 

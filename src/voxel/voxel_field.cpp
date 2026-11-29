@@ -1,4 +1,6 @@
 #include "voxel/voxel_field.hpp"
+#include <unordered_set>
+#include <map>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -1032,6 +1034,75 @@ void clusterEmissiveCells(const std::vector<EmissiveCell>& cells, int budget,
         if (!liftToAir(centroid, c.pos))
             continue;
         out.push_back(c);
+    }
+
+    // A lit window pane - a thin upright sheet of glowing cells, with air in
+    // front and behind - shines out of both faces. Its single middle light above cannot:
+    // walls stop it. These are not thinned against the lamps, or a lantern
+    // beside a window would leave the ground outside dark.
+    constexpr float kPaneOut = 0.45f; // in front of the pane, metres
+    constexpr int kPaneCells = 3;     // fewer is a lamp's glass, not a window
+    constexpr int kPaneDepth = 2;     // cells a pane may be thick
+    const auto cellKey = [](const glm::vec3& p) {
+        const glm::ivec3 c(glm::floor((p + 0.5f * WORLD) / VOXEL));
+        return uint32_t(c.x & 0x3FF) | (uint32_t(c.y & 0x3FF) << 10) |
+               (uint32_t(c.z & 0x3FF) << 20);
+    };
+    std::unordered_set<uint32_t> glowing;
+    for (const EmissiveCell& c : cells)
+        glowing.insert(cellKey(c.pos));
+    // glowing cells from p to the air in direction `step`; -1 = too deep or walled
+    const auto toAir = [&](const glm::vec3& p, const glm::vec3& step) {
+        for (int k = 0; k < kPaneDepth; ++k) {
+            const glm::vec3 q = p + step * float(k + 1);
+            if (isAir(q))
+                return k;
+            if (!glowing.count(cellKey(q)))
+                break;
+        }
+        return -1;
+    };
+    for (const int axis : { 0, 2 }) {
+        glm::vec3 through(0.f), along(0.f);
+        through[axis] = VOXEL;
+        along[2 - axis] = VOXEL;
+        std::map<uint32_t, Acc> panes; // ordered: the same slots every reload
+        for (const EmissiveCell& c : cells) {
+            const int front = toAir(c.pos, through), back = toAir(c.pos, -through);
+            if (front < 0 || back < 0 || front + back + 1 > kPaneDepth ||
+                (isAir(c.pos + along) && isAir(c.pos - along)))
+                continue;
+            const glm::ivec3 b(glm::floor(c.pos + 0.5f * WORLD));
+            Acc& a = panes[uint32_t(b.x & 0x3FF) | (uint32_t(b.y & 0x3FF) << 10) |
+                           (uint32_t(b.z & 0x3FF) << 20)];
+            a.sumPos += c.pos;
+            a.sumEmis += c.emission;
+            a.lo = glm::min(a.lo, c.pos);
+            a.hi = glm::max(a.hi, c.pos);
+            a.n += 1;
+        }
+        for (const auto& kv : panes) {
+            const Acc& a = kv.second;
+            if (a.n < kPaneCells || a.hi.y - a.lo.y < 0.5f * VOXEL)
+                continue; // a lamp, or a flat pool of glow
+            const glm::vec3 avg = a.sumEmis / float(a.n);
+            const float mag = std::max({ avg.r, avg.g, avg.b });
+            for (const float side : { -1.f, 1.f }) {
+                VoxelField::EmissiveCluster c;
+                c.pos = a.sumPos / float(a.n);
+                c.pos[axis] += side * kPaneOut;
+                const bool crowded = std::any_of(
+                    out.begin(), out.end(), [&](const VoxelField::EmissiveCluster& o) {
+                        return glm::distance(o.pos, c.pos) < 0.7f;
+                    });
+                if (int(out.size()) >= budget || crowded || !isAir(c.pos))
+                    continue;
+                c.color = mag > 0.0f ? avg / mag : glm::vec3(1.0f);
+                c.intensity = 0.22f * mag; // a soft spill, not a second lamp
+                c.radius = std::min(1.8f + 0.3f * mag, 8.0f);
+                out.push_back(c);
+            }
+        }
     }
 }
 

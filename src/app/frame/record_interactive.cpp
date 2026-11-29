@@ -128,6 +128,10 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
                             VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
                             VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT,
                             VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+        m_splatPass.setSoftRims(m_renderMode == RenderMode::Dgs &&
+                                         vf::dgsEdges().support
+                                     ? m_oitEdgeOpacity
+                                     : 0.0f);
         m_splatPass.record(fr.cmd, push,
                            { m_offscreen.extent.width, m_offscreen.extent.height });
     } else {
@@ -152,7 +156,7 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
     // targets, then composite into m_hdr with transmittance. The standard
     // record() above already filled the G-buffer + depth, which the FX chain
     // and micro overlay still read.
-    if (m_renderMode == RenderMode::Dgs) {
+    if (m_renderMode == RenderMode::Dgs && vf::dgsEdges().oit) {
         const VkExtent2D shotExtent { m_offscreen.extent.width, m_offscreen.extent.height };
         auto toAtt = [&](VkImage img) {
             vf::transitionImage(fr.cmd, img, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -188,7 +192,8 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
         hb.dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT |
                           VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
         hb.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT |
-                           VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+                           VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT |
+                       VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
         VkDependencyInfo hdi { VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
         hdi.memoryBarrierCount = 1;
         hdi.pMemoryBarriers = &hb;
@@ -214,7 +219,9 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
         cdi.pMemoryBarriers = &cb;
         vkCmdPipelineBarrier2(fr.cmd, &cdi);
         m_oitPass.record(fr.cmd, shotExtent.width, shotExtent.height, m_sunDir.y,
-                               m_oitEdgeOpacity);
+                               m_oitEdgeOpacity,
+                               0.5f * float(shotExtent.height) / push.a.x,
+                               glm::vec3(push.camPos));
     }
     profMark(1);
     // barrier: HDR/G-buffer written -> read by post pass

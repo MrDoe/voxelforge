@@ -244,16 +244,18 @@ struct alignas(16) LightUBO {
 bool loadLightManifest(const std::string& path, std::vector<LightSource>& out);
 
 // Lamp tuning for a whole scenery:
-// "lamps": { "reach": 2.0, "body": 0.4, "day": 0.1 }.
+// "lamps": { "reach": 2.0, "body": 0.4, "day": 0.1, "open": [45] }.
 // `reach` scales the falloff radius derived from an emitter; `body` (metres)
 // is how far short of a light its shadow ray stops, so a lamp's own glass and
 // post do not black out everything beneath it; `day` (0..1) is the share of a
 // light left in the open under a high sun (night and enclosed space always get
-// all of it). Absent = no change.
+// all of it). `open` lists materials that never shadow a lamp (the iron of
+// the lanterns themselves). Absent = no change.
 struct LampTuning {
     float reach = 1.0f;
     float body = 0.0f;
     float day = 1.0f;
+    std::vector<int> open;
 };
 LampTuning loadLampTuning(const std::string& path);
 

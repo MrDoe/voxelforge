@@ -271,6 +271,30 @@ TEST_CASE("game data: spoken lines are effects, also as an item's or a refusal's
     CHECK(d.interactables[0].effects[1].kind == Effect::Kind::Voice);
 }
 
+TEST_CASE("game data: an item can be marked as buried")
+{
+    GameData plain, d;
+    std::string err;
+    REQUIRE_MESSAGE(parseGameData(validGame(), plain, err), err);
+    CHECK_FALSE(plain.items[0].buried);
+    REQUIRE_MESSAGE(parseGameData(replaced(validGame(), "\"grants\": [\"dig\"]",
+                                           "\"grants\": [\"dig\"], \"buried\": true"),
+                                  d, err),
+                    err);
+    CHECK(d.items[0].buried);
+}
+
+TEST_CASE("game data: an item can carry a note to read")
+{
+    GameData d;
+    std::string err;
+    REQUIRE_MESSAGE(parseGameData(replaced(validGame(), "\"grants\": [\"dig\"]",
+                                           "\"grants\": [\"dig\"], \"note\": \"Dear you\""),
+                                  d, err),
+                    err);
+    CHECK(d.items[0].note == "Dear you");
+}
+
 TEST_CASE("game data: broken audio references are refused by name")
 {
     const std::string good = withAudio(kAudio);

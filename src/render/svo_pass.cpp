@@ -106,7 +106,7 @@ bool SvoPass::init(const Context& ctx)
     b[n++] = { 13, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
                VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
     // explicit point lights (shared with the splat backend)
-    b[n++] = { 25, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
+    b[n++] = { 25, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
                VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
     // coarse irradiance volume - same binding number as the splat sets, so
     // common_irradiance.glsl's single declaration serves every backend
@@ -142,7 +142,7 @@ bool SvoPass::init(const Context& ctx)
     cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
     cpi.stage.module = mod;
     cpi.stage.pName = "main";
-    VkResult r = vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &cpi, nullptr, &m_pipeline);
+    VkResult r = vkCreateComputePipelines(dev, m_ctx->pipelineCache(), 1, &cpi, nullptr, &m_pipeline);
     vkDestroyShaderModule(dev, mod, nullptr);
     if (r != VK_SUCCESS) {
         spdlog::critical("svo: pipeline failed ({})", int(r));
@@ -156,7 +156,7 @@ bool SvoPass::init(const Context& ctx)
                                        // sampler were both under-specified; the allocation happened to succeed on
     // this driver, but a spec-conforming pool must be able to back the set.
     VkDescriptorPoolSize sizes[4] = { { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 6 },
-                                       { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 6 },
+                                       { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 7 },
                                        { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4 },
                                        { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 } };
     VkDescriptorPoolCreateInfo pi { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
@@ -458,20 +458,23 @@ void SvoPass::setLights(const vf::voxel::LightUBO& lights)
     if (!m_ctx)
         return;
     if (!m_lightsBuf.buf)
-        m_lightsBuf = makeBuffer(*m_ctx, sizeof(vf::voxel::LightUBO),
-                                 VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+        m_lightsBuf = makeBuffer(*m_ctx,
+                                 sizeof(vf::voxel::LightUBO) + vf::voxel::LampShadowAtlas::gpuBytes(),
+                                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                  VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
     if (!m_lightsBuf.buf || !m_lightsBuf.mapped)
         return;
     memcpy(m_lightsBuf.mapped, &lights, sizeof(lights));
+    vf::voxel::lampShadows().upload(static_cast<uint8_t*>(m_lightsBuf.mapped) + sizeof(lights),
+                                    lights.posRadius, lights.count, m_shadowSeen);
     // Bind binding 25 ONCE per set: the buffer never changes after creation,
     // and vkUpdateDescriptorSets on a set that in-flight frames still use is
     // undefined behaviour (no UPDATE_AFTER_BIND). Only the contents change.
     if (m_set && m_lightsBoundSet != m_set) {
         m_lightsBoundSet = m_set;
-        VkDescriptorBufferInfo info{ m_lightsBuf.buf, 0, sizeof(lights) };
+        VkDescriptorBufferInfo info{ m_lightsBuf.buf, 0, VK_WHOLE_SIZE };
         VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 25,
-                                 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &info, nullptr };
+                                 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &info, nullptr };
         vkUpdateDescriptorSets(m_ctx->device(), 1, &w, 0, nullptr);
     }
 }

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Gate for --mode 3dgs (opt-in weighted-blended OIT edge transparency).
+"""Gate for --mode 3dgs (soft splat edges).
 
-The 3dgs mode re-draws the surfels into two float targets (premultiplied
+By default (VF_DGS_EDGE=support) 3dgs is the splat frame in which disks with few
+neighbours facing the same way fade out as a Gaussian (arm F). The optional
+transparency pass (VF_DGS_EDGE=oit, arms A-E) re-draws the surfels into two float targets (premultiplied
 colour+alpha, and transmittance Pi(1-a)), then composites them with a
 sky backdrop. Its CONTRACT is deliberately narrow:
 
@@ -10,6 +12,8 @@ sky backdrop. Its CONTRACT is deliberately narrow:
   * the default `splat` and reference `svo` modes are untouched.
 
 Arms:
+  F. Default: lone-disk rims change the frame moderately; at edge softness 0
+     the frame is the splat frame.
   A. Regression: new binary in splat/svo mode == pristine HEAD baseline.
      Opt-in via VF_BASELINE_BIN, skipped loudly otherwise.
   B. Edge-only: 3dgs vs HEAD moves a SMALL fraction of pixels (<5%), stays
@@ -93,7 +97,7 @@ def render(binary, tmp, tag, mode=None, extra_env=None, dump=None):
             paths.append(p)
             lf.write(" ".join([p, *cam]) + "\n")
     env = dict(os.environ, VF_NO_OVERLAY="1", VF_RENDER_FLAGS=FLAGS,
-               VF_TEST_BEHAVIOUR_FREEZE="alpaca:0,0,0:0:0:0:0")
+               VF_TEST_BEHAVIOUR_FREEZE="alpaca:0,0,0:0:0:0:0", VF_DGS_EDGE="oit")
     if mode:
         env["VF_MODE_OVERRIDE"] = mode  # not used; mode passed on argv below
     if extra_env:
@@ -112,11 +116,11 @@ def render(binary, tmp, tag, mode=None, extra_env=None, dump=None):
     return paths, (r.stdout + r.stderr)
 
 
-def render_night(binary, tmp, tag, mode, edge_opacity=None):
+def render_night(binary, tmp, tag, mode, edge_opacity=None, rule="oit"):
     """The hero camera at the settled night sun; one process per mode."""
     path = os.path.join(tmp, f"night_{tag}.ppm")
     env = dict(os.environ, VF_NO_OVERLAY="1", VF_RENDER_FLAGS=FLAGS,
-               VF_TEST_BEHAVIOUR_FREEZE="alpaca:0,0,0:0:0:0:0")
+               VF_TEST_BEHAVIOUR_FREEZE="alpaca:0,0,0:0:0:0:0", VF_DGS_EDGE=rule)
     if edge_opacity is not None:
         env["VF_OIT_EDGE_OPACITY"] = str(edge_opacity)
     cmd = [binary, "--mode", mode, "--shot", path, "--cam", *NIGHT_HALO_CAM,
@@ -219,6 +223,30 @@ def main():
     else:
         failures.append("edge-opacity 0: render failed")
 
+    # Arm F: the default rule. It must do something, stay moderate, and give
+    # the splat frame back at softness 0.
+    soft_paths, _ = render(binary, tmp, "soft", mode="3dgs",
+                           extra_env={"VF_DGS_EDGE": "support"})
+    flat_paths, _ = render(binary, tmp, "flat", mode="3dgs",
+                           extra_env={"VF_DGS_EDGE": "support",
+                                      "VF_OIT_EDGE_OPACITY": "0"})
+    if soft_paths and flat_paths:
+        moved = 0.0
+        for name, bp, sp_, fp in zip((s[0] for s in SHOTS), base_paths, soft_paths,
+                                     flat_paths):
+            m, p = diff(bp, sp_)
+            m0, p0 = diff(bp, fp)
+            moved = max(moved, p)
+            print(f"  soft rims {name}: mean {m:.3f}, >10 {p:.2f}% | at 0: {m0:.3f}")
+            if m > 4.0:
+                failures.append(f"{name}: soft rims repaint the frame (mean {m:.3f})")
+            if m0 > 0.05:
+                failures.append(f"{name}: softness 0 differs from splat (mean {m0:.3f})")
+        if moved < 0.05:
+            failures.append("the default 3dgs frame has no soft rims at all")
+    else:
+        failures.append("soft rims: render failed")
+
     # Arm C: OIT chain is live (base copy succeeded, reveal accumulated).
     copies = [float(x) for x in OIT_RE.findall(dgs_log)]
     if not copies:
@@ -233,7 +261,7 @@ def main():
         for f in failures:
             print("  -", f)
         return 1
-    print("PASS: dgs mode edge-only compositing verified")
+    print("PASS: dgs soft edges and the optional transparency pass verified")
     return 0
 
 

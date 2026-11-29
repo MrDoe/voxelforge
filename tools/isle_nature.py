@@ -875,13 +875,8 @@ def lay_jetty():
     cxp = int(round((x + 4 * VOXEL + HALF) / VOXEL))
     zze = int((z_end + 0.5 + HALF) / VOXEL)
     L.column(cxp, yy + 1, zze, 24, WOOD, (60, 46, 36), tex=T_BARK, s=700)
-    # the lantern sits on the post (a lone cell one row higher hung in the air)
-    for dx, dz in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
-        for dy in range(25, 28):
-            L.put(cxp + dx, yy + dy, zze + dz, WHITEHOT, (255, 214, 150), refl=40, rough=140, s=701)
-    for dx in (-1, 0, 1):
-        for dz in (-1, 0, 1):
-            L.put(cxp + dx, yy + 28, zze + dz, WOOD, (40, 34, 30), s=702)
+    # its lantern is a micro object standing on the post (isle_lamp_jetty,
+    # tools/isle_micro.py)
     for bx in (-3, 3):
         L.column(int(round((x + bx * VOXEL + HALF) / VOXEL)), yy + 1, zze + 4,
                  5, WOOD, (78, 58, 42), s=705)

@@ -3,7 +3,7 @@
 // centre of its base.
 {
   "title": "Castaway",
-  "intro": "The storm put you ashore with nothing but your wet clothes. A ship passes this island tonight. The lighthouse stands dark on the eastern headland: if you can light it, they will see you.\n\nStart by looking around the beach near the old jetty.",
+  "intro": "The storm put you ashore with nothing but your wet clothes. A ship passes this island tonight. The lighthouse stands dark on the eastern headland: if you can light it, they will see you.\n\nStart by searching the shore to the west.",
   "spawn": { "pos": [1.0, -0.3, -26.6], "yaw": 100 },
   // The game starts in the evening; one game minute passes every 3 seconds and
   // the night holds from 20:00.
@@ -24,17 +24,28 @@
     { "mat": 5, "name": "stone", "sound": "stone" },
     { "mat": 20, "name": "stone", "sound": "stone" },
     { "mat": 6, "name": "wood", "sound": "wood" },
-    { "mat": 17, "name": "wood", "sound": "wood" }
+    { "mat": 17, "name": "wood", "sound": "wood" },
+    // the house, the barn and the upper house (tools/isle_buildings.py)
+    { "mat": 36, "name": "tiles", "sound": "stone" },
+    { "mat": 37, "name": "plaster", "sound": "stone" },
+    { "mat": 38, "name": "wood", "sound": "wood" },
+    { "mat": 39, "name": "stone", "sound": "stone" },
+    { "mat": 40, "name": "thatch", "sound": "grass" },
+    { "mat": 41, "name": "wood", "sound": "wood" },
+    { "mat": 42, "name": "wood", "sound": "wood" },
+    { "mat": 43, "name": "wood", "sound": "wood" },
+    { "mat": 44, "name": "cloth", "sound": "grass" }
   ],
   "props": [
-    { "id": "backpack", "file": "micro/isle_backpack.vxw", "pos": [0.4, 0.5, -23.4], "scale": 2, "yaw": 20 },
+    { "id": "backpack", "file": "micro/isle_backpack.vxw", "pos": [-23.1, 0.5, -17.2], "scale": 2, "yaw": 20 },
     { "id": "compass", "file": "micro/isle_compass.vxw", "pos": [-4.0, 2.05, -12.8], "scale": 2 },
     { "id": "radio", "file": "micro/isle_radio.vxw", "pos": [-11.3, 2.38, -7.6], "scale": 2, "yaw": 180 },
     { "id": "torch", "file": "micro/isle_torch.vxw", "pos": [-6.8, 2.5, -3.2], "scale": 2 },
     { "id": "gascan", "file": "micro/isle_gascan.vxw", "pos": [6.0, -0.58, -26.62], "scale": 2, "tilt": 90 },
-    { "id": "cog", "file": "micro/isle_cog.vxw", "pos": [9.5, 0.52, -19.0] },
+    { "id": "cog", "file": "micro/isle_cog.vxw", "pos": [25.2, 1.32, 12.0] },
     { "id": "genkey", "file": "micro/isle_genkey.vxw", "pos": [13.4, -0.28, -24.95], "scale": 2, "yaw": 35 },
-    { "id": "attickey", "file": "micro/isle_attic_key.vxw", "pos": [-13.55, 4.95, -7.35], "scale": 1 }
+    // on the desk in the bedroom above the barn (tools/isle_buildings.py)
+    { "id": "note", "file": "micro/isle_note.vxw", "pos": [-9.32, 7.9, -0.74], "yaw": 15 }
   ],
   // The wind pump powers the island through the dynamo in the generator house.
   // Until its cog is fitted the wheel is broken and still, and every lamp is
@@ -65,17 +76,6 @@
       "message": "A brass compass. The gold mark at the top of the view points to your next goal."
     },
     {
-      "id": "attickey", "prop": "attickey", "name": "Loft key",
-      "prompt": "Take the loft key",
-      "message": "An old brass key left on the bedroom desk upstairs."
-    },
-    {
-      "id": "radio", "prop": "radio", "name": "Radio",
-      "prompt": "Switch on the radio",
-      "message": "\"...if anyone is out there: the great lamp needs power from the windmill and petrol for its starter. The storm threw the windmill's drive cog down by the tide pool. The dynamo is locked in the generator house beside the windmill; my spare key lies by the driftwood on the south-east beach. I buried the spare petrol on the south beach, east of the jetty, under a red cross...\"",
-      "effects": [ { "sound": "radio" }, { "voice": "radio" }, { "voice": "radio_reply" } ]
-    },
-    {
       "id": "torch", "prop": "torch", "voice": "torch", "name": "Torch",
       "prompt": "Take the torch",
       "grants": ["torch"],
@@ -83,8 +83,8 @@
     },
     {
       "id": "gascan", "prop": "gascan", "voice": "gascan", "name": "Fuel can",
-      "prompt": "Pull out the fuel can",
-      "message": "Heavy and full. The lamp still needs power: the windmill is next."
+      "prompt": "Pull out the fuel can", "buried": true,
+      "message": "Heavy and full: petrol for the great lamp's starter."
     },
     {
       "id": "cog", "prop": "cog", "voice": "cog", "name": "Drive cog",
@@ -96,9 +96,28 @@
       "prompt": "Take the brass key",
       "message": "A heavy brass key with a cogwheel for its bow. It opens the generator house beside the windmill.",
       "effects": [ { "sound": "key" }, { "voice": "genkey" } ]
+    },
+    {
+      "id": "note", "prop": "note", "voice": "note", "name": "The keeper's note",
+      "prompt": "Read the note",
+      "message": "The keeper's note: the drive cog lies above the north-east shore.",
+      "note": "Whoever finds this: if the wind wheel stands still, that is my doing. The drive cog had cracked a tooth, so I took it out to file it where the evening light lasts longest, above the north-east shore. Then the storm broke and the sea came over the point. I ran for the boat and left the cog in the grass by the big tree there. Fit it back into the dynamo and the island has power again. The generator house is locked; my spare key lies by the driftwood on the south-east beach.   - E., lighthouse keeper"
     }
   ],
   "interactables": [
+    {
+      "id": "radio", "pos": [-11.3, 2.55, -7.6], "radius": 0.35,
+      "prompt": "Switch on the radio",
+      "needs": ["done:windmill"],
+      "missingVoice": "radio_dead",
+      "missing": "The radio stays dead. There is no power on the island.",
+      "effects": [
+        { "sound": "radio" },
+        { "voice": "radio" },
+        { "voice": "radio_reply" },
+        { "message": "\"...this is the supply ship off your island. We pass at nightfall. Light the great lamp and we will see you. It needs petrol for the starter: the keeper buried a can on the south beach, east of the jetty, under a red cross...\"" }
+      ]
+    },
     {
       "id": "genhouse_door", "pos": [14.65, 3.75, -5.2], "radius": 0.75,
       "prompt": "Unlock the generator house",
@@ -122,7 +141,7 @@
         { "sound": "cog_fit" },
         { "sound": "generator" },
         { "voice": "power" },
-        { "light": "jetty_lamp" }, { "light": "barn_lamp" }, { "light": "house_lamp" },
+        { "light": "barn_lamp" }, { "light": "attic_lamp" }, { "light": "house_lamp" },
         { "light": "stair_low" }, { "light": "stair_mid" }, { "light": "stair_top" },
         { "light": "genhouse_lamp" }, { "light": "genhouse_lantern" }, { "light": "genhouse_windows" },
         { "message": "The cog bites. The dynamo hums, the windmill's wheel begins to turn, and all over the island the lamps flicker on: there is power again." }
@@ -149,8 +168,8 @@
   // until the game lights them. The great lamp and the stairwell lanterns take
   // their positions from tools/isle_nature.py lighthouse_info().
   "regions": [
-    { "id": "jetty_lamp", "min": [-1.72, 2.9, -24.12], "max": [-1.38, 3.22, -23.78], "lit": 10, "unlit": 16 },
-    { "id": "barn_lamp", "min": [-11.1, 3.3, -5.0], "max": [-10.9, 3.5, -4.8], "lit": 10, "unlit": 16 },
+    { "id": "barn_lamp", "min": [-6.0, 3.2, -5.0], "max": [-5.8, 3.4, -4.8], "lit": 10, "unlit": 16 },
+    { "id": "attic_lamp", "min": [-8.75, 8.48, -3.65], "max": [-8.45, 8.74, -3.35], "lit": 10, "unlit": 16 },
     { "id": "house_lamp", "min": [-13.7, 3.9, -6.1], "max": [-13.5, 4.1, -5.9], "lit": 10, "unlit": 16 },
     { "id": "beacon", "min": [26.63, 16.7, -5.37], "max": [27.47, 17.7, -4.53], "lit": 10, "unlit": 16 },
     { "id": "stair_low", "min": [25.36, 7.2, -6.16], "max": [25.76, 7.5, -5.76], "lit": 10, "unlit": 16 },
@@ -208,6 +227,8 @@
       "power": "audio/voice/power.mp3",
       "radio": "audio/voice/radio.mp3",
       "radio_reply": "audio/voice/radio_reply.mp3",
+      "radio_dead": "audio/voice/radio_dead.mp3",
+      "note": "audio/voice/note.mp3",
       "torch": "audio/voice/torch.mp3",
       "win": "audio/voice/win.mp3"
     },
@@ -226,15 +247,16 @@
     ]
   },
   "objectives": [
-    { "text": "Search the beach by the jetty for your things.", "until": "item:backpack", "marker": [0.4, 0.5, -23.4] },
+    { "text": "Your things must have washed up too. Search the shore to the west.", "until": "item:backpack", "marker": [-23.1, 0.5, -17.2] },
     { "text": "Follow the gravel path inland.", "until": "item:compass", "marker": [-4.0, 2.0, -12.8] },
-    { "text": "Someone lived in the cottage. Look inside.", "until": "item:radio", "marker": [-11.8, 2.4, -9.0] },
     { "text": "It will be dark soon. Search the barn for a light.", "until": "item:torch", "marker": [-8.5, 2.5, -6.0] },
-    { "text": "Dig up the fuel under the red cross on the south beach.", "until": "item:gascan", "marker": [6.0, -0.2, -26.45] },
+    { "text": "Someone slept above the barn. Look upstairs.", "until": "item:note", "marker": [-7.4, 3.0, -5.0] },
     { "text": "Find the generator house key by the driftwood on the south-east beach.", "until": "item:genkey", "marker": [13.4, -0.25, -24.95] },
-    { "text": "Find the windmill's drive cog near the tide pool.", "until": "item:cog", "marker": [9.5, 0.4, -19.0] },
+    { "text": "Find the windmill's drive cog above the north-east shore.", "until": "item:cog", "marker": [25.2, 1.32, 12.0] },
     { "text": "Unlock the generator house beside the windmill.", "until": "done:genhouse_door", "marker": [14.9, 3.5, -5.2] },
     { "text": "Fit the cog into the dynamo to bring back the power.", "until": "done:windmill", "marker": [12.5, 3.4, -5.2] },
+    { "text": "The power is back. Try the radio in the cottage.", "until": "done:radio", "marker": [-11.8, 2.4, -9.0] },
+    { "text": "Dig up the petrol under the red cross on the south beach.", "until": "item:gascan", "marker": [6.0, -0.2, -26.45] },
     { "text": "Climb the lighthouse and start the great lamp.", "until": "done:generator", "marker": [27.05, 16.3, -4.0] }
   ]
 }

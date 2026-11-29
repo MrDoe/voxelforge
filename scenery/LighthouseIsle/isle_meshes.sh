@@ -40,3 +40,9 @@ for f in isle_house isle_barn isle_sailing isle_rowboat; do
 done
 
 echo "mesh layers + interiors imported into $(pwd)/scenery/LighthouseIsle"
+
+# textures for the house and barn, their parts, and the house on the barn roof
+# (last: it sorts the shells by the materials left by the steps above)
+python3 tools/isle_building_textures.py
+python3 tools/isle_buildings.py
+python3 tools/isle_lanterns.py

@@ -7,6 +7,8 @@
 
 using vf::game::cellCentre;
 using vf::game::cellOf;
+using vf::game::clearView;
+using vf::game::coveredShare;
 using vf::game::CellQuery;
 using vf::game::DigCell;
 using vf::game::planCross;
@@ -112,4 +114,54 @@ TEST_CASE("game dig: a region paint picks one material inside the box")
     CHECK(cells.size() == 8);
     for (const glm::ivec3& c : cells)
         CHECK((c.x == 1 || c.x == 3));
+}
+
+TEST_CASE("game dig: how much of a buried thing is still covered")
+{
+    std::set<std::pair<int, int>> dug; // columns cleared of the sand on top
+    int roofY = -1;
+    bool asObject = false;
+    const CellQuery q = [&](int x, int y, int z) {
+        DigCell c;
+        c.solid = (y <= 11 && !(y > 10 && dug.count({ x, z }))) || y == roofY;
+        c.mat = kSand;
+        c.object = asObject;
+        return c;
+    };
+    // a thing lying in cells 9..10, four columns by four, one layer of sand on it
+    const glm::vec3 lo = cellCentre({ 510, 9, 510 }) - 0.04f;
+    const glm::vec3 hi = cellCentre({ 513, 10, 513 }) + 0.04f;
+    CHECK(coveredShare(q, lo, hi) == doctest::Approx(1.0f));
+    for (int x = 510; x <= 511; ++x)
+        for (int z = 510; z <= 513; ++z)
+            dug.insert({ x, z });
+    CHECK(coveredShare(q, lo, hi) == doctest::Approx(0.5f));
+    for (int x = 512; x <= 513; ++x)
+        for (int z = 510; z <= 513; ++z)
+            dug.insert({ x, z });
+    // the sand still filling the space it lies in does not hold it
+    CHECK(coveredShare(q, lo, hi) == doctest::Approx(0.0f));
+    roofY = 13; // just above it
+    CHECK(coveredShare(q, lo, hi) == doctest::Approx(1.0f));
+    roofY = 20; // far overhead
+    CHECK(coveredShare(q, lo, hi) == doctest::Approx(0.0f));
+    // objects (a table over a thing) are not ground
+    dug.clear();
+    roofY = -1;
+    asObject = true;
+    CHECK(coveredShare(q, lo, hi) == doctest::Approx(0.0f));
+}
+
+TEST_CASE("game dig: a thin slanted wall blocks the view")
+{
+    // one cell thick, stepping sideways as shells of turned buildings do
+    const CellQuery q = [](int x, int, int z) {
+        DigCell c;
+        c.solid = x == 520 + z / 3 - 170;
+        return c;
+    };
+    const glm::vec3 from = cellCentre({ 512, 515, 512 });
+    CHECK(clearView(q, from, from + glm::vec3(0.5f, -0.1f, 0.0f)));
+    for (const float dz : { -0.9f, -0.31f, 0.0f, 0.17f, 0.6f })
+        CHECK_FALSE(clearView(q, from, from + glm::vec3(2.0f, -0.8f, dz)));
 }

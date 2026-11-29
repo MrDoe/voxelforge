@@ -11,6 +11,8 @@
 // opaque base (nearest fragment, opaque replace, EQUAL vs the prepass) ->
 // opaque Gaussian band (source-over, LESS within the depth tolerance) ->
 // water surfels (depth-tested against the prepass depth, blended, no write).
+#include "voxel/lamp_shadow.hpp"
+#include <array>
 #include "rhi/context.hpp"
 #include "rhi/resources.hpp"
 #include "render/svo_pass.hpp" // RaymarchPush (shared push layout)
@@ -119,6 +121,8 @@ public:
     // without a re-bake fades it out instead of leaving it pointing wrong.
     // 1 = untouched (every non-clock sun change re-bakes and resets this).
     void setShadowFade(float s) { m_shadowFade = glm::clamp(s, 0.0f, 1.0f); }
+    // 0 = off (the shipped splat frame); else how far lone disks fade (3DGS).
+    void setSoftRims(float s) { m_softRims = glm::clamp(s, 0.0f, 1.0f); }
     void setEdgeBlend(float s) { setEdgeStart(s); setSealAlpha(s); }
     float edgeStart() const { return m_splatEdgeStart; }
     float sealAlpha() const { return m_splatSealAlpha; }
@@ -237,6 +241,7 @@ private:
     // being sealed opaque by the base. OFF by default (extra geometry pass).
     VkPipeline m_coveragePipe = VK_NULL_HANDLE;
     VkPipeline m_opaqueBaseCovPipe = VK_NULL_HANDLE;
+    VkPipeline m_rimPipe = VK_NULL_HANDLE; // faded rims of lone disks
     VkPipeline m_opaquePipe = VK_NULL_HANDLE;
     VkPipeline m_waterPipe = VK_NULL_HANDLE;
     // GPU-driven cull pre-pass (splat_cull.comp): compacts each draw
@@ -298,6 +303,7 @@ private:
                            glm::vec4(0.f), glm::vec4(0.f), glm::vec4(0.f) };
     // Explicit point lights (bind 25; same UBO in the forward and tile sets).
     Buffer m_lightsBuf {};
+    std::array<uint32_t, vf::voxel::kShadowLampSlots> m_shadowSeen {}; // maps in it
     VkDescriptorSet m_lightsBoundSet = VK_NULL_HANDLE; // set binding 25 was written to
     VkDescriptorSet m_lightsBoundTile = VK_NULL_HANDLE;
     // Live selected-layer transform (bind 14): exact owner rotation plus an
@@ -384,6 +390,7 @@ private:
     float m_radiusScale = 1.0f;
     float m_splatEdgeStart = 0.0f;
     float m_splatSealAlpha = 0.0f;
+    float m_softRims = 0.0f;
     float m_shadowFade = 1.0f;
     bool m_buried = false;
     bool m_coverage = false;  // stencil coverage count for transparent edges

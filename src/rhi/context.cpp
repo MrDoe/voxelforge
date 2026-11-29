@@ -2,8 +2,12 @@
 #include "platform/window.hpp"
 #include <core/log.hpp>
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <set>
+#include <unistd.h>
 
 namespace vf {
 
@@ -41,6 +45,7 @@ bool Context::init(GLFWwindow* window, bool wantValidation)
         return false;
     if (!createUploadContext())
         return false;
+    createPipelineCache();
     spdlog::info("Vulkan context ready on '{}'", m_gpuName);
     return true;
 }
@@ -235,6 +240,63 @@ bool Context::createUploadContext()
     return vkCreateFence(m_device, &fi, nullptr, &m_uploadFence) == VK_SUCCESS;
 }
 
+// VF_PIPELINE_CACHE names the file (empty = off); else it lives in the user's
+// cache folder. The driver checks the header and ignores data that is not its
+// own, so a stale or damaged file only costs one compilation.
+void Context::createPipelineCache()
+{
+    namespace fs = std::filesystem;
+    if (const char* e = std::getenv("VF_PIPELINE_CACHE")) {
+        m_pipelineCachePath = e;
+    } else {
+        const char* xdg = std::getenv("XDG_CACHE_HOME");
+        const char* home = std::getenv("HOME");
+        if (xdg && *xdg)
+            m_pipelineCachePath = std::string(xdg) + "/voxelforge/pipelines.bin";
+        else if (home && *home)
+            m_pipelineCachePath = std::string(home) + "/.cache/voxelforge/pipelines.bin";
+    }
+    std::vector<char> data;
+    if (!m_pipelineCachePath.empty()) {
+        std::ifstream f(m_pipelineCachePath, std::ios::binary);
+        data.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    }
+    VkPipelineCacheCreateInfo ci { VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO };
+    ci.initialDataSize = data.size();
+    ci.pInitialData = data.empty() ? nullptr : data.data();
+    if (vkCreatePipelineCache(m_device, &ci, nullptr, &m_pipelineCache) != VK_SUCCESS)
+        m_pipelineCache = VK_NULL_HANDLE;
+    m_pipelineCacheBytes = data.size();
+}
+
+void Context::savePipelineCache() const
+{
+    namespace fs = std::filesystem;
+    size_t n = 0;
+    if (!m_pipelineCache || m_pipelineCachePath.empty() ||
+        vkGetPipelineCacheData(m_device, m_pipelineCache, &n, nullptr) != VK_SUCCESS ||
+        n == 0 || n == m_pipelineCacheBytes)
+        return;
+    std::vector<char> data(n);
+    if (vkGetPipelineCacheData(m_device, m_pipelineCache, &n, data.data()) != VK_SUCCESS)
+        return;
+    std::error_code ec;
+    fs::create_directories(fs::path(m_pipelineCachePath).parent_path(), ec);
+    // temp + rename: several instances may save at once
+    const std::string tmp = m_pipelineCachePath + ".tmp-" + std::to_string(::getpid());
+    std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+    f.write(data.data(), std::streamsize(n));
+    f.close();
+    if (f)
+        fs::rename(tmp, m_pipelineCachePath, ec);
+    if (!f || ec) {
+        spdlog::warn("pipeline cache: cannot write {}", m_pipelineCachePath);
+        fs::remove(tmp, ec);
+        return;
+    }
+    m_pipelineCacheBytes = n;
+}
+
 bool Context::immediateSubmit(std::function<void(VkCommandBuffer)>&& record) const
 {
     vkResetFences(m_device, 1, &m_uploadFence);
@@ -270,6 +332,9 @@ void Context::shutdown()
     if (!m_device)
         return;
     vkDeviceWaitIdle(m_device);
+    savePipelineCache();
+    if (m_pipelineCache)
+        vkDestroyPipelineCache(m_device, m_pipelineCache, nullptr);
     if (m_uploadFence)
         vkDestroyFence(m_device, m_uploadFence, nullptr);
     if (m_uploadPool)

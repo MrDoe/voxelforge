@@ -78,6 +78,47 @@ std::vector<glm::ivec3> surfaceCells(const CellQuery& query,
 
 } // namespace
 
+float coveredShare(const CellQuery& query, glm::vec3 lo, glm::vec3 hi)
+{
+    // cells whose centre lies in the footprint and above the box
+    const glm::ivec3 first = cellOf({ lo.x, hi.y, lo.z });
+    const glm::ivec3 last = cellOf(hi + glm::vec3(0.f, 0.4f, 0.f));
+    int columns = 0, covered = 0;
+    for (int x = first.x; x <= last.x; ++x) {
+        const float cx = cellCentre({ x, 0, 0 }).x;
+        if (cx < lo.x || cx > hi.x)
+            continue;
+        for (int z = first.z; z <= last.z; ++z) {
+            const float cz = cellCentre({ 0, 0, z }).z;
+            if (cz < lo.z || cz > hi.z)
+                continue;
+            ++columns;
+            for (int y = first.y; y <= last.y; ++y) {
+                if (cellCentre({ 0, y, 0 }).y <= hi.y)
+                    continue;
+                const DigCell c = query(x, y, z);
+                if (c.solid && !c.object) {
+                    ++covered;
+                    break;
+                }
+            }
+        }
+    }
+    return columns ? float(covered) / float(columns) : 0.f;
+}
+
+bool clearView(const CellQuery& query, glm::vec3 from, glm::vec3 to)
+{
+    const float length = glm::length(to - from);
+    const int steps = int(length / 0.025f) + 1;
+    for (int i = 0; i <= steps; ++i) {
+        const glm::ivec3 c = cellOf(glm::mix(from, to, float(i) / float(steps)));
+        if (query(c.x, c.y, c.z).solid)
+            return false;
+    }
+    return true;
+}
+
 std::vector<glm::ivec3> planDisk(const CellQuery& query, glm::ivec3 centre, int radiusCells)
 {
     std::set<std::pair<int, int>> columns;

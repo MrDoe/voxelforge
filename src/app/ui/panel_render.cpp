@@ -346,13 +346,13 @@ void App::drawPanelRender()
                                   "Rebuilds.");
             ImGui::EndDisabled();
         } else if (m_renderMode == RenderMode::Dgs) {
-            controlRow("3DGS edge opacity", [&] {
+            controlRow("3DGS edge softness", [&] {
                 ImGui::SetNextItemWidth(-1.0f);
                 ImGui::SliderFloat("##oitEdge", &m_oitEdgeOpacity, 0.0f, 1.0f,
                                    "%.2f");
             });
-            hintLine("Strength of the transparent OIT silhouette edges. "
-                     "1 = the authored reveal, 0 = the opaque surfel frame.");
+            hintLine("How far disks with few neighbours fade toward their rim. "
+                     "1 = a Gaussian from centre to edge, 0 = the solid surfel frame.");
         } else {
             hintLine("Splat tuning applies to the Gaussian backend; the SVO "
                      "reference draws the same world differently.");

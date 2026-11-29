@@ -1,4 +1,6 @@
 #pragma once
+#include "voxel/lamp_shadow.hpp"
+#include <array>
 #include "rhi/context.hpp"
 #include "rhi/resources.hpp"
 #include "voxel/world.hpp"
@@ -127,6 +129,7 @@ private:
                            glm::vec4(0.f), glm::vec4(0.f), glm::vec4(0.f) };
     // Point light UBO (binding 25), written by setLights().
     Buffer m_lightsBuf {};
+    std::array<uint32_t, vf::voxel::kShadowLampSlots> m_shadowSeen {}; // maps in it
     VkDescriptorSet m_lightsBoundSet = VK_NULL_HANDLE; // set binding 25 was written to
 
 };

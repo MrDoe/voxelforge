@@ -117,6 +117,24 @@ bool App::microFieldSolidAt(size_t index, glm::vec3 p)
     return f.sampleSdf(q - o.worldOffset) < 0.0f;
 }
 
+bool App::microAnimalAt(size_t index, glm::vec3 p) const
+{
+    constexpr float kHeight = 2.2f; // above anything a jump reaches
+    if (index >= m_microFields.size() || index >= m_microBehaviours.size())
+        return false;
+    const vf::voxel::MicroBehaviour& b = m_microBehaviours[index];
+    if (!b.active || b.rigid || b.kind != vf::voxel::MicroBehaviour::Kind::Grazer)
+        return false; // props, rotors, flyers and small scuttlers
+    const vf::voxel::MicroField& f = m_microFields[index];
+    if (f.solidMax.x < f.solidMin.x)
+        return false;
+    const glm::vec3 q = b.toLocal(p) - m_microOccluders[index].worldOffset;
+    const glm::vec3 lo = f.origin + glm::vec3(f.solidMin) * f.voxel;
+    const glm::vec3 hi = f.origin + glm::vec3(f.solidMax + 1) * f.voxel;
+    return q.x >= lo.x && q.x <= hi.x && q.z >= lo.z && q.z <= hi.z &&
+           q.y >= lo.y - 0.2f && q.y <= lo.y + kHeight;
+}
+
 bool App::microSolidAt(glm::vec3 p)
 {
     if (m_microFields.empty())

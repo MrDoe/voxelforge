@@ -24,6 +24,7 @@ TOOL = os.path.join(ROOT, "build", "vf_microvox")
 # textures bound to 31-34 (tools/isle_animal_textures.py); the manifest's
 # "furMaterials" lists the hair slots, so those grow a coat in that texture.
 WOOD, PLAIN, FLEECE = 6, 24, 21
+GLOW = 10          # the one material every lamp glows with
 TAN, CREAM, BROWN, SKIN = 31, 32, 33, 34
 
 
@@ -163,6 +164,126 @@ def cog():
     return c
 
 
+def note():
+    """The keeper's note: a sheet with lines of writing, held down by an ink pot."""
+    c = Cells(0.008)
+    paper, ink = (228, 214, 180), (66, 50, 40)
+
+    def sheet(p):
+        return abs(p[0]) <= 0.13 and abs(p[2]) <= 0.17
+
+    c.fill([-0.13, 0.0, -0.17], [0.13, 0.008, 0.17], sheet, PLAIN, paper, 6, 8)
+    for row in range(8):
+        z = -0.12 + 0.032 * row
+        end = 0.095 - 0.03 * ((row * 5) % 3 == 0) - 0.05 * (row == 7)
+        c.fill([-0.1, 0.0, z], [end, 0.008, z + 0.008],
+               lambda p: math.sin(p[0] * 210 + row) > -0.75, PLAIN, ink, 5, 9)
+    c.fill([0.08, 0.0, -0.2], [0.17, 0.07, -0.11],
+           lambda p: math.hypot(p[0] - 0.125, p[2] + 0.155) <= 0.038, PLAIN, (38, 44, 60), 4, 10)
+    return c
+
+
+def lantern(lit=True, post=True):
+    """An iron lantern on a short post: open sides, so the candle's flame shows.
+    Without the post it sits straight on its foot (for the top of a pole)."""
+    c = Cells(0.004)
+    iron, edge, brass = (44, 40, 36), (70, 62, 52), (132, 100, 52)
+    wax = (222, 204, 168)
+
+    def disc(r, y0, y1, rgb, seed):
+        c.fill([-r, y0, -r], [r, y1, r], lambda p: math.hypot(p[0], p[2]) <= r, PLAIN, rgb, 5, seed)
+
+    def square(half, y0, y1, rgb, seed, hollow=0.0):
+        c.fill([-half, y0, -half], [half, y1, half],
+               lambda p: max(abs(p[0]), abs(p[2])) >= hollow, PLAIN, rgb, 5, seed)
+
+    disc(0.030, 0.000, 0.012, iron, 11)                    # foot
+    disc(0.014, 0.012, 0.024, edge, 12)
+    disc(0.008, 0.024, 0.160, iron, 13)                    # post
+    disc(0.014, 0.086, 0.096, brass, 14)                   # collar
+    disc(0.016, 0.160, 0.172, edge, 15)
+    square(0.046, 0.172, 0.184, iron, 16)                  # floor of the lantern
+    for sx in (-1, 1):
+        for sz in (-1, 1):                                 # corner bars
+            c.fill([sx * 0.040 - 0.005, 0.184, sz * 0.040 - 0.005],
+                   [sx * 0.040 + 0.005, 0.276, sz * 0.040 + 0.005], lambda p: True,
+                   PLAIN, iron, 5, 17)
+    square(0.046, 0.226, 0.232, edge, 18, hollow=0.041)    # middle rail
+    square(0.048, 0.272, 0.284, iron, 19, hollow=0.034)    # eaves
+    for i in range(10):                                    # pitched cap
+        half = 0.056 - 0.0048 * i
+        square(half, 0.284 + 0.004 * i, 0.288 + 0.004 * i, iron if i % 3 else edge, 20 + i,
+               hollow=max(0.0, half - 0.012))
+    disc(0.012, 0.320, 0.332, brass, 31)                   # finial and ring
+    c.fill([-0.016, 0.330, -0.003], [0.016, 0.362, 0.003],
+           lambda p: 0.009 <= math.hypot(p[0], p[1] - 0.346) <= 0.016, PLAIN, brass, 5, 32)
+    disc(0.013, 0.184, 0.216, wax, 33)                     # candle
+    disc(0.017, 0.184, 0.190, wax, 34)
+    c.fill([-0.002, 0.216, -0.002], [0.002, 0.224, 0.002], lambda p: True, PLAIN, (30, 24, 20), 3, 35)
+    if lit:
+        def flame(p, scale):
+            u = (p[1] - 0.220) / (0.040 * scale)
+            if not 0.0 <= u <= 1.0:
+                return False
+            r = 0.0125 * scale * math.sin(math.pi * min(u * 0.72 + 0.14, 1.0)) * (1.0 - 0.55 * u)
+            return math.hypot(p[0], p[2]) <= r
+        c.fill([-0.016, 0.220, -0.016], [0.016, 0.262, 0.016], lambda p: flame(p, 1.0),
+               GLOW, (255, 164, 52), 10, 36)
+    if not post:    # cut the post out and let the lantern down onto the foot
+        low, high = round(0.024 / c.voxel), round(0.172 / c.voxel)
+        c.cells = {(i, j if j < low else j - (high - low), k): v
+                   for (i, j, k), v in c.cells.items() if j < low or j >= high}
+    return c
+
+
+def wall_lantern(lit=True):
+    """The lantern on a wall bracket: plate and brace at +Z (against the wall),
+    the lamp hanging from the arm towards -Z."""
+    c = Cells(0.004)
+    iron, edge, brass = (44, 40, 36), (70, 62, 52), (132, 100, 52)
+    wax = (222, 204, 168)
+
+    def box(lo, hi, rgb, seed, mat=PLAIN, inside=lambda p: True):
+        c.fill(lo, hi, inside, mat, rgb, 5, seed)
+
+    def square(half, y0, y1, rgb, seed, hollow=0.0):
+        box([-half, y0, -half], [half, y1, half], rgb, seed,
+            inside=lambda p: max(abs(p[0]), abs(p[2])) >= hollow)
+
+    box([-0.028, 0.020, 0.092], [0.028, 0.172, 0.100], iron, 41)       # wall plate
+    for y in (0.034, 0.158):                                           # its bolts
+        box([-0.008, y - 0.008, 0.086], [0.008, y + 0.008, 0.092], brass, 42)
+    box([-0.006, 0.150, -0.006], [0.006, 0.162, 0.092], iron, 43)      # arm
+    for i in range(24):                                                # brace
+        t = i / 23.0
+        y, z = 0.070 + 0.078 * t, 0.092 - 0.062 * t
+        box([-0.004, y, z - 0.005], [0.004, y + 0.008, z + 0.005], edge, 44)
+    box([-0.004, 0.132, -0.004], [0.004, 0.150, 0.004], brass, 45)     # hanger
+    for i in range(10):                                                # pitched cap
+        half = 0.052 - 0.0044 * i
+        square(half, 0.098 + 0.004 * i, 0.102 + 0.004 * i, iron if i % 3 else edge, 46 + i,
+               hollow=max(0.0, half - 0.012))
+    square(0.046, 0.090, 0.098, iron, 57, hollow=0.032)                # eaves
+    for sx in (-1, 1):
+        for sz in (-1, 1):                                             # corner bars
+            box([sx * 0.036 - 0.004, 0.026, sz * 0.036 - 0.004],
+                [sx * 0.036 + 0.004, 0.092, sz * 0.036 + 0.004], iron, 58)
+    square(0.042, 0.016, 0.028, iron, 59)                              # floor
+    square(0.012, 0.004, 0.016, brass, 60)                             # drop
+    box([-0.011, 0.028, -0.011], [0.011, 0.052, 0.011], wax, 61,
+        inside=lambda p: math.hypot(p[0], p[2]) <= 0.011)
+    box([-0.002, 0.052, -0.002], [0.002, 0.058, 0.002], (30, 24, 20), 62)
+    if lit:
+        def flame(p):
+            u = (p[1] - 0.055) / 0.034
+            if not 0.0 <= u <= 1.0:
+                return False
+            r = 0.012 * math.sin(math.pi * min(u * 0.72 + 0.14, 1.0)) * (1.0 - 0.55 * u)
+            return math.hypot(p[0], p[2]) <= r
+        c.fill([-0.016, 0.055, -0.016], [0.016, 0.09, 0.016], flame, GLOW, (255, 164, 52), 10, 63)
+    return c
+
+
 # ---------------------------------------------------------------- animals --
 def mirrored(fn):
     """Call fn once for each side of the body (x = -1, +1)."""
@@ -280,6 +401,13 @@ OBJECTS = {
     "isle_windmill_rotor": lambda: rotor(False),
     "isle_windmill_rotor_broken": lambda: rotor(True),
     "isle_cog": cog,
+    "isle_note": note,
+    "isle_lamp": lambda: lantern(True),
+    "isle_lamp_off": lambda: lantern(False),
+    "isle_lamp_jetty": lambda: lantern(True, post=False),
+    "isle_lamp_jetty_off": lambda: lantern(False, post=False),
+    "isle_lamp_barn": lambda: wall_lantern(True),
+    "isle_lamp_barn_off": lambda: wall_lantern(False),
     **{name: gull for name in GULLS},
     **{name: (lambda i=i: sheep(i)) for i, name in enumerate(SHEEP)},
     **{name: (lambda i=i: goat(i)) for i, name in enumerate(GOATS)},

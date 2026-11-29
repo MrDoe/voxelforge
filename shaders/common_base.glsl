@@ -229,6 +229,45 @@ vec3 waterRippleN(vec3 p)
     return normalize(vec3(nx, 1.0, nz));
 }
 
+// Breakers running up the beach, from the depth of water under a point: lines
+// of surf follow the shore (equal depth), travel towards it about every five
+// seconds, burst where the water gets shallow and leave a lacy swash behind.
+// Returns x = foam cover, y = the shaded face of the wave just ahead of a line.
+// Both water paths call this; it must stay a pure function of (xz, depth, t).
+vec2 breakers(vec2 xz, float depth)
+{
+    if (depth > 1.6)
+        return vec2(0.0);
+    float t = pc.misc.y;
+    // the bed comes in voxel steps: the lines follow its average over a metre
+    float level = kWaterLevel - 0.25 * (heightAt(xz + vec2(0.45, 0.2)) +
+                                        heightAt(xz + vec2(-0.45, -0.2)) +
+                                        heightAt(xz + vec2(-0.2, 0.45)) +
+                                        heightAt(xz + vec2(0.2, -0.45)));
+    float edge = depth; // the water's edge itself is where it is
+    depth = clamp(level, 0.0, 1.6);
+    // each stretch of shore breaks a little earlier or later than the next
+    float phase = depth * 12.5 + t * 1.35 + 5.5 * vnoise(xz * 0.085) +
+                  0.7 * vnoise(xz * 0.6);
+    float s = fract(phase / 6.2831853); // 0 = the front of a line, 1 = just before it
+    float near = smoothstep(1.45, 0.45, depth);
+    float lace = vnoise(xz * 3.4 + vec2(t * 0.45, -t * 0.30)) * 0.65 +
+                 vnoise(xz * 9.0 - vec2(t * 0.25, t * 0.5)) * 0.35;
+    // a hard front, then foam thinning out into patches behind it
+    float line = smoothstep(0.0, 0.035, s) * (1.0 - smoothstep(0.10, 0.62, s));
+    float crash = exp(-pow((depth - 0.34) / 0.20, 2.0));
+    float cover = line * near *
+                  smoothstep(0.62 - 0.45 * crash - 0.35 * (1.0 - s * 2.0), 0.80, lace);
+    cover = max(cover, line * near * crash * smoothstep(0.30, 0.65, lace) *
+                           (1.0 - smoothstep(0.04, 0.30, s)));
+    // the swash: a white hem at the water's edge, surging with every line
+    float surge = 0.5 + 0.5 * sin(t * 1.35 + 5.5 * vnoise(xz * 0.085));
+    float hem = 1.0 - smoothstep(0.015, 0.05 + 0.10 * surge, edge);
+    cover = max(cover, hem * smoothstep(0.18, 0.55, lace + 0.25 * surge));
+    float face = smoothstep(0.80, 0.97, s) * near * smoothstep(0.08, 0.25, depth);
+    return clamp(vec2(cover, face), 0.0, 1.0);
+}
+
 
 // ---- optional PNG texture atlas (opt-in via world.json "textures") --------
 // Material-indexed photo textures sampled triplanar in world space. A material
@@ -1028,14 +1067,50 @@ vec3 pbrSpec(vec3 n, vec3 v, vec3 l, vec3 f0, float rough)
 // (torches, lanterns, lava) routed through the same PBR model. The app
 // uploads them as a tiny std140 UBO bound to binding 25 so both backends
 // sample the same data.
-layout(std140, set = 0, binding = 25) uniform LightUBO {
+layout(std430, set = 0, binding = 25) readonly buffer LightUBO {
     vec4 lightPosRadius[256];   // x/y/z = metres, w = falloff radius
     vec4 lightColorIntensity[256]; // x/y/z = linear-ish colour, w = intensity
     int  lightCount;
     int  lightK;   // per-pixel nearest-K, 1..8 (CPU-clamped)
     int  lightBodyCm; // the shadow ray stops this far short of a light (cm)
     int  lightDayDimPct; // share of a lamp that open daylight removes
+    // voxel/lamp_shadow.hpp: a map per light (-1 = none), then the maps - for
+    // each cube face kShadowFace^2 distances to the first voxel, a byte each
+    int  lampShadowSlot[256];
+    uint lampDepth[];
 } lights;
+
+const int kShadowFace = 48;     // keep in step with voxel/lamp_shadow.hpp
+const float kShadowBias = 0.12;
+
+float lampDepthByte(int at)
+{
+    return float((lights.lampDepth[at >> 2] >> ((at & 3) * 8)) & 255u);
+}
+
+// How much of the lamp reaches `lamp + rel`: four map texels compared with the
+// distance (lampMapVisibility on the CPU is the same rule).
+float lampMapVisibility(int slot, vec3 rel, float radius)
+{
+    float dist = length(rel);
+    vec3 m = abs(rel);
+    int major = m.x >= m.y ? (m.x >= m.z ? 0 : 2) : (m.y >= m.z ? 1 : 2);
+    int face = major * 2 + (rel[major] < 0.0 ? 1 : 0);
+    float inv = 1.0 / max(m[major], 1e-6);
+    vec2 at = (vec2(rel[(major + 1) % 3], rel[(major + 2) % 3]) * inv + 1.0) *
+              0.5 * float(kShadowFace) - 0.5;
+    ivec2 c = ivec2(floor(at));
+    vec2 f = at - vec2(c);
+    int first = (slot * 6 + face) * kShadowFace * kShadowFace;
+    float lit = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        ivec2 t = clamp(c + ivec2(k & 1, k >> 1), ivec2(0), ivec2(kShadowFace - 1));
+        float v = lampDepthByte(first + t.y * kShadowFace + t.x);
+        if (v >= 254.5 || dist <= v / 255.0 * radius + kShadowBias)
+            lit += ((k & 1) != 0 ? f.x : 1.0 - f.x) * ((k >> 1) != 0 ? f.y : 1.0 - f.y);
+    }
+    return lit;
+}
 
 // Defined later by common_svo.glsl / common_splat.glsl.
 #ifdef SPLAT_BACKEND
@@ -1139,10 +1214,15 @@ vec3 applyLights(vec3 p, vec3 n, vec3 V, vec2 reflRough, vec3 alb,
         if ((gRenderFlags & 2) != 0) {
             // a lamp's own glass and post must not shadow what is under it
             float reach = max(dist - float(lights.lightBodyCm) * 0.01, 0.06);
+            int slot = lights.lampShadowSlot[i];
+            // the map sees every voxel, however thin
+            float mapped = slot >= 0 ? lampMapVisibility(slot, ro - lightPos, radius) : 1.0;
 #ifdef SPLAT_BACKEND
-            vis = lightVisibilitySPlat(ro, l, reach);
+            // the coarse march stands in only for a light without a map
+            vis = slot >= 0 ? mapped : lightVisibilitySPlat(ro, l, reach);
 #else
-            vis = lightVisibilitySvo(ro, l, reach);
+            // exact voxel march here; micro objects add their own through it
+            vis = mapped > 0.0 ? mapped * lightVisibilitySvo(ro, l, reach) : 0.0;
 #endif
         }
         if (vis <= 0.0)

@@ -56,6 +56,8 @@ struct ItemDef {
     std::string id, name, prop, prompt, message;
     std::vector<std::string> grants; // abilities: "dig", "compass", "torch"
     std::vector<Effect> effects;
+    bool buried = false; // may only be taken once it is dug out
+    std::string note;    // text to read in a panel once taken
 };
 
 // A sound with a place in the world: either a micro layer that carries it (an

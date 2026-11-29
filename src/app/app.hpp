@@ -34,6 +34,7 @@
 #include "rhi/context.hpp"
 #include "rhi/resources.hpp"
 #include "rhi/swapchain.hpp"
+#include "voxel/lamp_shadow.hpp"
 #include "voxel/grass_cards.hpp"
 #include "render/dof_pass.hpp"
 #include "render/exposure_pass.hpp"
@@ -318,6 +319,9 @@ private:
     // microSolidAt is the union over these; the headless check targets one so
     // a nearby object cannot answer for it.
     bool microFieldSolidAt(size_t index, glm::vec3 p);
+    // Inside the space a walking animal claims: its footprint where it stands
+    // now, from its feet to above the player's head (false for anything else).
+    bool microAnimalAt(size_t index, glm::vec3 p) const;
     bool solidAt(glm::vec3 p);      // world OR micro
     // Move the camera sphere, sliding along walls. A camera that is already
     // embedded is allowed to move freely (escape hatch).
@@ -905,6 +909,12 @@ private:
     std::vector<vf::voxel::VoxelField::EmissiveCluster> m_microClusters;
     vf::voxel::worldfile::LampTuning m_lampTuning;
     void collectMicroEmitters(const std::vector<glm::vec3>& emission);
+    // Which voxels stop a lamp's light, and the shadow maps traced from them
+    // (voxel/lamp_shadow.hpp).
+    vf::voxel::LightBlocker lampBlocker();
+    void bakeLampShadows(const vf::voxel::LightUBO& ubo);
+    void refreshLampShadows(); // after edits near a lamp
+    std::vector<glm::vec3> m_lampEmission;
     int fillSceneLights(
         const std::vector<vf::voxel::VoxelField::EmissiveCluster>& world,
         vf::voxel::LightUBO& ubo, bool warn);

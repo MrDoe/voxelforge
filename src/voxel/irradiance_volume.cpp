@@ -1,5 +1,7 @@
 #include "voxel/irradiance_volume.hpp"
 
+#include "voxel/lamp_shadow.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -339,8 +341,16 @@ IrradianceVolume buildIrradianceVolume(const VoxelField& field,
                                 // vector is undefined. Without this the cell under
                                 // a hearth came out BLACK while every neighbour lit
                                 // correctly - caught by the leak test, not by eye.
+                                // The lamp's shadow map sees every voxel; the
+                                // coarse march stands in for a light without one.
+                                const int slot = lampShadows().slotOf(
+                                    glm::vec4(e.pos, e.radius));
                                 const float vis =
-                                    dist <= 1e-4f ? 1.0f : visibilityTo(field, p, toL, dist);
+                                    dist <= 1e-4f ? 1.0f
+                                    : slot >= 0
+                                        ? lampMapVisibility(lampShadows().map(slot),
+                                                            -toL, e.radius)
+                                        : visibilityTo(field, p, toL, dist);
                                 if (vis <= 0.0f) continue;
                                 float atten =
                                     glm::clamp(1.0f - dist / e.radius, 0.0f, 1.0f);

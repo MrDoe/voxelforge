@@ -23,6 +23,8 @@ scenery/
     hamlet_*.vxw          object and scatter layers
     ai_edits.vxw          the layer that AI primitives and Import copies go into
     micro/                micro objects, with their .rig / .skin / .anim side files
+    game.json             only in a playable scenery: the game ([Game mode](game.md))
+    audio/                that game's sound effects, music and speech
     runtime_edits.vxw     your brush edits (the overlay; not in git)
     mcp_intents.jsonl     live-edit requests from vf_mcp to the app (not in git)
     mcp_results.jsonl     the app's answers to those requests (not in git)

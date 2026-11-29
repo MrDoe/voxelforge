@@ -6,6 +6,37 @@ share. If you only want to see the renderers side by side, read the
 [renderer comparison](rendering-comparison.md). For where rendering fits in the
 program, see [Architecture](architecture.md#from-files-to-pixels).
 
+## Lamp shadows
+
+Every point light has a shadow map (`src/voxel/lamp_shadow.*`): a cube of
+48 x 48 texels per face holding the distance to the first solid voxel, traced on
+the CPU from the live voxel store and kept until geometry within the light's
+radius changes. The maps follow the light block in binding 25, which is
+therefore a storage buffer: `lampShadowSlot[256]` (the map of each light, -1
+for none), then the maps. `lampMapVisibility` (`common_base.glsl`) compares four
+texels. The splat backend uses the map alone; the SVO and micro paths multiply it
+with their own march. A light without a map (more than 95 lamps, or a move
+preview) falls back to the coarse march, which thin walls do not stop. Glowing
+voxels and the materials in the manifest's `lamps.open` block no light. An
+upright glowing sheet one or two voxels thick with air on both sides (a lit
+window) also gets a soft light in front of each face.
+
+## 3DGS edges
+
+The bake and the live-edit path count, for every disk, how many of the 26
+surrounding cells show a face turned the same way (`comparableNeighbours`,
+`surfelize.hpp`), and store a level in the fraction of `tan_aspect.w`. In
+`--mode 3dgs` a disk with two or fewer such neighbours is a Gaussian from its
+centre to its rim; three or four keep a solid middle; five or more are
+unchanged. The faded part is left out of the depth prepass and the solid passes
+and drawn last, over whatever lies behind it (`splat.frag`, pass 6). Disks under
+about 6 pixels wide stay solid, and the tail below 6 % opacity is not drawn. The
+"3DGS edge softness" slider scales the effect; 0 gives the splat frame.
+
+`VF_DGS_EDGE` selects the rule: `support` (default), `support+oit`, `oit` (the
+older order-independent transparency pass alone, about 9 ms more at
+2560 x 1600), `screen` or `both` (add a rim found in the image).
+
 ## Overview: how a frame is drawn
 
 All renderers draw the same world and write the same targets: an HDR colour
@@ -14,7 +45,7 @@ splat mode). Everything after the world pass is shared.
 
 | Step | What happens | Where |
 |---|---|---|
-| 1. World | **Splat** (default): rasterise one Gaussian disk per visible voxel face. The steps are GPU culling, a depth prepass, an opaque pass, and a blended edge band; then the water plane. **SVO** (`--mode svo`): a compute shader sphere-traces the octree for every pixel. **3DGS** (`--mode 3dgs`): draw the surfels as order-independent transparent Gaussians, then composite. | `splat_pass`, `svo_pass`, `oit_composite_pass` |
+| 1. World | **Splat** (default): rasterise one Gaussian disk per visible voxel face. The steps are GPU culling, a depth prepass, an opaque pass, and a blended edge band; then the water plane. **SVO** (`--mode svo`): a compute shader sphere-traces the octree for every pixel. **3DGS** (`--mode 3dgs`): the splat frame with soft rims on lonely disks (see [3DGS edges](#3dgs-edges)). | `splat_pass`, `svo_pass`, `oit_composite_pass` |
 | 2. Micro objects | separate fine-grained voxel worlds (or raster meshes), traced into the same G-buffer | `micro_svo_pass` |
 | 3. Fur and grass cards | translucent hair and blade cards, composited over the scene | `fur_pass` |
 | 4. Exposure and post | optional auto exposure; bloom, AgX tone map, selection and brush outlines | `exposure_pass`, `post_pass` |

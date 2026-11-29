@@ -102,6 +102,7 @@ add_library(vf_core STATIC src/core/camera.cpp
                           src/voxel/chunk_store.cpp
                           src/voxel/collision.cpp
                           src/voxel/irradiance_volume.cpp
+                          src/voxel/lamp_shadow.cpp
                           src/voxel/live_editor.cpp
                           src/voxel/surfelize.cpp
                           src/voxel/micro_field.cpp src/voxel/micro_svo.cpp
@@ -361,7 +362,7 @@ add_executable(vf_tests tests/main.cpp tests/test_camera.cpp
                         tests/test_world.cpp tests/test_worldfile.cpp
                         tests/test_authoring.cpp tests/test_chat_tools.cpp
                         tests/test_picking.cpp tests/test_editable.cpp
-                        tests/test_surfelize.cpp tests/test_store.cpp
+                        tests/test_surfelize.cpp tests/test_store.cpp tests/test_lamp_shadow.cpp
                         tests/test_app_gizmo.cpp tests/test_app_cli_ui.cpp
                         tests/test_box_select.cpp tests/test_micro.cpp
                         tests/test_collision.cpp tests/test_selector.cpp

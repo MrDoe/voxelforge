@@ -81,6 +81,10 @@ Run more than one group only when your change crosses those areas.
   `python3 .opencode/skills/voxel-object/scripts/ascii_view.py <ppm> 96 40`.
 - Screenshots meant for people go in `tests/screenshots/`. Scratch renders go
   in `/tmp`.
+- **Keep it quiet.** A windowed game run opens the sound device (a `--smoke` or
+  `--shot` run does not). Set `VF_NO_AUDIO=1` for every scripted launch and
+  check sound with the script expectations (`expect voice`, `played`, `music`,
+  `loop`, `volume`) or a `VF_AUDIO_RECORD` file.
 
 ## What the main gates check
 

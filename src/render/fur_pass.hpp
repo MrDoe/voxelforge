@@ -31,6 +31,8 @@
 // The pass is INERT when no micro object carries fur: the draw and the
 // composite are skipped, so the frame is byte-identical to the frame without
 // it (the same escape hatch the rest of the renderer keeps).
+#include "voxel/lamp_shadow.hpp"
+#include <array>
 #include "rhi/context.hpp"
 #include "rhi/resources.hpp"
 #include "render/svo_pass.hpp" // RaymarchPush (the same camera push layout)
@@ -160,6 +162,7 @@ private:
 
     Buffer m_table {};   // the per-object table (std140)
     Buffer m_lightsBuf {};
+    std::array<uint32_t, vf::voxel::kShadowLampSlots> m_shadowSeen {}; // maps in it
     VkDescriptorSet m_lightsBoundSet = VK_NULL_HANDLE; // set binding 25 was written to
 
     Image3D m_blackCube {};

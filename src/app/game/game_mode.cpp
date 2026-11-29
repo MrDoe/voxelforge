@@ -27,6 +27,8 @@ constexpr float kDigCooldown = 0.28f;  // seconds between spade strokes
 constexpr float kMessageTime = 7.0f;
 constexpr float kAutosaveEvery = 5.0f;
 constexpr float kPickPad = 0.12f;      // small items get this much aim slack (m)
+constexpr float kDugOutShare = 0.15f;  // a buried item may keep this much ground over it
+constexpr float kMicroMargin = 0.05f;  // empty rim of a micro object's bounds (m)
 constexpr float kEdgeOfWorld = 0.5f * vf::voxel::WORLD - 0.8f;
 constexpr float kFallenOut = -0.5f * vf::voxel::WORLD + 3.0f;
 
@@ -219,11 +221,40 @@ vf::voxel::SolidTest App::gameSolid(glm::vec3 feet)
             glm::all(glm::greaterThanEqual(b, lo)))
             near.push_back(i);
     }
-    return [this, near](const glm::vec3& p) {
+    // An animal stands as a wall as high as the player, so nobody climbs or
+    // jumps onto it. Where one has turned into the player, only the way further
+    // towards its middle stays shut: stepping back out is always possible.
+    struct Animal {
+        size_t index;
+        glm::vec2 centre;
+        float keep; // nothing of the animal nearer its middle than this is entered
+    };
+    std::vector<Animal> animals;
+    const float r = m_game.data.player.radius;
+    for (const size_t i : near) {
+        glm::vec3 a, b;
+        if (!microWorldBounds(i, a, b))
+            continue;
+        const glm::vec2 centre(0.5f * (a.x + b.x), 0.5f * (a.z + b.z));
+        bool inside = false;
+        for (const float dy : { 0.1f, 0.9f, 1.6f })
+            for (const float dx : { -r, 0.f, r })
+                for (const float dz : { -r, 0.f, r })
+                    inside = inside || microAnimalAt(i, feet + glm::vec3(dx, dy, dz));
+        const glm::vec2 own = glm::clamp(centre, glm::vec2(feet.x, feet.z) - r,
+                                         glm::vec2(feet.x, feet.z) + r);
+        animals.push_back({ i, centre,
+                            inside ? glm::distance(own, centre) - 0.02f : 1e9f });
+    }
+    return [this, near, animals](const glm::vec3& p) {
         if (worldSolidAt(p))
             return true;
         for (const size_t i : near)
             if (microFieldSolidAt(i, p))
+                return true;
+        for (const Animal& a : animals)
+            if (glm::distance(glm::vec2(p.x, p.z), a.centre) < a.keep &&
+                microAnimalAt(a.index, p))
                 return true;
         return false;
     };
@@ -349,13 +380,14 @@ void App::gameSave()
 
 void App::gameMessage(const std::string& text)
 {
+    const float ttl = std::max(kMessageTime, 0.06f * float(text.size()));
     for (GameMessage& m : m_game.messages) {
         if (m.text == text) {
-            m.ttl = kMessageTime;
+            m.ttl = ttl;
             return;
         }
     }
-    m_game.messages.push_back({ text, kMessageTime });
+    m_game.messages.push_back({ text, ttl });
     if (m_game.messages.size() > 3)
         m_game.messages.erase(m_game.messages.begin());
     spdlog::info("game: message \"{}\"", text);
@@ -398,6 +430,7 @@ void App::gameFindTargets()
     g.targetItem.clear();
     g.targetInteract.clear();
     g.prompt.clear();
+    g.hint.clear();
     const glm::vec3 ro = m_camera.pos;
     const glm::vec3 rd = m_camera.forward();
     const float reach = g.data.reach;
@@ -419,6 +452,13 @@ void App::gameFindTargets()
                 continue; // another instance of the same file
             const float t = rayBox(ro, rd, o.aabbMin - kPickPad, o.aabbMax + kPickPad);
             if (t >= 0.0f && t <= reach && t <= worldT + 0.05f && t < best) {
+                const glm::vec3 rim(kMicroMargin, 0.0f, kMicroMargin);
+                if (item.buried &&
+                    vf::game::coveredShare(gameCellQuery(), o.aabbMin + rim,
+                                           o.aabbMax - rim) > kDugOutShare) {
+                    g.hint = "Still buried. Dig it free.";
+                    continue;
+                }
                 best = t;
                 g.targetItem = item.id;
                 g.prompt = item.prompt;
@@ -436,6 +476,10 @@ void App::gameFindTargets()
             continue;
         if (glm::length(to - rd * t) > it.radius || worldT < t - it.radius - 0.1f ||
             t >= best)
+            continue;
+        // the ray above may slip through a one-cell shell: walls hide things
+        if (!vf::game::clearView(gameCellQuery(), ro,
+                                 ro + rd * std::max(0.f, t - it.radius - 0.15f)))
             continue;
         best = t;
         g.targetInteract = it.id;
@@ -483,8 +527,14 @@ void App::gameUse()
         spdlog::info("game: picked up '{}'", id);
         g.targetItem.clear();
         g.prompt.clear();
+        g.hint.clear();
         gameReloadMicro(); // without the prop
         g.audio.mixer()->hush(); // a new remark replaces the old
+        if (const vf::game::ItemDef* item = g.data.item(id); item && !item->note.empty()) {
+            g.noteTitle = item->name;
+            g.noteText = item->note;
+            g.screen = GameScreen::Note;
+        }
         gameApply(effects);
     } else if (!g.targetInteract.empty()) {
         const std::string id = g.targetInteract;
@@ -590,6 +640,7 @@ void App::gameNewGame()
     g.heardScreen = GameScreen::Win; // the intro is read again
     g.winDelay = -1.0f;
     g.prompt.clear();
+    g.hint.clear();
     gameRefreshProps();
     float elev = 0.f, azim = 0.f;
     if (!m_args.sunSet &&
@@ -686,6 +737,7 @@ void App::gameUpdateTorch()
         ubo.posRadius[0] = glm::vec4(p, 8.0f);
         ubo.colorIntensity[0] = glm::vec4(1.0f, 0.72f, 0.45f, 1.4f * flicker);
         ubo.count = count;
+        vf::voxel::lampShadows().bakeCarried(lampBlocker(), ubo.posRadius[0]);
     }
     m_svoPass.setLights(ubo);
     m_splatPass.setLights(ubo);
@@ -795,6 +847,8 @@ bool App::gameMenu(const std::string& action)
         g.quit = true;
     } else if (action == "continue" && at == GameScreen::Title) {
         g.screen = g.started ? GameScreen::Playing : GameScreen::Intro;
+    } else if (action == "close" && at == GameScreen::Note) {
+        g.screen = GameScreen::Playing;
     } else if (action == "begin" && at == GameScreen::Intro) {
         g.screen = GameScreen::Playing;
         g.started = true;
@@ -941,6 +995,9 @@ void App::updateGame(float dt)
         return; // the key that closed the panel does nothing else
     } else if (g.screen == GameScreen::Title && useEdge) {
         gameMenu("continue");
+        return;
+    } else if (g.screen == GameScreen::Note && useEdge) {
+        gameMenu("close");
         return;
     }
     // Losing the window pauses, so a captured pointer is never held hostage.

@@ -165,7 +165,7 @@ Scenery-wide keys beside `layers` (all optional):
 
 | key | meaning |
 |---|---|
-| `lamps` | `{ "reach", "body", "day" }`: scales the radius of lights derived from emitters, stops a light's shadow ray `body` metres short of the lamp's own glass, and leaves only the share `day` (0..1) of a lamp's light in the open under a high sun. Absent = no change |
+| `lamps` | `{ "reach", "body", "day", "open" }`: scales the radius of lights derived from emitters, stops a light's coarse shadow ray `body` metres short of the lamp's own glass, leaves only the share `day` (0..1) of a lamp's light in the open under a high sun, and lists in `open` the materials that never shadow a lamp (a lantern's own ironwork). Absent = no change |
 | `wind` | `{ "strength", "heading" }`: ground grass sways in gusts over a steady breeze. `strength` 0..2, `heading` in degrees (0 = east, 90 = north). Absent = still air |
 
 Micro-actor keys (`role: "micro"` only). A micro layer is a **separate SVO

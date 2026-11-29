@@ -26,6 +26,12 @@ public:
     const char* gpuName() const { return m_gpuName.c_str(); }
     bool hasValidation() const { return m_validationActive; }
 
+    // Compiled shaders kept between runs (pass to every vkCreate*Pipelines).
+    // Compiling them takes tens of seconds, and the driver's own disk cache
+    // forgets them once it is full.
+    VkPipelineCache pipelineCache() const { return m_pipelineCache; }
+    void savePipelineCache() const; // writes the file if the cache grew
+
     // One-off synchronous submit used for uploads / init work.
     bool immediateSubmit(std::function<void(VkCommandBuffer)>&& record) const;
 
@@ -35,6 +41,7 @@ private:
     bool createDevice();
     bool createAllocator();
     bool createUploadContext();
+    void createPipelineCache();
 
     VkInstance m_instance = VK_NULL_HANDLE;
     VkSurfaceKHR m_surface = VK_NULL_HANDLE;
@@ -46,6 +53,9 @@ private:
     VkQueue m_graphicsQueue = VK_NULL_HANDLE;
 
     VkDebugUtilsMessengerEXT m_debugMessenger = VK_NULL_HANDLE;
+    VkPipelineCache m_pipelineCache = VK_NULL_HANDLE;
+    std::string m_pipelineCachePath; // empty = not kept
+    mutable size_t m_pipelineCacheBytes = 0;
 
     mutable VkCommandPool m_uploadPool = VK_NULL_HANDLE;
     mutable VkCommandBuffer m_uploadCmd = VK_NULL_HANDLE;
