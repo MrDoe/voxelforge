@@ -1,16 +1,16 @@
 # LighthouseIsle
 
-A sea island scenery — the second shipped world next to LakesideHamlet.
-View it: `./build/voxelforge --scenery LighthouseIsle` (or pick it in the
-World panel; it writes `scenery/last.json` like any other scenery).
+LighthouseIsle is the second world that ships with Voxelforge: a tropical
+island with a beach, a jungle, a volcano, a lighthouse and buildings you can
+walk into. This page describes what is on the island, how each part was made,
+and how to rebuild it.
 
-## The landform
+```sh
+./build/voxelforge --scenery LighthouseIsle
+```
 
-A tropical sea island (radii ~72 × 56 m) on the fixed world water plane
-(`WATER_LEVEL = -0.9`, so open sea = anything the heightfield drops below
-it — the sea needs no flood machinery at all). Baked by
-`scenery/LighthouseIsle/bin/isle_gen` (source `tools/isle_gen.cpp`,
-standalone compile in `bake.sh`, no CMake wiring on purpose):
+You can also pick it in the **World** section. Like any switch, that makes
+it the default for the next start.
 
 - south: the **beach** — a wide gentle ramp to a shallow sand shelf (kept
   under 0.55 m of water near shore so the bed stays light sand: turquoise
@@ -68,8 +68,6 @@ These replace older statements below where they differ.
   import); its wheel is a micro object. The small building beside it comes from
   `tools/isle_genhouse.py`.
 - **Animals** (`tools/isle_micro.py`): sheep, goats, crabs and flying gulls.
-  Goats and sheep wear fur (the manifest's `furMaterials`); the goats' coats and
-  the sheep's skin are textures from `tools/isle_animal_textures.py`.
 - **Lamps** on the jetty and the buildings glow and cast light; the game
   switches them.
 - **Grass** sways in the wind (the manifest's `wind` key).
@@ -80,37 +78,60 @@ The game itself is described in [Game mode](game.md).
 
 ## What is procedural vs mesh
 
-| piece | how |
+
+The island is about 72 × 56 m (radius) and sits on the world's fixed water
+plane (`WATER_LEVEL = -0.9` m). Any terrain below that level is sea, so the
+ocean needs no special handling.
+
+| Area | What you'll find |
 |---|---|
 | forest (trees), palms, lighthouse, jetty, cave mesa, rocks, driftwood | procedural voxels (`tools/isle_nature.py`, `vf_mcp write_object`) |
 | building interiors (furniture) | procedural voxels (`tools/isle_interiors.py`), placed from the imported shell's measured bounds; open doorways cut with `bin/isle_opendoor --box`; two warm lights authored into the cave via `add_light` (manifest `lights`) |
 | grass, marram dunes, undergrowth | **never voxel geometry** (2026-11-19 user directive): the terrain material bands (0/1) drive the shading-level `applyFlora` micro-layer today, and the photo-card pass (render bit 13, in development) owns ground cover next. The first authored version shipped voxel tufts/reeds/undergrowth — removed. |
 | house, barn, sailing ship, rowboat | **CC0 Quaternius meshes** through the repo's own converter `vf_mesh2vox` (`--shell` for anything with an interior: 1-voxel skin, hollow; OBJ MTL `Kd` → nearest palette material — the mapping depends on the palette the importer was built with, so `isle_meshes.sh` ends with a `--remap 10,16` safety net against red roofs nearest-matching emissive ember on older palettes; `--stats` shows the material histogram). Sources: `assets/models/isle_*.{obj,mtl}`, provenance in `scenery/LighthouseIsle/meshes/LICENSE.txt`. Staging: `tools/fetch_isle_meshes.py` (gdown against the public Drive folders), import: `isle_meshes.sh`. `vf_mesh2vox` writes NO `meshSource` manifest tag, so the OBJ pair + this table ARE the source of truth — re-run `isle_meshes.sh` after any re-bake to regenerate the layers deterministically. |
 
-## Photoreal features used
 
-Terrain bands + per-material photo albedo (the isle wears its own beach
-sand and a wave-worn coastal cliff via its own manifest `textures` table —
-scenery-local overrides, resolved before the shared library); the
-`applyFlora` two-scale grass/leaf micro-layer; wet-shoreline soil (render
-flag bit 12); backlit foliage transmission (bit 11); emissive lantern →
-auto point light; auto-exposure (`VF_AUTOEXPOSE=1`) and linear-HDR FX
-(`VF_LINEAR_FX=1`). A/B renders exist in `tests/screenshots/` (search
-`isle_*`). Hero flags: `VF_RENDER_FLAGS=2559 VF_AUTOEXPOSE=1 VF_LINEAR_FX=1`.
-Eight bound textures were upgraded to high-detail ambientCG 2K photos on
-2026-11-19 via `tools/upgrade_textures.py` + `tools/prepare_texture.py`
-repair, all passing `tools/check_texture.py` IN PLACE: Bark015 →
-`bark_brown.png`, Plaster003 → `stone_plaster.png`, Gravel027 →
-`gravel.png`, Ground019 → `proc_moss.png`, Rock058 → `rock.jpeg`, Rock063 →
-`rock_grey.png`, Wood030 → `wood_highres.png`, Planks037A →
-`wooden_planks_dark.jpeg` (mat 7 roofs read as weathered wood shingles —
-the clay-tile candidate RoofingTiles012B failed the seam gate twice and is
-out). Isle building records remapped mat 22→7 so every roof samples a real
-roofing material (mat 22 wet soil was an accidental nearest-Kd landing).
-Every promotion: 2K colour map → LANCZOS 512 → prepare (strip/flatten/
-seamless) → mean-match to the slot's palette identity → gate PASS; a
-passing pre-existing file is an A/B tie, not a free swap (promotion war of
-14:13–14:40 documented in `.opencode/wiki/log.md`).
+**Doors are always open.** Voxelforge can't animate doors yet, and a closed
+building would be filled solid when the world loads (inside air must connect
+to the outside). So every door is modelled as an opening.
+`scenery/LighthouseIsle/bin/isle_opendoor` cuts the door cells out of the
+imported walls.
+
+## How each part was made
+
+| Part | Method |
+|---|---|
+| terrain | `tools/isle_gen.cpp`, compiled standalone by `bake.sh` (not part of the CMake build) |
+| trees, palms, lighthouse, jetty, rocks, driftwood | procedural voxels from `tools/isle_nature.py` via `vf_mcp write_object`. Trees are split across `isle_forest` and `isle_jungle`, because one `write_object` call is capped at 200k voxels. |
+| furniture | procedural voxels from `tools/isle_interiors.py`, placed using the measured bounds of each imported building |
+| house, barn, windmill, sailing ship, rowboat | CC0 meshes by Quaternius, converted with `vf_mesh2vox` (`--shell` for anything with an interior). Sources are in `assets/models/isle_*.{obj,mtl}`, and licence details in `scenery/LighthouseIsle/meshes/LICENSE.txt`. `tools/fetch_isle_meshes.py` downloads them and `isle_meshes.sh` imports them. |
+| grass and ground cover | **never voxels.** Terrain materials 0 and 1 drive a shader-level grass layer (`applyFlora`), and photo cards handle ground cover. |
+
+The mesh importer maps each OBJ material colour to the nearest palette entry.
+`isle_meshes.sh` then remaps two unwanted matches with `isle_opendoor --remap`:
+material 10 (glowing ember) becomes 16, and material 22 (wet soil) becomes 7
+(roof shingles). The importer records no mesh source in the manifest, so the
+OBJ files plus `isle_meshes.sh` are the source of truth. Re-run the script
+after a re-bake.
+
+## Looks and textures
+
+The island uses its own beach-sand and coastal-cliff textures through its
+manifest's `textures` table (scenery-local textures win over the shared
+library). It also uses the grass micro-layer, wet shoreline soil, light
+through leaves, and the glowing lantern.
+
+For the best-looking render:
+
+```sh
+VF_RENDER_FLAGS=2559 VF_AUTOEXPOSE=1 VF_LINEAR_FX=1 \
+  ./build/voxelforge --scenery LighthouseIsle
+```
+
+Several bound textures are 2K ambientCG photos, downscaled to 512 and made
+seamless with `tools/prepare_texture.py`. Each passed `tools/check_texture.py`
+(bark, plaster, gravel, moss, two rocks, wood, roof planks). Comparison renders
+are in `tests/screenshots/isle_*`.
 
 ## Re-baking
 
@@ -125,3 +146,13 @@ A full re-bake has **not** been verified since the Castaway changes. Some of the
 were made directly to layer files or the manifest (the lighthouse-barn path was
 re-laid, stray voxels were removed from `ai_edits`, the ship and rowboat are
 moved with their manifest `pos`), so check `git diff` before keeping a re-bake.
+
+```sh
+./scenery/LighthouseIsle/bake.sh
+```
+
+For headless authoring runs, keep `VF_SCENERY=LighthouseIsle` exported and
+point `VF_OVERLAY_PATH` at a temporary file. More background, including the
+rules for a future walk-in sea cave, is in
+`.opencode/wiki/concepts/lighthouse-isle.md`.
+

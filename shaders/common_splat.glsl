@@ -391,15 +391,8 @@ vec3 splatReflectObjects(vec3 pw, vec3 R)
 // Ripples a fraction of a metre wide turn into moire at the horizon.
 float gSeaCalm = 0.0;
 
-// Animated ripple normal shared by every water path (same formula as the
-// SVO main's inline block) plus a fine chop layer for sun glitter.
-vec3 waterRippleN(vec3 p)
-{
-    float r1 = sin(p.x*4.5 + pc.misc.y*0.45)*0.5 + sin(p.z*6.0 - p.x*2.5)*0.5;
-    float r2 = sin(p.x*9.5 + pc.misc.y*0.8 + p.z*3.5)*0.3 + sin(p.z*13.0 - p.x*6.0 + pc.misc.y*0.3)*0.3;
-    float c1 = sin(p.x*23.0 + p.z*19.0 + pc.misc.y*1.1) * 0.5 + sin(p.z*31.0 - p.x*17.0) * 0.5;
-    return normalize(vec3(r1*0.045 + r2*0.05 + c1*0.018, 1.0, sin(p.x*7.0 - p.z*11.0)*0.06 + cos(p.x*11.0 + p.z*5.0)*0.045 + c1*0.014));
-}
+// waterRippleN() lives in common_base.glsl so the splat and SVO water paths
+// cannot drift into two different wave fields.
 
 // Full water shading for a water-surfel hit (mirrors the SVO waterView
 // branch; reflections march the heightfield instead of the SVO).
@@ -446,12 +439,14 @@ vec3 shadeWaterSplat(vec3 pw, vec3 rd, vec3 ro, float tWater, out float outA)
     // clear-water pebbles: sparkle the shallow bed like the reference stream
     float peb = vnoise(pw.xz * 28.0) * 0.6 + vnoise(pw.xz * 9.0) * 0.4;
     col *= 0.92 + 0.16 * peb;
-    // shoreline foam: thin streaks hugging the waterline
+    // shoreline foam: the surf line surges in and out with the same wave
+    // phase as the normal field, instead of a static noise stripe.
     float bedH = heightAt(pw.xz);
-    float shoreF = 1.0 - smoothstep(0.02, 0.26, kWaterLevel - bedH);
+    float surge = sin(dot(pw.xz, vec2(0.5, 0.3)) + pc.misc.y * 1.1);
+    float shoreF = 1.0 - smoothstep(0.02, 0.42 - 0.09 * surge, kWaterLevel - bedH);
     float fp = vnoise(pw.xz * 3.7 + vec2(pc.misc.y * 0.35, -pc.misc.y * 0.22));
     fp = smoothstep(0.66, 0.90, fp + 0.28 * shoreF - 0.20);
-    col = mix(col, vec3(0.92, 0.94, 0.95), fp * shoreF * 0.50);
+    col = mix(col, vec3(0.92, 0.94, 0.95), fp * shoreF * 0.55);
     // refracted-sun caustic web, applied AT THE SURFACE: the light path is
     // sun -> surface -> bed -> back up, but the bed itself is hidden behind
     // the absorption alpha (0.35 + depth*0.9 saturates at ~0.7 m), so the web
@@ -461,6 +456,10 @@ vec3 shadeWaterSplat(vec3 pw, vec3 rd, vec3 ro, float tWater, out float outA)
     col = mix(col, fogColor(rd, pw), 1.0-exp(-tWater*0.004));
     // depth absorption -> alpha: shallow water shows the bed splat behind
     float depth = max(kWaterLevel - bedH, 0.0);
+    // Shallow-water subsurface scattering: looking toward the sun through
+    // the wave crests lights the sand from within with a turquoise glow.
+    col += sunCol() * vec3(0.35, 0.65, 0.55) * exp(-depth * 1.6)
+         * pow(max(dot(-rd, kSunDir), 0.0), 2.0) * 0.18;
     outA = clamp(0.35 + depth * 0.9, 0.0, 0.97);
     return col;
 }
@@ -481,11 +480,17 @@ vec3 openSea(vec3 ro, vec3 rd, vec3 sky)
     float outside = max(abs(pw.x), abs(pw.z)) - 0.5 * pc.b.x;
     if (outside < -0.3 || !underWater(pw.xz))
         return sky;
-    gSeaCalm = smoothstep(0.0, 60.0, outside);
+    // Distant water goes calm so sub-pixel waves cannot moire at the
+    // horizon. Extend the calm with ray distance as well as world edge.
+    gSeaCalm = max(smoothstep(0.0, 60.0, outside), smoothstep(50.0, 160.0, t));
     float alpha = 1.0;
     vec3 water = shadeWaterSplat(pw, rd, ro, t, alpha);
     vec3 bed = shadeFloorSplat(vec3(pw.x, heightAt(pw.xz), pw.z), rd);
     gSeaCalm = 0.0;
-    // the last sliver below the horizon melts into the sky
-    return mix(sky, mix(bed, water, alpha), smoothstep(0.0, 0.012, -rd.y));
+    vec3 sea = mix(bed, water, alpha);
+    // Atmospheric extinction must finish the job at the horizon, otherwise
+    // the analytic sea ends on a hard line against the sky. A wide band plus
+    // the same fog the in-world water uses gives a continuous horizon.
+    sea = mix(sea, sky, 1.0 - exp(-t * 0.0016));
+    return mix(sky, sea, smoothstep(0.0, 0.035, -rd.y));
 }

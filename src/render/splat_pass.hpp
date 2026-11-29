@@ -114,6 +114,11 @@ public:
     // being covered by the opaque seal.
     void setEdgeStart(float s) { m_splatEdgeStart = glm::clamp(s, 0.0f, 0.999f); }
     void setSealAlpha(float s) { m_splatSealAlpha = glm::clamp(s, 0.0f, 1.0f); }
+    // How much of the BAKED sun shadow survives (0..1). The splat shadow is
+    // marched at the last full bake's sun, so a day clock that moves the sun
+    // without a re-bake fades it out instead of leaving it pointing wrong.
+    // 1 = untouched (every non-clock sun change re-bakes and resets this).
+    void setShadowFade(float s) { m_shadowFade = glm::clamp(s, 0.0f, 1.0f); }
     void setEdgeBlend(float s) { setEdgeStart(s); setSealAlpha(s); }
     float edgeStart() const { return m_splatEdgeStart; }
     float sealAlpha() const { return m_splatSealAlpha; }
@@ -379,6 +384,7 @@ private:
     float m_radiusScale = 1.0f;
     float m_splatEdgeStart = 0.0f;
     float m_splatSealAlpha = 0.0f;
+    float m_shadowFade = 1.0f;
     bool m_buried = false;
     bool m_coverage = false;  // stencil coverage count for transparent edges
 

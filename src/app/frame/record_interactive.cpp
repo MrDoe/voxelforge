@@ -213,7 +213,8 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
         cdi.memoryBarrierCount = 1;
         cdi.pMemoryBarriers = &cb;
         vkCmdPipelineBarrier2(fr.cmd, &cdi);
-        m_oitPass.record(fr.cmd, shotExtent.width, shotExtent.height);
+        m_oitPass.record(fr.cmd, shotExtent.width, shotExtent.height, m_sunDir.y,
+                               m_oitEdgeOpacity);
     }
     profMark(1);
     // barrier: HDR/G-buffer written -> read by post pass

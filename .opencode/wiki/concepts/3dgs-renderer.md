@@ -13,7 +13,7 @@ sourceRefs:
   - src/app/frame/record_interactive.cpp
   - src/app/frame/record_headless.cpp
   - tests/dgs_check.py
-lastReviewed: 2026-11-17
+lastReviewed: 2026-11-29
 ---
 
 # 3DGS renderer (`--mode 3dgs`)
@@ -66,6 +66,46 @@ weight (mean ~549 on a solid surface) and is not a raw coverage count. A solid
 interior has `T≈0` → `edge=0` → base (identical). A lone low-alpha silhouette
 splat has `T` near 1 → `edge=1` → OIT. Sky also has `T=1`, but there
 `oit == base == backdrop`, so the mix is harmless.
+
+## Night edges: the cheap colour is unlit (fixed 2026-11-29)
+
+`PASS_MODE 5` deliberately does **not** call `shadeSurfel`; every OIT surfel
+uses `alb * (0.45 + 0.55*sh*ao)` — an unlit, daylight-bright albedo. At a
+night silhouette the correctly lit `base` frame is dark while `avg` stays
+bright, so the sparse-coverage edge reveals a glowing green fringe around
+foliage. Measured on the hero cam at 960×540, night sun: **3,294** green-bright
+pixels the splat frame did not have (0.73 % of pixels >10 luma); daytime is
+unaffected because base is bright too.
+
+The composite now luminance-matches the average to the lit front surface and
+only darkens:
+
+```glsl
+float daylight = smoothstep(-0.06, 0.28, pc.sunY);   // 0 night, 1 day
+float scale = clamp(baseLuma / max(avgLuma, 1e-4), 0.0, 1.0);
+avg *= mix(scale, 1.0, daylight);
+```
+
+`pc.sunY` is a push component from `m_sunDir.y` (the pass used to be pure
+image-to-image). At day the factor is exactly 1, so daytime 3DGS frames are
+unchanged; at night the edge fades to the backdrop instead of glowing.
+After: **0** green-bright pixels, 0.04 % >10. Gate: `tests/dgs_check.py` Arm D
+(night hero, 3dgs vs splat, <50 green-bright pixels).
+
+## Edge-opacity option (2026-11-29)
+
+The same push vector's `.y` lane carries `m_oitEdgeOpacity`, which scales the
+`edge = smoothstep(0.08, 0.6, T)` mask before the final mix:
+
+- **1** — the authored OIT reveal (default, identical to before the option);
+- **0** — `edge = 0`, so the composite returns the opaque base at every pixel;
+- in between — a continuous strength control for the transparent silhouette.
+
+It is a live render option with no rebuild and no world write: the editor's
+Render → SURFELS group shows it when the backend is 3DGS; the game Options menu
+saves it with the other display settings; headless uses
+`VF_OIT_EDGE_OPACITY=<0..1>`. `tests/dgs_check.py` Arm E pins that opacity 0
+restores the base frame (no green fringe, mean diff within scene noise).
 
 ## Implementation
 

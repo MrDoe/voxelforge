@@ -7756,3 +7756,88 @@ the AI chat panel, the Edit brush panel and the Render panel are actually
 drawn, and that the hero shot shows the hamlet (tower, hall, dock, shoreline).
 Linked from [[entities/hud-sidebar]] and [[concepts/demo-capture]]; these are
 documentation evidence, not a new gate.
+
+## [2026-11-24] ingest | Smooth becomes a mean-normal plane flatten aligned to surrounding voxels
+Rewrote [[concepts/smooth-terrain-brush]] in place: Smooth no longer relaxes
+toward a local cell average, but flattens the selection toward one plane fitted
+from the mean normal and centroid of the selected surface plus a read-only ring
+of surrounding voxels. `App::collectSmoothPlane` supplies the surfel fit
+(continuous positions, bake-smoothed normals, area weights, water/edge bridges
+excluded, proximity gate so a buried pick falls back); the store keeps the
+voxel fit for unit tests. Both paths retain surface-position Clear/Set spans,
+ownership guards, the 4-cell step cap and the exact-band GPU refresh. New
+`test_store.cpp` cases pin tilted-hint authority, bump collapse to the
+surrounding plane, convergence and fallback; all 13 smooth cases pass. The
+`fast_live_edit_check` smoke red and both `test-preview` cases (0% tints,
+"box holds no surfels — the box is fully buried") were traced to a missing
+`VF_SCENERY` pin in `tests/live_edit_check.py`: `scenery/last.json` pointed at
+LighthouseIsle, so the hamlet-authored cells/boxes sat ~7 m underground. The
+gate now pins `LakesideHamlet` at import like the visual/micro/fur gates do;
+the FAST smoke passes at 11.63% diff. No preview or box-select source was
+touched — the failure was never a brush regression.
+
+## [2026-11-28] ingest | micro→mesh derivation — isle sheep/goats migrated, parity-voxelizer co-planarity fixed
+
+New page [[concepts/micro-mesh-derivation]]. `vf_micro_mesh_export` derives a
+closed STL from a micro layer's own SDF (table-free marching cubes; measured
+why not surface nets or marching tets). The five LighthouseIsle grazers are now
+raster-owned mesh actors via `meshSource` keys only — every `.vxw` untouched.
+Their derived gates are 100.00% (99 bound), 0 appearance misses, 0 open edges;
+the alpaca authored gate reads 95.63% (95 bound). Along the way the parity
+voxelizer's "jitter" was found to be co-planar with the lattice (an exact MC
+surface graded 96.25% against its own field); fixed by a 0.13/0.17-cell ray
+offset. Gated: `game_check` had one non-reproducible startup kill (probe
+script passes in isolation; re-run pending), `test-micro` pending. Quirks
+`e97de174` (voxelizer) and `d8518c1c` (export route) recorded.
+
+## [2026-11-28] ingest | Night sea mist + clock-shadow fade + prop-shadow refresh
+New page [[concepts/night-sea-mist]]: post-tonemap fog applied its day haze at
+night (measured +41 % mean luma, 52,589 px >10 on the LighthouseIsle night sea);
+sun-height ramp fixed it to -1.99 %. Also landed: a skeleton/fog gate
+(`fog_check.py` night-sea case, skipped unless `VF_SCENERY` is LighthouseIsle),
+a `m_surfelBakeSun` shadow fade for the game clock (`uSplat3.z`), and
+`LiveEditor::rebakeRegion` + `gamePropBounds`/`gameRebakePropShadow` so a
+picked-up prop's baked shadow clears without a world reload.
+New page [[concepts/baked-shadow-refresh]]: how the two runtime events that
+change a baked shadow's inputs are handled without a full re-bake — the game
+clock fades the stale shadow (`uSplat3.z`, captured `m_surfelBakeSun`) and a
+prop pickup re-derives only the prop's down-sun AABB via
+`LiveEditor::rebakeRegion` (inclusive box, seeds missing chunks, forces the
+bake sun). New test pins seed + store re-derive.
+New page [[concepts/volcano-relief]]: the LighthouseIsle cone now uses the v4
+profile plus a v5 ridged-erosion pass (two ridged octaves, deeper gullies,
+radial buttresses, serrated rim, talus apron) behind the exact
+`volcanoProtect` v3 fallback. Measured: 3.39 % of the heightmap changed, max
+4.12 m, cone roughness 11.7× (mean |Laplacian| 0.006 -> 0.069). The edifice is
+material 31 (a free slot; 24-30 are the steam textures), bound data-only to an
+SDXL-generated stone texture that passes `check_texture.py`; 141,164 mat-31 and
+1,820 mat-9 records verified in landscape.vxw. Also fixed the three bake
+writers that clobbered authored layers/manifest on a "terrain" run.
+Updated [[concepts/3dgs-renderer]] with the night-edge fix: PASS_MODE 5's
+cheap OIT colour is unlit albedo, so at night a sparse silhouette revealed a
+bright green fringe (3,294 green-bright px vs splat at 960x540). The composite
+now luminance-matches `avg` to the lit base (darken only) and gates it on the
+sun height passed as a new push constant; day is a no-op, night drops to 0.
+New `dgs_check.py` Arm D pins it.
+## [2026-11-29] change | 3DGS edge opacity option
+Added a live "3DGS edge opacity" control: the composite's edge mask is scaled
+by `m_oitEdgeOpacity` carried in the push constant's `.y` lane (x = sun height).
+1 = the authored OIT reveal, 0 = the opaque surfel base at every pixel. It is
+in the Render -> SURFELS panel for the DGS backend, in the game Options menu
+(saved with display settings), and controllable headlessly via
+`VF_OIT_EDGE_OPACITY`. `tests/dgs_check.py` gained an opacity-0 arm. The
+day-only `edge house`/`edge water` failures in that gate were verified
+pre-existing: the pre-fix OIT shader produces byte-identical day numbers.
+New pages [[concepts/house-loft]] and [[concepts/water-waves]]. The cottage
+gained a walk-up loft (floor + stairwell + ten 20 cm steps + bedroom, desk and
+an interactive attic-key collectible); the terrain baker's beach was widened
+with all placed anchors re-probed; the water ripple normal moved into
+common_base.glsl so both backends share four travelling waves (t0-vs-t3 motion
+17% -> 27% of pixels), with surging foam, shallow scattering and a 2-degree
+horizon blend. The volcanic stone slot was aligned to mat 35 to match the
+pushed manifest after 31-34 became animal coats.
+Verification: game_check PASS after moving the attic key into `micro/` (props
+are game.json-driven, not world.json layers) and updating `after.script`'s dig
+expectation from turf to sand — the wider beach changed that dig site's
+material. Night/water gate running; the visual group remains red in the same
+five checks that were red on HEAD before these changes.

@@ -1,6 +1,18 @@
-# World file format (VXW v1) & manifest
+# World file format: `.vxw` and `world.json`
 
-Authoritative implementation: `src/voxel/worldfile.{hpp,cpp}`.
+A world is stored as a set of `.vxw` voxel files plus one manifest,
+`world.json`, that lists them. This page specifies both formats byte by byte
+and key by key, and explains how layers are merged. The code that implements
+them is `src/voxel/worldfile.{hpp,cpp}`.
+
+In short:
+
+- a `.vxw` file is a 64-byte header followed by a list of 16-byte voxel
+  records (version 1), or by tagged sections (version 2);
+- `world.json` lists the layers in priority order (earlier wins a cell), with
+  each layer's placement and enabled state;
+- record files hold surface shells. When the world loads, enclosed insides
+  are filled in.
 
 ## `.vxw` binary layout (little-endian)
 
@@ -81,7 +93,7 @@ u32 boxCount, u32 brickCount, boxes[boxCount] { i16 x,y,z,side; u8 mat;
 u8 terrain }, bricks[brickCount] { u32 blockKey; u32 words[1024] } }`. The
 edit AABB lets a reload re-refresh exactly the region the session touched
 (GPU-seeded surfels + that region) instead of re-shading whole chunks. The app writes the live-edit overlay to
-`assets/runtime_edits.vxw` (atomic temp+rename, asynchronously) and loads it
+`scenery/<name>/runtime_edits.vxw` (atomic temp+rename, asynchronously) and loads it
 explicitly at startup / after every world reload; it is intentionally **not**
 listed in `world.json`, so the layer poll does not reload it.
 
@@ -98,8 +110,8 @@ listed in `world.json`, so the layer poll does not reload it.
 | 9 | u8 | a |
 | 10 | u8 | reflectivity (0–255 → 0–1) |
 | 11 | u8 | roughness (0–255 → 0–1) |
-| 12 | u8 | materialId (`kPalette` id 0–8; 9 is the shader-side water material) |
-| 13 | u8 | reserved |
+| 12 | u8 | materialId (palette index into `kPalette`, `0 .. kPaletteN-1`; see `list_materials`) |
+| 13 | u8 | `reserved`: per-cell texture-slot override (`tex`; 0 = use the material's own texture) |
 | 14 | u16 | zero padding |
 
 Lattice → world mapping (see `VoxelRecord::position()`):
@@ -109,7 +121,7 @@ p = -worldSize/2 + (idx + 0.5) * voxelSize        // cell centers
 lattice = 1024³ cells covering [-51.2, +51.2] m per axis
 ```
 
-## Manifest `assets/world.json`
+## Manifest `scenery/<name>/world.json`
 
 ```jsonc
 {
@@ -118,15 +130,26 @@ lattice = 1024³ cells covering [-51.2, +51.2] m per axis
     // order = dedupe priority: earlier layers win a cell ("first wins")
     { "file": "ai_edits.vxw", "role": "object",    "name": "ai_edits",
       "pos": [0, 0, 0], "rot": 0.0, "enabled": true },
-    { "file": "house.vxw",    "role": "object",    "name": "house",
-      "pos": [6.5, -0.40, 12.5], "rot": 0.0, "enabled": false },
+    { "file": "hamlet_cabin.vxw", "role": "object", "name": "hamlet_cabin",
+      "pos": [0, 0, 0], "rot": 0.0, "enabled": true },
     { "file": "landscape.vxw","role": "landscape", "name": "landscape",
       "pos": [0, 0, 0], "rot": 0.0, "enabled": true }
   ]
 }
 ```
 
-Field semantics:
+Besides `layers`, a manifest can hold other top-level blocks. Each has its
+own reader, and writers keep blocks they don't own:
+
+| key | meaning |
+|---|---|
+| `textures` | material → texture bindings (`set_texture`, the Textures section) |
+| `foliageCards` | ground-cover card settings |
+| `ui` | saved sidebar settings and camera (see [AI editing](ai-editing.md#saved-ui-settings-ui-in-worldjson)) |
+| `sun` | the authored sun direction (`set_sun`) |
+| `lights` | legacy point lights; the renderer ignores them |
+
+Layer entry fields:
 
 | key | meaning |
 |---|---|
@@ -144,7 +167,6 @@ Scenery-wide keys beside `layers` (all optional):
 |---|---|
 | `lamps` | `{ "reach", "body", "day" }`: scales the radius of lights derived from emitters, stops a light's shadow ray `body` metres short of the lamp's own glass, and leaves only the share `day` (0..1) of a lamp's light in the open under a high sun. Absent = no change |
 | `wind` | `{ "strength", "heading" }`: ground grass sways in gusts over a steady breeze. `strength` 0..2, `heading` in degrees (0 = east, 90 = north). Absent = still air |
-| `furMaterials` | material ids that grow a fur coat on micro objects, e.g. `[21, 31]`; a material without a bound texture keeps the cell's own colour. Absent = the engine's list (21, fleece) |
 
 Micro-actor keys (`role: "micro"` only). A micro layer is a **separate SVO
 world**, so it never enters the record merge, `VoxelField` or `ChunkStore`:

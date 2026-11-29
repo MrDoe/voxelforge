@@ -165,6 +165,37 @@ bool LiveEditor::refreshRegion(int chunk, glm::ivec3 lo, glm::ivec3 hi,
     return true;
 }
 
+std::vector<int> LiveEditor::rebakeRegion(glm::ivec3 lo, glm::ivec3 hi,
+                                          const SurfelParams& params)
+{
+    std::vector<int> changed;
+    if (!m_store)
+        return changed;
+    const int n = m_store->latN();
+    lo = glm::max(lo, glm::ivec3(0));
+    hi = glm::min(hi, glm::ivec3(n - 1));
+    if (glm::any(glm::greaterThan(lo, hi)))
+        return changed;
+    // rebakeRegion takes an INCLUSIVE box (it is called with a world AABB's
+    // two corners); refreshRegion's box is half-open.
+    const glm::ivec3 end = hi + glm::ivec3(1);
+    const int cx0 = lo.x / CHUNK_N, cx1 = hi.x / CHUNK_N;
+    const int cy0 = lo.y / CHUNK_N, cy1 = hi.y / CHUNK_N;
+    const int cz0 = lo.z / CHUNK_N, cz1 = hi.z / CHUNK_N;
+    for (int cz = cz0; cz <= cz1; ++cz)
+        for (int cy = cy0; cy <= cy1; ++cy)
+            for (int cx = cx0; cx <= cx1; ++cx) {
+                const int ci = chunkIndexOf(cx, cy, cz);
+                // refreshRegion keeps the cached surfels outside the box, so
+                // an unseeded chunk would refresh nothing at all.
+                if (!hasChunk(ci))
+                    seed(ci, params);
+                if (refreshRegion(ci, lo, end, params))
+                    changed.push_back(ci);
+            }
+    return changed;
+}
+
 std::vector<int> LiveEditor::stamp(const std::vector<StoreEdit>& edits,
                                    const SurfelParams& params,
                                    int margin)

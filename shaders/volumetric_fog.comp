@@ -50,7 +50,14 @@ const float kMieG = 0.62;       // Henyey-Greenstein anisotropy (forward lobe)
 // the optical depth grows, so distant geometry fades TOWARD the sky (and a
 // dark tree at range lifts) instead of just getting darker.
 const vec3 kHazeCol = vec3(0.70, 0.78, 0.90);
-const float kAmbient = 1.0;     // sky-ambient scatter scale
+// Night in-scatter is dark, cool and dim. These constants used to apply
+// unchanged after sunset, so the post-tonemap pass painted a bright blue-grey
+// haze (plus a warm forward-Mie lobe) over the sea with the sun 30 deg below
+// the horizon - the "mist glows at night" bug. Both terms now ramp with the
+// sun's height; at full day they reduce to the old values exactly.
+const vec3 kNightHazeCol = vec3(0.035, 0.050, 0.085);
+const float kAmbient = 1.0;     // sky-ambient scatter scale (day)
+const float kNightAmbient = 0.10; // residual moon/sky scatter at night
 const float kSunGlow = 2.5;     // forward Mie sun-lobe scale
 const int kSteps = 28;          // per-pixel samples along the ray
 const float kFarDist = 140.0;   // marched distance for sky pixels (m)
@@ -117,13 +124,20 @@ void main()
     float stepLen = tEnd / float(kSteps);
     float cosT = dot(rd, sunDir);
 
+    // Daylight share: 0 with the sun below the horizon, 1 in full day. The
+    // Mie lobe is sunlight scattered forward, so it must vanish with the sun;
+    // at night only the dim cool residual sky remains.
+    float day = smoothstep(-0.06, 0.28, sunDir.y);
+    vec3 hazeCol = mix(kNightHazeCol, kHazeCol, day);
+    float ambient = mix(kNightAmbient, kAmbient, day);
+
     // phase-weighted scattering colour: sky-lit haze (Rayleigh-weighted, so
     // it cools away from the sun) plus the forward Mie lobe that gives the
     // warm glow when looking toward the sun
     float phR = 0.0597 * (1.0 + cosT * cosT) * 4.0;
     float phM = hgPhase(cosT, kMieG);
-    vec3 beta = kHazeCol * kAmbient * mix(0.85, 1.15, phR)
-              + vec3(1.0, 0.90, 0.72) * phM * kSunGlow;
+    vec3 beta = hazeCol * ambient * mix(0.85, 1.15, phR)
+              + vec3(1.0, 0.90, 0.72) * phM * kSunGlow * day;
 
     vec3 acc = vec3(0.0);
     float tr = 1.0;

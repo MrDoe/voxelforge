@@ -17,6 +17,10 @@ Arms:
      nearly identical. A mode that does nothing OR repaints the whole frame
      both fail here.
   C. Chain live: VF_OIT_DUMP reports a working reveal product and base copy.
+  D. Night halo: at night the OIT edge composite must not reveal a bright
+     unlit-albedo fringe. The cheap PASS_MODE-5 colour is daylight-bright, so
+     before the luminance match 3dgs had thousands of green-bright pixels the
+     splat frame did not; the arm pins that count near zero.
 
 Usage: dgs_check.py <path-to-voxelforge-binary>
 Stdlib only.
@@ -33,7 +37,16 @@ SHOTS = [
     ("water", ["8.5", "0.6", "8.2", "4.5", "-1.1", "6.8"]),
 ]
 W, H = 480, 270
+# The night fringe is a small-per-pixel effect; at 480x270 the downsampling
+# drops it below the per-pixel threshold. Render the night arms at the bug's
+# measured resolution so the control actually exercises the composite.
+NIGHT_W, NIGHT_H = 960, 540
 FLAGS = "31"
+
+# The night-halo view: the hero camera from the bug report measurement
+# (foliage against the night sky). The day SHOTS do not frame a foliage
+# silhouette, so they cannot see the OIT fringe at all.
+NIGHT_HALO_CAM = ["1.0", "2.0", "1.5", "5.3", "1.0", "11.3"]
 
 OIT_RE = re.compile(r"oit: base copy mean ([\d.]+)")
 
@@ -79,7 +92,8 @@ def render(binary, tmp, tag, mode=None, extra_env=None, dump=None):
             p = os.path.join(tmp, f"{name}_{tag}.ppm")
             paths.append(p)
             lf.write(" ".join([p, *cam]) + "\n")
-    env = dict(os.environ, VF_NO_OVERLAY="1", VF_RENDER_FLAGS=FLAGS)
+    env = dict(os.environ, VF_NO_OVERLAY="1", VF_RENDER_FLAGS=FLAGS,
+               VF_TEST_BEHAVIOUR_FREEZE="alpaca:0,0,0:0:0:0:0")
     if mode:
         env["VF_MODE_OVERRIDE"] = mode  # not used; mode passed on argv below
     if extra_env:
@@ -96,6 +110,37 @@ def render(binary, tmp, tag, mode=None, extra_env=None, dump=None):
         print((r.stdout + r.stderr)[-2500:])
         return None, None
     return paths, (r.stdout + r.stderr)
+
+
+def render_night(binary, tmp, tag, mode, edge_opacity=None):
+    """The hero camera at the settled night sun; one process per mode."""
+    path = os.path.join(tmp, f"night_{tag}.ppm")
+    env = dict(os.environ, VF_NO_OVERLAY="1", VF_RENDER_FLAGS=FLAGS,
+               VF_TEST_BEHAVIOUR_FREEZE="alpaca:0,0,0:0:0:0:0")
+    if edge_opacity is not None:
+        env["VF_OIT_EDGE_OPACITY"] = str(edge_opacity)
+    cmd = [binary, "--mode", mode, "--shot", path, "--cam", *NIGHT_HALO_CAM,
+           "--width", str(NIGHT_W), "--height", str(NIGHT_H), "--sun", "-30", "96",
+           "--animtime", "0"]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=900, env=env)
+    if r.returncode != 0 or not os.path.exists(path):
+        print((r.stdout + r.stderr)[-2000:])
+        return None
+    return path
+
+
+def count_green_halo(splat_p, dgs_p):
+    w, h, a = read_ppm(splat_p)
+    _, _, b = read_ppm(dgs_p)
+    n = w * h
+    green = 0
+    for i in range(n):
+        r0, g0, b0 = a[3 * i], a[3 * i + 1], a[3 * i + 2]
+        r1, g1, b1 = b[3 * i], b[3 * i + 1], b[3 * i + 2]
+        # dgs gained a GREEN-dominant pixel the splat frame did not have
+        if g1 - g0 > 10 and g1 > r1 + 10 and g1 > b1 + 10:
+            green += 1
+    return green, 100.0 * green / max(n, 1)
 
 
 def main():
@@ -142,6 +187,37 @@ def main():
             failures.append(f"{name}: 3dgs repainted {p:.1f}% of pixels (edge-only limit 5%)")
         if m > 2.0:
             failures.append(f"{name}: 3dgs whole-frame mean {m:.3f} too large")
+
+    # Arm D: no bright OIT fringe at night. The cheap PASS_MODE-5 colour is
+    # unlit albedo; before the composite luminance-matched it to the base,
+    # the night hero frame had ~3,300 green-bright pixels vs splat at
+    # 960x540 (scaled here to 480x270, ~800). Post-fix is zero.
+    ns = render_night(binary, tmp, "splat", "splat")
+    nd = render_night(binary, tmp, "dgs", "3dgs")
+    if ns and nd:
+        green, pct = count_green_halo(ns, nd)
+        print(f"  night halo: {green} green-bright px ({pct:.3f}%)")
+        if green > 50:
+            failures.append(
+                f"night 3dgs reveals a bright green OIT fringe ({green} px)")
+    else:
+        failures.append("night halo: render failed")
+
+    # Arm E: the new edge-opacity option. At 0 the composite must return the
+    # opaque base everywhere, so the 3dgs night frame matches splat (within
+    # the scene's run-to-run noise) and has no green fringe.
+    nz = render_night(binary, tmp, "op0", "3dgs", edge_opacity=0.0)
+    if nz and ns:
+        green, pct = count_green_halo(ns, nz)
+        mean, over = diff(ns, nz)
+        print(f"  edge-opacity 0: mean {mean:.3f}, >10 {over:.2f}%, "
+              f"green {green} ({pct:.3f}%)")
+        if green > 50 or mean > 0.5:
+            failures.append(
+                f"edge-opacity 0 did not restore the opaque base (mean {mean:.3f}, "
+                f"{green} green px)")
+    else:
+        failures.append("edge-opacity 0: render failed")
 
     # Arm C: OIT chain is live (base copy succeeded, reveal accumulated).
     copies = [float(x) for x in OIT_RE.findall(dgs_log)]

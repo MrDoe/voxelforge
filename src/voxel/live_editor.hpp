@@ -73,6 +73,13 @@ public:
     // cache.
     bool refreshRegion(int chunk, glm::ivec3 lo, glm::ivec3 hi,
                        const SurfelParams& params);
+    // Re-derive every cached chunk overlapping the INCLUSIVE box [lo, hi]
+    // with the CURRENT SurfelParams. Used when an input OUTSIDE the store
+    // changes the bake - notably the micro-occluder list (a picked-up prop's
+    // baked shadow): seed a missing chunk first, then splice the refreshed
+    // box in. (refreshRegion's own box is half-open.)
+    std::vector<int> rebakeRegion(glm::ivec3 lo, glm::ivec3 hi,
+                                  const SurfelParams& params);
     // Drop a chunk's cache (e.g. after a full GPU reload invalidated runs).
     void invalidate(int chunk) { m_cache.erase(chunk); }
 

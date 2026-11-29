@@ -1,148 +1,162 @@
-# Contributing / developer guide
+# Contributing
 
-## Project invariants — violating these is a bug
+This page collects the rules the code depends on, the coding conventions,
+the traps that have bitten before, and step-by-step recipes for common
+changes. Read [Architecture](architecture.md) first. `AGENTS.md` holds the
+full, detailed version of these rules.
 
-1. **Records-only geometry.** All runtime geometry derives from `.vxw`
-   records via `VoxelField`. Never add analytic scene code to the renderer or
-   the shader; never reintroduce a merged cache file or a second backend.
-2. **Single render path.** `shaders/svo_raymarch.comp` (+ `taa_resolve.comp`)
-   are the only render shaders.
-3. **Load-bearing constants** (`src/voxel/common.hpp`): `WORLD=102.4`,
-   `VOXEL=0.1`, `CHUNK_N=64`, `GRID_N=16`, `BRICK_N=8`, `BRICK_WORDS=1024`,
-   `WATER_LEVEL=-0.9`. Changing one requires synchronized updates to: the
-   heightmap encode, the worldfile meta checks (`worldfile.cpp`,
-   `editable_world.cpp`, `layered_world.cpp`), and shader constants
-   (`BRICK_WORDS`, water level). Tests will catch mismatches — but only if
-   you run them.
-4. **Shader data-only rule.** Terrain comes from `uHeight` (rg32f top-Y +
-   material), objects from bricks, shadows add `uObjVol`. Palette/material
-   tables exist both CPU-side (`kPalette`, `kMaterialReflection`) and as GLSL
-   constants — keep them identical when touching materials.
-5. **GPU contracts**: 128 B push block, brick word packing with object-flag
-   bit 7 of the word1 material byte, handle encoding — all specified in
-   [rendering.md](rendering.md). Don't reuse reserved fields (`a.w`).
-6. **Determinism.** Variation only via `hash2`-family noise; no wall-clock or
-   RNG state in geometry. Headless shots must be reproducible; synthesis
-   chunk order must be deterministic (VF_TRACE hash logs guard this).
-7. **Explicit asset bake.** Nothing may auto-run `heightmap_gen`. Missing
-   assets = clean error telling the user to run `ninja -C build world`.
-8. **ai_edits.vxw is sacred.** The baker preserves it; only `EditableWorld`
-   writes it.
+## Rules that must not break
+
+Breaking any of these is a bug, even if the tests happen to pass.
+
+1. **Geometry comes only from `.vxw` records.** Everything passes through
+   `LayeredWorld` → `VoxelField` / `ChunkStore`. Don't add hand-written scene
+   geometry to C++ or GLSL, and don't add a dense reference ray marcher.
+2. **Content is data.** Never hard-code material ids, layer names, positions
+   or texture files in C++ or GLSL. Read them from `world.json` and the shared
+   manifests.
+3. **Some constants are load-bearing.** `WORLD = 102.4`, `VOXEL = 0.1`,
+   `CHUNK_N = 64`, `GRID_N = 16`, `BRICK_N = 8` and `WATER_LEVEL = -0.9`
+   (`src/voxel/common.hpp`) are baked into file headers, the SVO layout and the
+   shaders. Changing one means updating the height-map encoding, the `.vxw`
+   meta checks and the shader constants together.
+4. **The palette is mirrored.** `kPaletteN` and the palette, reflectance and
+   emissive tables exist in `src/voxel/common.hpp` and in
+   `shaders/common_base.glsl`. They must match exactly, and so must the
+   texture-atlas layer count.
+5. **GPU layouts are contracts.** The 80-byte surfel (`common_surfel.glsl` is
+   the decoder every shader uses), the brick word packing, the handle
+   encoding and the push-constant block are specified in
+   [Rendering](rendering.md). Live editing and the full bake must use the same
+   normal rule.
+6. **SVO edge cases.** A brick voxel is solid when `raw <= 0`. A
+   `ChunkPool` root of `-2` means a solid terminal, so don't test
+   `root < 0` for "empty". SVO handles are chunk-local.
+7. **Micro objects stay separate.** They never enter `VoxelField` or
+   `ChunkStore`.
+8. **Results are deterministic.** Variation comes only from the `hash2`
+   noise family: no clock time or random state in geometry. Synthesis order
+   must be stable (`VF_TRACE` hashes check this). Headless shots must be
+   reproducible.
+9. **Baking is explicit.** Nothing may run `heightmap_gen` automatically.
+   Missing terrain must produce a clear "run `ninja -C build world`" error.
+10. **Every manifest field round-trips.** A new `WorldLayer` field must also
+    be written by `writeManifest`. Otherwise it silently disappears after one
+    app run.
+11. **Files are written safely.** Every manifest and `.vxw` writer writes a
+    uniquely named temp file and renames it (`worldfile::tempPathFor`).
+    Never write those files in place.
+
+## Don't lose data
+
+Some mistakes delete work silently:
+
+- **`ninja clean` deletes tracked scenery files.** Never run it. Restore
+  with `git checkout -- scenery/`.
+- **Headless runs can overwrite brush edits.** Set
+  `VF_OVERLAY_PATH=/tmp/…` for every scratch run. The app has guards (it
+  keeps `*.bak-shrink-<ts>` and `*.unreadable-<ts>` copies), but don't rely
+  on them.
+- **The app rewrites `world.json`.** After a test that toggles layers, check
+  `git diff scenery/`. Never disable a feature by deleting a manifest key.
+- **The working tree is shared** with other sessions. `git add` exact paths,
+  never whole directories. Don't `rm` globs near files you don't own. Only
+  `pkill` processes you started (`pkill -f "build/[v]oxelforge"`).
 
 ## Code conventions
 
-- C++20, compiled with `-Wall -Wextra`. Namespaces: `vf::voxel`, `vf::ai`,
-  root `vf` for render/rhi/platform.
-- Header doc comments: plain `//` block at file top stating purpose +
-  invariants (see `voxel_field.hpp`, `worldfile.hpp`, `tools.hpp` for the
-  house style). No Doxygen tooling.
-- Header-only where it aids unit testing without linking app deps
-  (`ai/tools.hpp`, `voxel/common.hpp`) — keep that split deliberate.
-- Logging via spdlog; MCP server logs **only to stderr**.
-- Dependencies exclusively through CMake FetchContent (spdlog, glfw, glm,
-  VMA, doctest, imgui); vendored headers under `external/` (stb) are the
-  exception.
-- Keep diffs small and single-purpose; match surrounding style.
+- C++20 with `-Wall -Wextra`. Namespaces: `vf::voxel`, `vf::ai`, and `vf`
+  for render/rhi/platform code.
+- Each header starts with a plain `//` comment stating its purpose and
+  invariants (see `voxel_field.hpp`, `worldfile.hpp`). There is no Doxygen.
+- Keep logic header-only where that makes it unit-testable without app
+  dependencies (`ai/tools.hpp`, `voxel/common.hpp`).
+- Log with spdlog. `vf_mcp` logs **only to stderr**, because stdout is its
+  protocol channel.
+- Dependencies come only through CMake FetchContent. Vendored headers under
+  `external/` (stb) are the exception.
+- Source files are listed explicitly in `CMakeLists.txt`; add new `.cpp`
+  files there.
+- Build sidebar UI from `ui/ui_types.hpp` and `ui/ui_primitives.*`, not
+  ad-hoc ImGui.
+- Frame order belongs in `frame/run.cpp` only.
+- Keep diffs small, single-purpose and in the surrounding style.
 
-## Gotcha catalog
+## Known traps
 
-- **No validation layers installed.** Correctness gates are selftest /
-  visual_check / unit tests + `VF_TRACE`; don't rely on VK_LAYER feedback.
-- **ImGui + dynamic rendering**: `ImGui_ImplVulkan_RenderDrawData` must be
-  wrapped by the app's own `vkCmdBeginRendering/EndRendering` against the
-  swapchain view with LOAD op (keeps the blitted world). Omit it and the UI
-  silently renders nothing.
-- **Present mode**: default IMMEDIATE on NVIDIA+X11 (MAILBOX deadlocks);
-  per-swapchain-image acquire semaphores in the frame loop.
-- **`imgui.ini`** persists panel layouts across sessions and can push panels
-  off-screen; delete it to reset.
-- **Quantized distances**: `VoxelField::sample` returns int8-quantized object
-  distances; `uObjVol` is coarser still (0.4 m texels). Neither is valid for
-  shading normals — use brick SDFs.
-- **misc.y carries animation time** despite the struct comment saying
-  `misc.x`; see [rendering.md](rendering.md#push-constant-block--raymarchpush-128-b).
-- **Tall authored objects** need a bake-band extension: `nearObject()` in
-  `tools/heightmap_gen.cpp` decides which columns get an expanded y-sampling
-  band; outside existing radii only terrain ±3 voxels are recorded.
-- **Baker sweeps are hot** (~10 M SDF evals per regen): give scatter shapes a
-  cheap reject (distance²/vertical cull) like `treesAt` does.
-- **Hand-rolled PNG writer** in heightmap_gen: stored-deflate,
-  `rowBytes = 1 + w*2`.
-- **Manifest key is `"rot"`** even though the struct field is `rotDeg`;
-  `pos`/`rot`/`rotX`/`rotZ` are applied at runtime via the selected-layer
-  trackball and live placement panel — they are bake-time defaults only
-  when all zero.
-- **Layer priority** is manifest array order (first wins a cell); `ai_edits`
-  sits first among objects. Landscape changes force full rebuilds; other
-  layers rebuild only their dirty chunk range (+2 margin).
-- **Stray artifacts to ignore/clean**: `comp.spv` at repo root (leftover
-  SPIR-V), `tests/screenshots/cmp_*.png` (removed compare mode).
+| Trap | Detail |
+|---|---|
+| No validation layers | Vulkan validation isn't installed on the dev machine. The checks are the self-test, the visual gates, unit tests and `VF_TRACE`. |
+| ImGui + dynamic rendering | `ImGui_ImplVulkan_RenderDrawData` must be wrapped in the app's own `vkCmdBeginRendering` / `vkCmdEndRendering` (LOAD op on the swapchain view). Without it the UI silently draws nothing. |
+| Present mode | IMMEDIATE by default (MAILBOX deadlocks on NVIDIA + X11), with one acquire semaphore per swapchain image. |
+| `imgui.ini` | It saves panel layouts and can push panels off-screen. Delete it to reset. |
+| Quantised distances | `VoxelField::sample` returns int8-quantised object distances, and `uObjVol` is coarser (0.4 m). Neither is good enough for shading normals; use brick SDFs. |
+| Hollow shells | Objects are stored as shells and filled on load by a flood fill from outside. An interior that should stay hollow (a house you can walk into) must connect to the outside, for example through an open door, or it fills solid. |
+| `rot` vs `rotDeg` | The manifest key is `"rot"`; the C++ field is `rotDeg`. |
+| Layer priority | Manifest order: the first layer to claim a cell wins. A terrain change forces a full rebuild; other layers rebuild only their dirty chunks. |
+| Stale objects | If `ninja` says "no work to do" or a failure names a line you didn't touch, `touch` the file and rebuild. |
 
 ## Recipes
 
-### Add a new material id (next id = 9+)
-
-1. Append color to `kPalette` and refl/rough to `kMaterialReflection`
-   (`src/voxel/common.hpp`).
-2. Mirror both arrays in `shaders/svo_raymarch.comp` (`kPalette`, `kMatRefl`).
-3. Update the palette list in `src/ai/system_prompt.hpp`.
-4. Widen clamps: `std::clamp(mat, 0, 8)` in `src/ai/mcp_server.cpp`,
-   `std::min(int(mat), 8)` index guards, and `injectToolDefaults` name→mat map.
-5. Consider `materialFromBands()` if terrain should ever select it.
-6. Run the focused test group(s) affected by the material change
-   ([testing.md](testing.md)); never run an all-tests command.
-
 ### Add an MCP tool
 
-1. Implement handler in `struct Server` (`src/ai/mcp_server.cpp`).
-2. Register in `toolSchemas()` (name/description/inputSchema).
-3. Dispatch in `callTool()`; add to the `kNative` list so it bypasses fuzzy
-   normalization (unless you want aliases).
-4. Document it in README's tool table and [ai-editing.md](ai-editing.md).
+1. Write the handler in `struct Server` in `src/ai/mcp_server.cpp`.
+2. Register it in `toolSchemas()` (name, description, input schema).
+3. Dispatch it in `callTool()` and add it to `kNative`, so the fuzzy name
+   matcher leaves it alone.
+4. If it needs the running app, post an intent and handle it in
+   `src/app/edit/mcp_intents.cpp`.
+5. Document it in [AI editing](ai-editing.md#tool-reference) and in
+   `.opencode/skills/vf-mcp/SKILL.md`. Run `test-mcp`.
 
-### Add an authored world object
+### Add an object to a scenery
 
-Authoring loop (layer-by-layer, verify each step):
+Objects are data, so you don't need to touch C++:
 
-1. Write an analytic shape `xxxAt(p) -> ObjHit` in `src/voxel/common.hpp`
-   using the existing primitives (`sdBoxF`, `sdCylY`, `sdCapsule`,
-   `sdEllipsoid`, `sdConeY`, stamps); cheap-reject early; comment layers
-   bottom-up.
-2. Sweep it into a layer in `tools/heightmap_gen.cpp` (extend `nearObject()`
-   band if tall); run `ninja -C build world`.
-3. Verify per layer: `./build/vf_slice --axis z --center X Y Z --span 10`
-   and `./build/voxelforge --probe X Y Z` (no GPU needed).
-4. Final acceptance: close-up `--shot`s judged via ascii_view.py plus the
-   relevant `test-world`/`test-visual` group. See
-   `.opencode/skills/voxel-object/SKILL.md` for the detailed loop.
+- **From an agent:** `write_object`, `add_tree`, `import_mesh`, or the
+  primitive `add_*` tools (see [AI editing](ai-editing.md)).
+- **From a mesh:** the **Mesh** sidebar section, or `vf_mesh2vox` for a
+  reproducible command (see [Tooling](tooling.md#stl--obj-mesh-import)).
+  Re-importing over an existing layer keeps its pose in `world.json`.
+- **From an existing layer:** **Import copy at anchor** in **World**, or
+  `place_copy`.
 
-Data-only variants: drop/edit a `.vxw` layer directly, or place copies at the
-picked anchor via the GUI Import button / `EditableWorld::importLayer`. For
-triangle assets, use the sidebar's **Mesh** section (or `vf_mesh2vox` for a
-reproducible offline write): the GUI resolves `.stl`/`.obj` files, exposes
-fit/scale/axis/winding/material/solid options, and writes the named layer.
-When replacing a placed layer, keep its `world.json` pose untouched; the
-importer only replaces the record file.
+Check the result without a GPU:
+`./build/vf_slice --axis z --center X Y Z --span 10` and
+`./build/voxelforge --probe X Y Z`. Then confirm with a close `--shot`. The
+full authoring loop is in `.opencode/skills/voxel-object/SKILL.md`.
 
-### Change world constants
+### Add or change a material
 
-Follow invariant #3's checklist, then regenerate assets and run the groups
-covering the affected world, SVO, surfel, and visual paths. Expect test
-fixture updates (probes use absolute coordinates).
+1. Change the palette, reflectance and (if it glows) emissive entries in
+   `src/voxel/common.hpp` **and** `shaders/common_base.glsl`. If you change
+   `kPaletteN`, update the texture-atlas layer count as well.
+2. If agents should be able to use the new id, widen the material clamps
+   in `src/ai/mcp_server.cpp` (`std::clamp(mat, 0, 15)` in `addShape` and
+   `writeObject`).
+3. Bind a texture in the scenery's `world.json` `textures` table, not in
+   code.
+4. Run `test-textures` and `test-visual`.
+
+### Change a world constant
+
+Follow rule 3 above, regenerate the baked data, and run the world, surfel and
+visual groups. Expect to update test fixtures, because probes use absolute
+coordinates.
 
 ### Touch the reload path
 
-Remember both triggers converge on `applyWorldReload()`: device idle → swap
-five SSBOs → re-upload terrain texture + shadow volume → rescan layer list.
-Any new GPU-side derived data must be refreshed there too.
+Layer polling and immediate reloads both end in `applyWorldReload()`: wait
+for the GPU to go idle, swap the SVO buffers, re-upload the terrain and shadow
+data, re-apply the overlay, rescan the layer list. Any new GPU data derived
+from the world must be refreshed there too.
 
-## Pre-change checklist
+## Before you finish
 
-- [ ] Invariants above respected (records-only, data-only shaders)
-- [ ] `ninja -C build` clean
-- [ ] Relevant focused group(s) green (`test-surfel`, `test-live-edit`,
-      `test-visual`, etc.; never a bare all-tests command)
-- [ ] GPU `--selftest` green through `test-visual`/`test-surfel` after
-      shader/world changes
-- [ ] New behavior covered by a unit test where practical (header-only logic is cheap to test)
-- [ ] Docs updated when contracts changed (this directory + AGENTS.md + README)
+- [ ] The rules above still hold.
+- [ ] `ninja -C build` is clean.
+- [ ] The smallest covering test group(s) pass (see [Testing](testing.md)).
+- [ ] New behaviour has a unit test where practical.
+- [ ] `git diff scenery/` shows no unintended changes.
+- [ ] Docs are updated if a contract changed: these pages, `AGENTS.md`, the
+      README.

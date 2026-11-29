@@ -428,6 +428,11 @@ void main()
         // baked with it, and re-evaluating the gate per fragment would tear
         // the terminator along the surfel boundaries.
         float shB = ((gRenderFlags & 2) != 0 && dot(n, kSunDir) > 0.02) ? surfelBakedShadow(vShade.w) : 1.0;
+        // The splat sun shadow is BAKED at the last full bake's sun. If a day
+        // clock moves the sun without a re-bake (game mode), fade the stale
+        // shadow toward lit instead of leaving it pointing the wrong way.
+        // uSplat3.z = 1 at the bake direction, so editors are untouched.
+        shB = mix(1.0, shB, sp.uSplat3.z);
         float aoB = ((gRenderFlags & 1) != 0) ? clamp(aoBaked, 0.0, 1.0) : 1.0;
         vec3 bentB = normalize(vShade.xyz);
         vec3 albEff = alb;  // the albedo shadeSurfel actually shaded with

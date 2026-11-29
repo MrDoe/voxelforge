@@ -170,6 +170,67 @@ def main():
         L.put(c[0] + 5, c[1] + 5, c[2], WHITEHOT, (255, 242, 222), refl=40,
               rough=150, s=30)
 
+        # ---- usable upper floor -----------------------------------------
+        # The mesh shell is one tall room (roof underside ~5.5-7 m depending
+        # on where you stand). Put a board floor at 4.3 m: ~2 m of headroom
+        # downstairs, and a loft bedroom under the higher north roof.
+        # The stairwell is a real opening, so the loft air connects to the
+        # ground floor and through the open front door to OUTSIDE air — a
+        # sealed upper room would be flood-filled solid by the field bake.
+        loft_y = fy + 2.05
+        lc = cell(cx, loft_y, cz)
+        hole_x = (cx - 0.55, cx + 0.55)
+        hole_z = (cz - 0.55, cz + 2.55)
+        xlo = int((ix0 + 0.25 - cx) * 10)
+        xhi = int((ix1 - 0.25 - cx) * 10)
+        zlo = int((iz0 + 0.25 - cz) * 10)
+        zhi = int((iz1 - 0.25 - cz) * 10)
+        for dx in range(xlo, xhi + 1):
+            for dz in range(zlo, zhi + 1):
+                wx, wz = cx + dx * 0.1, cz + dz * 0.1
+                if hole_x[0] <= wx <= hole_x[1] and hole_z[0] <= wz <= hole_z[1]:
+                    continue
+                for dy in (0, 1):
+                    L.put(lc[0] + dx, lc[1] + dy, lc[2] + dz, WOOD,
+                          (110, 84, 56), s=70 + dy)
+        # Ten 20 cm steps climbing north through the opening. Treads are
+        # 30 cm deep, so the player's collision sphere can walk them.
+        for i in range(10):
+            c = cell(cx, fy + 0.205 * i, cz + 2.45 - 0.30 * i)
+            for dx in range(-4, 5):
+                for dz in (-1, 0, 1):
+                    for dy in (0, 1):
+                        L.put(c[0] + dx, c[1] + dy, c[2] + dz, WOOD,
+                              (96, 70, 44), s=90 + i)
+        # Bedroom: bed under the north slope, desk on the west side with a
+        # small brass key laid on top, and a lamp so the loft is not a black
+        # box at night (mat 10 is the derived-light emitter, as downstairs).
+        bed_x, bed_z = cx - 1.2, iz1 - 0.95
+        box_fill(L, bed_x, loft_y + 0.02, bed_z, 0.45, 0.22, 0.85, WOOD,
+                 (92, 68, 44), 120)
+        box_fill(L, bed_x, loft_y + 0.25, bed_z, 0.40, 0.05, 0.80, SNOW,
+                 (226, 222, 210), 121)
+        L.blob(*cell(bed_x, loft_y + 0.34, bed_z - 0.65), 2.6, THATCH,
+               (150, 128, 84), squash=0.5, s=122)
+        desk_x, desk_z = ix0 + 0.85, cz - 1.35
+        for sx in (-3, 3):
+            for sz in (-4, 4):
+                for dy in range(7):
+                    L.put(*(lambda c: (c[0] + sx, c[1] + dy, c[2] + sz))(
+                        cell(desk_x, loft_y, desk_z)), WOOD, (96, 72, 48), s=123)
+        box_fill(L, desk_x, loft_y + 0.68, desk_z, 0.42, 0.05, 0.55, WOOD,
+                 (110, 84, 56), 124)
+        kc = cell(desk_x, loft_y + 0.78, desk_z)
+        for dx in range(-2, 3):
+            L.put(kc[0] + dx, kc[1], kc[2], 5, (222, 178, 62),
+                  refl=130, rough=95, s=125)
+        L.put(kc[0], kc[1] + 1, kc[2] + 2, 5, (222, 178, 62),
+              refl=130, rough=95, s=126)
+        lamp = cell(cx - 1.4, loft_y + 1.35, cz - 1.3)
+        L.put(lamp[0], lamp[1], lamp[2], WHITEHOT, (255, 242, 222),
+              refl=40, rough=150, s=127)
+        pts["house_loft"] = (bed_x, loft_y, bed_z)
+
     # ---------------- barn -------------------------------------------------
     b = bounds_of("isle_barn")
     if b:

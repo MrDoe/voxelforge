@@ -1,70 +1,835 @@
 {
-  "version": 1,
-  "layers": [
-    { "file": "ai_edits.vxw", "role": "object", "name": "ai_edits",  "pos": [0.00, 0.00, 0.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "isle_cave_drips.vxw", "role": "object", "name": "isle_cave_drips",  "pos": [0.00, 0.00, 0.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "cave_bedroom_shell.vxw", "role": "object", "name": "cave_bedroom_shell",  "pos": [0.00, 0.00, 0.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": false },
-    { "file": "cave_bedroom_furniture.vxw", "role": "object", "name": "cave_bedroom_furniture",  "pos": [0.00, 0.00, 0.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": false },
-    { "file": "isle_genhouse.vxw", "role": "object", "name": "isle_genhouse",  "pos": [0.00, 0.00, 0.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "landscape.vxw", "role": "landscape", "name": "landscape",  "pos": [0.00, 0.00, 0.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "path_lighthouse_barn.vxw", "role": "object", "name": "path_lighthouse_barn",  "pos": [0.00, 0.00, 0.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "path_gravel_to_selected.vxw", "role": "object", "name": "path_gravel_to_selected",  "pos": [0.00, 0.00, 0.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "isle_palms.vxw", "role": "object", "name": "isle_palms",  "pos": [0.00, 0.00, 0.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "isle_interiors.vxw", "role": "object", "name": "isle_interiors",  "pos": [0.00, 0.00, 0.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "isle_jungle.vxw", "role": "object", "name": "isle_jungle",  "pos": [0.00, 0.00, 0.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "isle_house.vxw", "role": "object", "name": "isle_house",  "pos": [0.00, 0.00, 0.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "isle_barn.vxw", "role": "object", "name": "isle_barn",  "pos": [0.00, 0.00, 0.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "isle_windmill.vxw", "role": "object", "name": "isle_windmill",  "pos": [0.00, 0.00, 0.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "isle_sailing.vxw", "role": "object", "name": "isle_sailing",  "pos": [5.00, -0.50, -31.30], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "isle_rowboat.vxw", "role": "object", "name": "isle_rowboat",  "pos": [-7.00, 1.60, 1.60], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "isle_forest.vxw", "role": "object", "name": "isle_forest",  "pos": [0.00, 0.00, 0.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "isle_rocks.vxw", "role": "object", "name": "isle_rocks",  "pos": [0.00, 0.00, 0.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "isle_lighthouse.vxw", "role": "object", "name": "isle_lighthouse",  "pos": [0.00, 0.00, 0.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "isle_jetty.vxw", "role": "object", "name": "isle_jetty",  "pos": [0.00, 0.00, 0.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "isle_driftwood.vxw", "role": "object", "name": "isle_driftwood",  "pos": [0.00, 0.00, 0.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "micro/isle_genhouse_door.vxw", "role": "micro", "name": "isle_genhouse_door",  "pos": [13.500, 2.680, -5.700], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "micro/isle_genhouse_gauge.vxw", "role": "micro", "name": "isle_genhouse_gauge",  "pos": [14.800, 5.288, -5.472], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true },
-    { "file": "micro/isle_genhouse_gear.vxw", "role": "micro", "name": "isle_genhouse_gear",  "pos": [11.800, 3.600, -6.930], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "spin 0 0 1 30" },
-    { "file": "micro/isle_genhouse_flywheel.vxw", "role": "micro", "name": "isle_genhouse_flywheel",  "pos": [12.452, 3.150, -6.380], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "spin 1 0 0 70" },
-    { "file": "micro/isle_lamp.vxw", "role": "micro", "name": "isle_lamp",  "pos": [28.00, 0.30, -16.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "scale": 2.000, "meshSource": "models/isle_lamp.stl", "meshUp": "y" },
-    { "file": "micro/isle_vase.vxw", "role": "micro", "name": "isle_vase",  "pos": [30.00, 1.10, -10.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "scale": 2.000, "meshSource": "models/isle_vase.stl", "meshUp": "y" },
-    { "file": "micro/isle_lamp_barn.vxw", "role": "micro", "name": "isle_lamp_barn",  "pos": [-8.50, 2.50, -7.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "scale": 2.000, "meshSource": "models/isle_lamp_barn.stl", "meshUp": "y" },
-    { "file": "micro/isle_lamp_jetty.vxw", "role": "micro", "name": "isle_lamp_jetty",  "pos": [-2.80, 0.50, -23.00], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "scale": 2.000, "meshSource": "models/isle_lamp.stl", "meshUp": "y" },
-    { "file": "micro/isle_vase_house.vxw", "role": "micro", "name": "isle_vase_house",  "pos": [-12.00, 2.00, -10.50], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "scale": 2.000, "meshSource": "models/isle_vase_house.stl", "meshUp": "y" },
-    { "file": "micro/cave_spike_up.vxw", "role": "micro", "name": "cave_spike_up",  "pos": [-9.20, 5.10, 6.20], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": false, "scale": 2.000 },
-    { "file": "micro/cave_spike_down.vxw", "role": "micro", "name": "cave_spike_down",  "pos": [-9.20, 6.65, 6.20], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": false, "scale": 2.000 },
-    { "file": "micro/cave_spike_up2.vxw", "role": "micro", "name": "cave_spike_up2",  "pos": [-9.00, 5.10, 7.50], "rot": 20.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": false, "scale": 2.000 },
-    { "file": "micro/cave_spike_up3.vxw", "role": "micro", "name": "cave_spike_up3",  "pos": [-5.60, 5.10, 6.30], "rot": -15.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": false, "scale": 2.000 },
-    { "file": "micro/cave_spike_down2.vxw", "role": "micro", "name": "cave_spike_down2",  "pos": [-9.00, 6.65, 7.50], "rot": 20.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": false, "scale": 2.000 },
-    { "file": "micro/cave_spike_down3.vxw", "role": "micro", "name": "cave_spike_down3",  "pos": [-5.60, 6.65, 6.30], "rot": -15.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": false, "scale": 2.000 },
-    { "file": "micro/dripstone_up_a.vxw", "role": "micro", "name": "dripstone_up_a",  "pos": [-5.60, 5.10, 7.50], "rot": 10.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": false, "scale": 2.000 },
-    { "file": "micro/dripstone_up_b.vxw", "role": "micro", "name": "dripstone_up_b",  "pos": [-7.00, 5.10, 7.70], "rot": -25.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": false, "scale": 2.000 },
-    { "file": "micro/dripstone_down_a.vxw", "role": "micro", "name": "dripstone_down_a",  "pos": [-5.60, 6.65, 7.50], "rot": 10.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": false, "scale": 2.000 },
-    { "file": "micro/dripstone_down_b.vxw", "role": "micro", "name": "dripstone_down_b",  "pos": [-7.00, 6.65, 7.70], "rot": -25.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": false, "scale": 2.000 },
-    { "file": "micro/isle_windmill_rotor.vxw", "role": "micro", "name": "isle_windmill_rotor",  "pos": [16.34, 6.47, -2.79], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "spin 0 0 1 28" },
-    { "file": "micro/isle_sheep_1.vxw", "role": "micro", "name": "isle_sheep_1",  "pos": [4.75, 2.40, -10.58], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "grazer 0.18 2.5 0.5", "meshSource": "micro/isle_sheep_from_voxels.stl", "meshUp": "y" },
-    { "file": "micro/isle_sheep_2.vxw", "role": "micro", "name": "isle_sheep_2",  "pos": [5.75, 2.80, -5.08], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "grazer 0.16 2.5 0.5", "meshSource": "micro/isle_sheep_from_voxels.stl", "meshUp": "y" },
-    { "file": "micro/isle_sheep_3.vxw", "role": "micro", "name": "isle_sheep_3",  "pos": [-1.25, 1.70, -3.58], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "grazer 0.17 2.0 0.5", "meshSource": "micro/isle_sheep_from_voxels.stl", "meshUp": "y" },
-    { "file": "micro/isle_goat_1.vxw", "role": "micro", "name": "isle_goat_1",  "pos": [-17.19, 1.10, -12.03], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "grazer 0.24 2.5 0.45", "meshSource": "micro/isle_goat_from_voxels.stl", "meshUp": "y" },
-    { "file": "micro/isle_goat_2.vxw", "role": "micro", "name": "isle_goat_2",  "pos": [3.81, 3.10, 4.47], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "grazer 0.22 3.0 0.45", "meshSource": "micro/isle_goat_2_from_voxels.stl", "meshUp": "y" },
-    { "file": "micro/isle_crab_1.vxw", "role": "micro", "name": "isle_crab_1",  "pos": [-6.23, -0.30, -26.65], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "scuttle 0.14 1.0" },
-    { "file": "micro/isle_crab_2.vxw", "role": "micro", "name": "isle_crab_2",  "pos": [13.77, 0.10, -24.85], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "scuttle 0.11 1.4" },
-    { "file": "micro/isle_crab_3.vxw", "role": "micro", "name": "isle_crab_3",  "pos": [-14.23, 0.20, -23.35], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "scuttle 0.12 1.2" },
-    { "file": "micro/isle_gull_1.vxw", "role": "micro", "name": "isle_gull_1",  "pos": [26.26, 21.50, -5.45], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "soar 8.0 4.2 20" },
-    { "file": "micro/isle_gull_2.vxw", "role": "micro", "name": "isle_gull_2",  "pos": [26.26, 17.50, -5.45], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "soar 11.0 4.8 200" },
-    { "file": "micro/isle_gull_3.vxw", "role": "micro", "name": "isle_gull_3",  "pos": [0.26, 9.00, -29.45], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "soar 7.0 3.8 90" },
-    { "file": "micro/isle_gull_4.vxw", "role": "micro", "name": "isle_gull_4",  "pos": [39.26, 13.00, -42.45], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "soar 7.5 4.0 300" },
-    { "file": "micro/isle_gull_5.vxw", "role": "micro", "name": "isle_gull_5",  "pos": [-14.74, 10.50, -19.45], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "soar 8.5 4.0 140" }
-  ],
-  "wind": { "strength": 1.0, "heading": 20 },
-  "furMaterials": [21, 31, 32, 33],
-  "lamps": { "reach": 2.0, "body": 0.45, "day": 0.1 },
-  "lights": [
+ "version": 1,
+ "layers": [
+  {
+   "file": "ai_edits.vxw",
+   "role": "object",
+   "name": "ai_edits",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "isle_cave_drips.vxw",
+   "role": "object",
+   "name": "isle_cave_drips",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "cave_bedroom_shell.vxw",
+   "role": "object",
+   "name": "cave_bedroom_shell",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": false
+  },
+  {
+   "file": "cave_bedroom_furniture.vxw",
+   "role": "object",
+   "name": "cave_bedroom_furniture",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": false
+  },
+  {
+   "file": "isle_genhouse.vxw",
+   "role": "object",
+   "name": "isle_genhouse",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "landscape.vxw",
+   "role": "landscape",
+   "name": "landscape",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "path_lighthouse_barn.vxw",
+   "role": "object",
+   "name": "path_lighthouse_barn",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "path_gravel_to_selected.vxw",
+   "role": "object",
+   "name": "path_gravel_to_selected",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "isle_palms.vxw",
+   "role": "object",
+   "name": "isle_palms",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "isle_interiors.vxw",
+   "role": "object",
+   "name": "isle_interiors",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "isle_jungle.vxw",
+   "role": "object",
+   "name": "isle_jungle",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "isle_house.vxw",
+   "role": "object",
+   "name": "isle_house",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "isle_barn.vxw",
+   "role": "object",
+   "name": "isle_barn",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "isle_windmill.vxw",
+   "role": "object",
+   "name": "isle_windmill",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "isle_sailing.vxw",
+   "role": "object",
+   "name": "isle_sailing",
+   "pos": [
+    5.0,
+    -0.5,
+    -31.3
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "isle_rowboat.vxw",
+   "role": "object",
+   "name": "isle_rowboat",
+   "pos": [
+    -7.0,
+    1.6,
+    1.6
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "isle_forest.vxw",
+   "role": "object",
+   "name": "isle_forest",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "isle_rocks.vxw",
+   "role": "object",
+   "name": "isle_rocks",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "isle_lighthouse.vxw",
+   "role": "object",
+   "name": "isle_lighthouse",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "isle_jetty.vxw",
+   "role": "object",
+   "name": "isle_jetty",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "isle_driftwood.vxw",
+   "role": "object",
+   "name": "isle_driftwood",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "micro/isle_genhouse_door.vxw",
+   "role": "micro",
+   "name": "isle_genhouse_door",
+   "pos": [
+    13.5,
+    2.68,
+    -5.7
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "micro/isle_genhouse_gauge.vxw",
+   "role": "micro",
+   "name": "isle_genhouse_gauge",
+   "pos": [
+    14.8,
+    5.29,
+    -5.47
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "micro/isle_genhouse_gear.vxw",
+   "role": "micro",
+   "name": "isle_genhouse_gear",
+   "pos": [
+    11.8,
+    3.6,
+    -6.93
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "behaviour": "spin 0 0 1 30"
+  },
+  {
+   "file": "micro/isle_genhouse_flywheel.vxw",
+   "role": "micro",
+   "name": "isle_genhouse_flywheel",
+   "pos": [
+    12.45,
+    3.15,
+    -6.38
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "behaviour": "spin 1 0 0 70"
+  },
+  {
+   "file": "micro/isle_lamp.vxw",
+   "role": "micro",
+   "name": "isle_lamp",
+   "pos": [
+    28.0,
+    0.3,
+    -16.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "scale": 2.0,
+   "meshSource": "models/isle_lamp.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/isle_vase.vxw",
+   "role": "micro",
+   "name": "isle_vase",
+   "pos": [
+    30.0,
+    1.1,
+    -10.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "scale": 2.0,
+   "meshSource": "models/isle_vase.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/isle_lamp_barn.vxw",
+   "role": "micro",
+   "name": "isle_lamp_barn",
+   "pos": [
+    -8.5,
+    2.5,
+    -7.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "scale": 2.0,
+   "meshSource": "models/isle_lamp_barn.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/isle_lamp_jetty.vxw",
+   "role": "micro",
+   "name": "isle_lamp_jetty",
+   "pos": [
+    -2.8,
+    0.5,
+    -23.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "scale": 2.0,
+   "meshSource": "models/isle_lamp.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/isle_vase_house.vxw",
+   "role": "micro",
+   "name": "isle_vase_house",
+   "pos": [
+    -12.0,
+    2.0,
+    -10.5
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "scale": 2.0,
+   "meshSource": "models/isle_vase_house.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/cave_spike_up.vxw",
+   "role": "micro",
+   "name": "cave_spike_up",
+   "pos": [
+    -9.2,
+    5.1,
+    6.2
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": false,
+   "scale": 2.0
+  },
+  {
+   "file": "micro/cave_spike_down.vxw",
+   "role": "micro",
+   "name": "cave_spike_down",
+   "pos": [
+    -9.2,
+    6.65,
+    6.2
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": false,
+   "scale": 2.0
+  },
+  {
+   "file": "micro/cave_spike_up2.vxw",
+   "role": "micro",
+   "name": "cave_spike_up2",
+   "pos": [
+    -9.0,
+    5.1,
+    7.5
+   ],
+   "rot": 20.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": false,
+   "scale": 2.0
+  },
+  {
+   "file": "micro/cave_spike_up3.vxw",
+   "role": "micro",
+   "name": "cave_spike_up3",
+   "pos": [
+    -5.6,
+    5.1,
+    6.3
+   ],
+   "rot": -15.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": false,
+   "scale": 2.0
+  },
+  {
+   "file": "micro/cave_spike_down2.vxw",
+   "role": "micro",
+   "name": "cave_spike_down2",
+   "pos": [
+    -9.0,
+    6.65,
+    7.5
+   ],
+   "rot": 20.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": false,
+   "scale": 2.0
+  },
+  {
+   "file": "micro/cave_spike_down3.vxw",
+   "role": "micro",
+   "name": "cave_spike_down3",
+   "pos": [
+    -5.6,
+    6.65,
+    6.3
+   ],
+   "rot": -15.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": false,
+   "scale": 2.0
+  },
+  {
+   "file": "micro/dripstone_up_a.vxw",
+   "role": "micro",
+   "name": "dripstone_up_a",
+   "pos": [
+    -5.6,
+    5.1,
+    7.5
+   ],
+   "rot": 10.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": false,
+   "scale": 2.0
+  },
+  {
+   "file": "micro/dripstone_up_b.vxw",
+   "role": "micro",
+   "name": "dripstone_up_b",
+   "pos": [
+    -7.0,
+    5.1,
+    7.7
+   ],
+   "rot": -25.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": false,
+   "scale": 2.0
+  },
+  {
+   "file": "micro/dripstone_down_a.vxw",
+   "role": "micro",
+   "name": "dripstone_down_a",
+   "pos": [
+    -5.6,
+    6.65,
+    7.5
+   ],
+   "rot": 10.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": false,
+   "scale": 2.0
+  },
+  {
+   "file": "micro/dripstone_down_b.vxw",
+   "role": "micro",
+   "name": "dripstone_down_b",
+   "pos": [
+    -7.0,
+    6.65,
+    7.7
+   ],
+   "rot": -25.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": false,
+   "scale": 2.0
+  },
+  {
+   "file": "micro/isle_windmill_rotor.vxw",
+   "role": "micro",
+   "name": "isle_windmill_rotor",
+   "pos": [
+    16.34,
+    6.47,
+    -2.79
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "behaviour": "spin 0 0 1 28"
+  },
+  {
+   "file": "micro/isle_sheep_1.vxw",
+   "role": "micro",
+   "name": "isle_sheep_1",
+   "pos": [
+    4.75,
+    2.4,
+    -10.58
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "behaviour": "grazer 0.18 2.5 0.5",
+   "meshSource": "micro/isle_sheep_from_voxels.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/isle_sheep_2.vxw",
+   "role": "micro",
+   "name": "isle_sheep_2",
+   "pos": [
+    5.75,
+    2.8,
+    -5.08
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "behaviour": "grazer 0.16 2.5 0.5",
+   "meshSource": "micro/isle_sheep_from_voxels.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/isle_sheep_3.vxw",
+   "role": "micro",
+   "name": "isle_sheep_3",
+   "pos": [
+    -1.25,
+    1.7,
+    -3.58
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "behaviour": "grazer 0.17 2.0 0.5",
+   "meshSource": "micro/isle_sheep_from_voxels.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/isle_goat_1.vxw",
+   "role": "micro",
+   "name": "isle_goat_1",
+   "pos": [
+    -17.19,
+    1.1,
+    -12.03
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "behaviour": "grazer 0.24 2.5 0.45",
+   "meshSource": "micro/isle_goat_from_voxels.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/isle_goat_2.vxw",
+   "role": "micro",
+   "name": "isle_goat_2",
+   "pos": [
+    3.81,
+    3.1,
+    4.47
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "behaviour": "grazer 0.22 3.0 0.45",
+   "meshSource": "micro/isle_goat_2_from_voxels.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/isle_crab_1.vxw",
+   "role": "micro",
+   "name": "isle_crab_1",
+   "pos": [
+    -6.23,
+    -0.3,
+    -26.65
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "behaviour": "scuttle 0.14 1.0"
+  },
+  {
+   "file": "micro/isle_crab_2.vxw",
+   "role": "micro",
+   "name": "isle_crab_2",
+   "pos": [
+    13.77,
+    0.1,
+    -24.85
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "behaviour": "scuttle 0.11 1.4"
+  },
+  {
+   "file": "micro/isle_crab_3.vxw",
+   "role": "micro",
+   "name": "isle_crab_3",
+   "pos": [
+    -14.23,
+    0.2,
+    -23.35
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "behaviour": "scuttle 0.12 1.2"
+  },
+  {
+   "file": "micro/isle_gull_1.vxw",
+   "role": "micro",
+   "name": "isle_gull_1",
+   "pos": [
+    26.26,
+    21.5,
+    -5.45
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "behaviour": "soar 8.0 4.2 20"
+  },
+  {
+   "file": "micro/isle_gull_2.vxw",
+   "role": "micro",
+   "name": "isle_gull_2",
+   "pos": [
+    26.26,
+    17.5,
+    -5.45
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "behaviour": "soar 11.0 4.8 200"
+  },
+  {
+   "file": "micro/isle_gull_3.vxw",
+   "role": "micro",
+   "name": "isle_gull_3",
+   "pos": [
+    0.26,
+    9.0,
+    -29.45
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "behaviour": "soar 7.0 3.8 90"
+  },
+  {
+   "file": "micro/isle_gull_4.vxw",
+   "role": "micro",
+   "name": "isle_gull_4",
+   "pos": [
+    39.26,
+    13.0,
+    -42.45
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "behaviour": "soar 7.5 4.0 300"
+  },
+  {
+   "file": "micro/isle_gull_5.vxw",
+   "role": "micro",
+   "name": "isle_gull_5",
+   "pos": [
+    -14.74,
+    10.5,
+    -19.45
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "behaviour": "soar 8.5 4.0 140"
+  }
+ ],
+ "wind": {
+  "strength": 1.0,
+  "heading": 20
+ },
+ "furMaterials": [
+  21,
+  31,
+  32,
+  33
+ ],
+ "lamps": {
+  "reach": 2.0,
+  "body": 0.45,
+  "day": 0.1
+ },
+ "lights": [
   {
    "pos": [
-    27.95,
-    15.8,
-    -16.45
+    27.0,
+    17.1,
+    -7.6
    ],
    "color": [
     1.0,
@@ -77,7 +842,7 @@
   {
    "pos": [
     -1.6,
-    2.7,
+    2.9,
     -23.9
    ],
    "color": [
@@ -129,52 +894,164 @@
    ],
    "radius": 3.6,
    "intensity": 1.3
-  },
-  {
-   "pos": [
-    17.95,
-    3.2,
-    -2.0
-   ],
-   "color": [
-    1.0,
-    0.7,
-    0.4
-   ],
-   "radius": 3.2,
-   "intensity": 1.2
   }
  ],
-  "textures": [
-    { "file": "textures/isle_steam_plate.png", "mat": 25, "scale": 1.2 },
-    { "file": "textures/isle_steam_brass.png", "mat": 26, "scale": 0.8 },
-    { "file": "textures/isle_steam_iron.png", "mat": 27, "scale": 0.9 },
-    { "file": "textures/isle_steam_copper.png", "mat": 28, "scale": 0.8 },
-    { "file": "textures/isle_steam_roof.png", "mat": 29, "scale": 1.6 },
-    { "file": "textures/isle_steam_floor.png", "mat": 30, "scale": 0.8 },
-    { "file": "textures/isle_goat_tan.png", "mat": 31, "scale": 0.4 },
-    { "file": "textures/isle_goat_cream.png", "mat": 32, "scale": 0.4 },
-    { "file": "textures/isle_goat_brown.png", "mat": 33, "scale": 0.4 },
-    { "file": "textures/isle_sheep_skin.png", "mat": 34, "scale": 0.3 },
-    { "file": "textures/isle_volcanic_stone.png", "mat": 35, "scale": 0.60 },
-    { "file": "textures/dark_green_grass_dense_natural_meadow_topdown_vie_1_seamless.png", "mat": 0, "scale": 2.60, "card": "nandina" },
-    { "file": "textures/coastal_grass_sandy_soil_sparse_green_tufts_beach__1_seamless.png", "mat": 1, "scale": 2.60, "card": "nandina" },
-    { "file": "textures/soil_dark.png", "mat": 2, "scale": 1.80 },
-    { "file": "textures/fine_beach_sand_pale_golden_smooth_coastal_1.png", "mat": 3, "scale": 0.90 },
-    { "file": "textures/gravel.png", "mat": 4, "scale": 1.20 },
-    { "file": "textures/concrete_grey.png", "mat": 5, "scale": 1.20 },
-    { "file": "textures/dark_walnut_wood_seamless.png", "mat": 6, "scale": 1.00 },
-    { "file": "textures/brick_red.png", "mat": 7, "scale": 0.90 },
-    { "file": "textures/dark_green_grass_dense_natural_meadow_topdown_vie_1_seamless.png", "mat": 8, "scale": 2.00, "card": "jungle" },
-    { "file": "textures/isle_gravel.png", "mat": 15, "scale": 0.90 },
-    { "file": "textures/snow_highres.jpeg", "mat": 16, "scale": 1.00 },
-    { "file": "textures/bark_brown.png", "mat": 17, "scale": 0.40 },
-    { "file": "textures/green_moss_soft_organic_dense_growth_1_seamless.png", "mat": 18, "scale": 0.40 },
-    { "file": "textures/thatch_straw_prepared.png", "mat": 19, "scale": 0.60 },
-    { "file": "textures/grey_stone_smooth_seamless.png", "mat": 20, "scale": 1.00 },
-    { "file": "textures/fur.jpeg", "mat": 21, "scale": 0.50 },
-    { "file": "textures/fine_beach_sand_pale_golden_smooth_coastal_1.png", "mat": 22, "scale": 0.50 },
-    { "file": "textures/gravel.png", "mat": 23, "scale": 1.20 }
-  ],
-  "ui":{ "camX": -13, "camY": 7, "camZ": 7, "camYaw": 0, "camPitch": -10.5, "uiFontScale": 2 }
+ "textures": [
+  {
+   "file": "textures/isle_steam_plate.png",
+   "mat": 25,
+   "scale": 1.2
+  },
+  {
+   "file": "textures/isle_steam_brass.png",
+   "mat": 26,
+   "scale": 0.8
+  },
+  {
+   "file": "textures/isle_steam_iron.png",
+   "mat": 27,
+   "scale": 0.9
+  },
+  {
+   "file": "textures/isle_steam_copper.png",
+   "mat": 28,
+   "scale": 0.8
+  },
+  {
+   "file": "textures/isle_steam_roof.png",
+   "mat": 29,
+   "scale": 1.6
+  },
+  {
+   "file": "textures/isle_steam_floor.png",
+   "mat": 30,
+   "scale": 0.8
+  },
+  {
+   "file": "textures/isle_goat_tan.png",
+   "mat": 31,
+   "scale": 0.4
+  },
+  {
+   "file": "textures/isle_goat_cream.png",
+   "mat": 32,
+   "scale": 0.4
+  },
+  {
+   "file": "textures/isle_goat_brown.png",
+   "mat": 33,
+   "scale": 0.4
+  },
+  {
+   "file": "textures/isle_sheep_skin.png",
+   "mat": 34,
+   "scale": 0.3
+  },
+  {
+   "file": "textures/isle_volcanic_stone.png",
+   "mat": 35,
+   "scale": 0.6
+  },
+  {
+   "file": "textures/dark_green_grass_dense_natural_meadow_topdown_vie_1_seamless.png",
+   "mat": 0,
+   "scale": 2.6,
+   "card": "nandina"
+  },
+  {
+   "file": "textures/coastal_grass_sandy_soil_sparse_green_tufts_beach__1_seamless.png",
+   "mat": 1,
+   "scale": 2.6,
+   "card": "nandina"
+  },
+  {
+   "file": "textures/soil_dark.png",
+   "mat": 2,
+   "scale": 1.8
+  },
+  {
+   "file": "textures/fine_beach_sand_pale_golden_smooth_coastal_1.png",
+   "mat": 3,
+   "scale": 0.9
+  },
+  {
+   "file": "textures/gravel.png",
+   "mat": 4,
+   "scale": 1.2
+  },
+  {
+   "file": "textures/concrete_grey.png",
+   "mat": 5,
+   "scale": 1.2
+  },
+  {
+   "file": "textures/dark_walnut_wood_seamless.png",
+   "mat": 6,
+   "scale": 1.0
+  },
+  {
+   "file": "textures/brick_red.png",
+   "mat": 7,
+   "scale": 0.9
+  },
+  {
+   "file": "textures/dark_green_grass_dense_natural_meadow_topdown_vie_1_seamless.png",
+   "mat": 8,
+   "scale": 2.0,
+   "card": "jungle"
+  },
+  {
+   "file": "textures/isle_gravel.png",
+   "mat": 15,
+   "scale": 0.9
+  },
+  {
+   "file": "textures/snow_highres.jpeg",
+   "mat": 16,
+   "scale": 1.0
+  },
+  {
+   "file": "textures/bark_brown.png",
+   "mat": 17,
+   "scale": 0.4
+  },
+  {
+   "file": "textures/green_moss_soft_organic_dense_growth_1_seamless.png",
+   "mat": 18,
+   "scale": 0.4
+  },
+  {
+   "file": "textures/thatch_straw_prepared.png",
+   "mat": 19,
+   "scale": 0.6
+  },
+  {
+   "file": "textures/grey_stone_smooth_seamless.png",
+   "mat": 20,
+   "scale": 1.0
+  },
+  {
+   "file": "textures/fur.jpeg",
+   "mat": 21,
+   "scale": 0.5
+  },
+  {
+   "file": "textures/fine_beach_sand_pale_golden_smooth_coastal_1.png",
+   "mat": 22,
+   "scale": 0.5
+  },
+  {
+   "file": "textures/gravel.png",
+   "mat": 23,
+   "scale": 1.2
+  }
+ ],
+ "ui": {
+  "camX": -13,
+  "camY": 7,
+  "camZ": 7,
+  "camYaw": 0,
+  "camPitch": -10.5,
+  "uiFontScale": 2
+ }
 }

@@ -51,6 +51,10 @@ TARGETS = {
     "plaster": (204, 194, 179),     # mat 20 (palette 0.80,0.76,0.70)
     "lava_rock": (52, 42, 38),      # mat 9: cooled basalt (the emissive term
                                     #       carries the orange glow)
+    # mat 31 - the LighthouseIsle volcanic edifice (bound in its world.json).
+    # A dark grey-brown basalt; the slot is a palette placeholder, so the photo
+    # carries the whole look and there is no palette colour to protect.
+    "volcanic_stone": (78, 74, 70),
     "slot_23": (128, 128, 128),  # mat 23 (placeholder slot)
     "slot_24": (128, 128, 128),  # mat 24 (placeholder slot)
     "slot_25": (128, 128, 128),  # mat 25 (placeholder slot)

@@ -2131,7 +2131,7 @@ void SplatPass::record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D
     if (m_paramsBuf.mapped) {
         glm::vec4 words[3] = { params,
                                glm::vec4(m_radiusScale, opacity, depthTol, edgeStart),
-                               glm::vec4(sealAlpha, oitWeight, 0.0f, 0.0f) };
+                               glm::vec4(sealAlpha, oitWeight, m_shadowFade, 0.0f) };
         memcpy(m_paramsBuf.mapped, words, sizeof(words));
     }
     // brush hover preview feed (fragment tint of the splats the edit brush

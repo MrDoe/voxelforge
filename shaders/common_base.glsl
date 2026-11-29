@@ -208,6 +208,27 @@ float causticAt(vec2 xz, float t)
     return pow(clamp((a * 0.6 + b * 0.4) * 0.5 + 0.5, 0.0, 1.0), 4.0);
 }
 
+// Animated wave normal shared by the splat and SVO water paths. Four
+// travelling directional waves plus a fine chop layer. The phase advances
+// with the clock's real seconds (pc.misc.y), so a world point actually moves
+// between frames instead of shimmering in place. Pure function of (p, t);
+// both backends must call THIS, never a private copy that can drift.
+vec3 waterRippleN(vec3 p)
+{
+    float t = pc.misc.y;
+    vec2 q = p.xz;
+    float a1 = dot(q, vec2(0.36, 0.11)) + t * 0.90;
+    float a2 = dot(q, vec2(-0.19, 0.31)) + t * 0.72;
+    float a3 = dot(q, vec2(0.74, -0.42)) + t * 1.70;
+    float a4 = dot(q, vec2(-0.85, -0.23)) + t * 2.30;
+    float chop = dot(q, vec2(2.1, 1.3)) + t * 3.60;
+    float nx = 0.11 * cos(a1) - 0.07 * cos(a2) + 0.03 * cos(a3)
+             + 0.02 * cos(a4) + 0.008 * cos(chop);
+    float nz = 0.04 * cos(a1) + 0.10 * cos(a2) - 0.035 * cos(a3)
+             + 0.015 * cos(a4) + 0.006 * cos(chop);
+    return normalize(vec3(nx, 1.0, nz));
+}
+
 
 // ---- optional PNG texture atlas (opt-in via world.json "textures") --------
 // Material-indexed photo textures sampled triplanar in world space. A material

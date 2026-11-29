@@ -16,5 +16,5 @@ teleport 1.0 0.0 -26.0
 wait 0.5
 lookat 1.6 0.0 -25.2
 dig 1
-expect resource turf 130
+expect resource sand 130
 expect light 27.05 17.5 -4.95 2.5

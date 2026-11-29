@@ -1,153 +1,174 @@
-# Testing & verification
+# Testing
 
-Tests are **opt-in groups**. Never run a bare `ctest --test-dir build` or look
-for an all-tests target: the group gate makes those invocations skip every
-check. Build once, then run only the smallest group that covers the change:
+Voxelforge's tests are split into **groups**. You run only the group that
+covers what you changed. This page tells you which group to pick, what each
+group checks, and what a failure usually means.
+
+## The short version
 
 ```sh
-ninja -C build
-ninja -C build test-surfel       # surfelize.cpp / surfel geometry
-ninja -C build test-live-edit    # ChunkStore, brushes, live GPU patches
-ninja -C build test-visual       # render/camera/shader visual acceptance
-ninja -C build test-store        # store foundations and rebuild invariants
-ninja -C build test-world        # layered world / SVO / records
-ninja -C build test-unit         # broad CPU-only change; still not all render gates
-ninja -C build test-preview      # brush hover preview only (fastest useful gate)
+ninja -C build                 # build first
+ninja -C build test-<group>    # then run the smallest covering group
 ```
 
-Additional focused groups are `test-effects` (SSAO), `test-textures`,
-`test-fog`, and `test-smoke` (the short cross-area profile; `test-fast` is a
-compatibility alias). The `visual` and `surfel` groups include the GPU
-`--selftest` check. Choose more than one group only when the changed files
-cross those boundaries.
+- **Never run bare `ctest`** and don't look for a "run everything" target.
+  Every test is gated by `tests/group_gate.py`, so a bare `ctest` skips all
+  of them, and there is deliberately no `test-all`.
+- Tests that load a world need the baked terrain. After a fresh checkout, run
+  `ninja -C build world` once.
+- While iterating on unit tests, you can run a filter directly, for example
+  `./build/vf_tests --test-case="chunk*"`. That doesn't replace running the
+  group.
 
-`vf_tests` does **not** depend on the bake target — but every field-consuming
-test aborts at runtime with `run 'ninja -C build world' first` when assets are
-missing. After a clean checkout: `ninja -C build && ninja -C build world`.
+### Which group do I run?
 
-## Unit suites (`tests/*.cpp`, binary `vf_tests`, doctest)
-
-| file | covers |
+| You changed… | Run |
 |---|---|
-| `test_authoring.cpp` | authoring primitives (capsule, ellipsoid, coneY, smin), stamp hit/pocket/conservative-distance semantics, analytic object SDFs (fence/alpaca parts) — the baked object layers were removed, so no field cross-checks remain there |
-| `test_camera.cpp` | basis orthonormality, pitch clamp/yaw monotonicity, movement key handling |
-| `test_chat_tools.cpp` | tool-name normalization onto canonical tools, alias defaults, explicit-arg preservation, stamp cell parsing, JSON extractor tolerance, Ollama *and* OpenAI-shaped tool-call parsing, content-embedded calls |
-| `test_editable.cpp` | `importLayer` stamps a foreign layer at the anchor, dedupes, rejects bad meta, clips out-of-bounds |
-| `test_picking.cpp` | rayPick vs terrain from the hero camera, straight-down top-cell match, object-layer picking by material, bottom-center anchor contract |
-| `test_store.cpp` | canonical chunk index round-trip; `ChunkStore` adoption from the synthesized pools vs the `VoxelField` oracle (sign + object flag, tolerating one-voxel SDF quantisation); clear/set/paint edits + local SDF band; Smooth relaxation (terrain spike/pit, object bump collapse, notch fill, wall/post/staircase preservation, convergence, terrain/object ownership, high live-top lookup, non-finite input rejection); localized rebuild == full rebuild (byte-exact) and surface-density preservation; rebuilt octree pool traversal (sign match vs canonical) and store-based chunk surfels; VXW v2 overlay serialize/save/load round trips; deterministic adoption |
-| `test_world.cpp` | layered world SVO synthesis sparsity/determinism, `VoxelField` sign vs analytic probes |
-| `test_worldfile.cpp` | VXW v1 + v2 section round trips (records, legacy arrays, opaque store section preserved on rewrite), CRC/magic corruption rejection, manifest roundtrip + layered dedupe, record-only layers are valid VXW, placement Euler/local-axis roundtrips |
+| brush hover preview (tint, depth marker) | `test-preview` (the fastest useful gate) |
+| `ChunkStore`, stamps, undo, overlay | `test-store`, then `test-live-edit` |
+| `surfelize.cpp`, surfel geometry or size | `test-surfel` |
+| layer merge, SVO build, `.vxw` reading/writing | `test-world` |
+| shaders, camera, scene geometry | `test-visual` |
+| app CLI, sidebar logic, gizmos, OpenCode client | `test-app` |
+| `vf_mcp` tools or the intent bridge | `test-mcp` |
+| micro objects | `test-micro` |
+| fur cards | `test-fur` |
+| SSAO, SSR, post effects | `test-effects` |
+| material textures | `test-textures` |
+| volumetric fog | `test-fog` |
+| night lighting | `test-night` |
+| broad CPU-only change | `test-unit` |
+| just want a quick sanity check | `test-smoke` (`test-fast` is an alias) |
 
-## `visual_check` (`tests/visual_check.py`)
+Run more than one group only when your change crosses those areas.
 
-Headless regression guard, stdlib-only PPM analysis. Renders three canonical
-shots at 480×270 via `--shot`:
+> **Known failures:** `test-live-edit` has known-red `object_smooth` and
+> `object undo` checks on the shipped LakesideHamlet (see `AGENTS.md`). A
+> different number of failures there doesn't mean you fixed something.
 
-| shot | camera |
+## All groups
+
+| Group | Contains |
+|---|---|
+| `test-unit` | every doctest case in `vf_tests` |
+| `test-app` | app-side unit tests (CLI, sidebar, gizmo math, OpenCode client) |
+| `test-surfel` | surfel unit tests, the visual check, the GPU self-test |
+| `test-store` | store unit tests plus the fast live-edit check |
+| `test-world` | world and `.vxw` unit tests |
+| `test-mcp` | `mcp_v2_check`, `mcp_selector_check`, `mcp_view_check` |
+| `test-live-edit` | store unit tests, the full live-edit check, the box-select check |
+| `test-preview` | `live_edit_check.py --only preview` (renders its own baseline) |
+| `test-visual` | visual check, G-buffer check, 3DGS check, micro and fur checks, GPU self-test |
+| `test-micro` | `micro_check.py` and `fur_check.py` |
+| `test-fur` | `fur_check.py` |
+| `test-effects` | SSAO check, reflection check |
+| `test-textures` | texture check, reflection check |
+| `test-fog` | fog check |
+| `test-night` | night check (separate thresholds; two extra world loads, so not in smoke) |
+| `test-smoke` | the fast variant of each area |
+
+`ctest -N` lists every individual test, but they only run through a group.
+
+## Rules for test runs
+
+- **Protect your edits.** Any run that stamps the world rewrites the active
+  scenery's `runtime_edits.vxw` unless `VF_OVERLAY_PATH` points elsewhere.
+  The test scripts set it; do the same for your own scratch renders.
+- **Restore manifests.** The app rewrites `world.json` from its layer list.
+  A test that toggles layers must restore it; check with `git diff scenery/`.
+- **Judge images by numbers.** The gates compare pixels. To look at a PPM
+  without a viewer:
+  `python3 .opencode/skills/voxel-object/scripts/ascii_view.py <ppm> 96 40`.
+- Screenshots meant for people go in `tests/screenshots/`. Scratch renders go
+  in `/tmp`.
+
+## What the main gates check
+
+### Unit tests (`vf_tests`, doctest)
+
+| File | Covers |
+|---|---|
+| `test_store.cpp` | store adoption vs. the field; set/clear/paint; Smooth behaviour; partial rebuild == full rebuild; rebuilt octree validity; overlay save/load round trips |
+| `test_world.cpp` | SVO synthesis sparsity and determinism; field vs. expected shapes |
+| `test_worldfile.cpp` | `.vxw` v1/v2 round trips; corruption rejection; manifest round trip; placement maths |
+| `test_surfelize.cpp` | surfel generation |
+| `test_editable.cpp` | `ai_edits` writer: import, dedupe, bounds |
+| `test_picking.cpp` | mouse-ray picking and the bottom-centre anchor rule |
+| `test_camera.cpp` | camera basis, pitch clamp, movement keys |
+| `test_box_select.cpp`, `test_selector.cpp` | box selection and the shared region selector |
+| `test_collision.cpp`, `test_micro.cpp` | world collision; micro objects |
+| `test_mcp_tools.cpp`, `test_mcp_builders.cpp` | `vf_mcp` tool logic |
+| `test_chat_tools.cpp` | fuzzy tool-name matching and tool-call parsing |
+| `test_authoring.cpp` | SDF primitives and stamp semantics |
+| `test_app_*.cpp` | CLI parsing, sidebar logic, gizmo maths, OpenCode client |
+
+### `visual_check.py`
+
+Renders three fixed views at 480 × 270 and checks each one:
+
+| Shot | Camera |
 |---|---|
 | hero | `-16 6.5 -14 → 6.5 0.8 11` |
 | house | `2.5 1.3 6.0 → 6.8 1.0 12.2` |
 | water | `8.5 0.6 8.2 → 4.5 -1.1 6.8` |
 
-Assertions per canonical shot (one batched load, 900 s timeout):
+- geometry covers **3–98.5 %** of the frame;
+- fewer than **5 %** near-black pixels (luma < 30) inside the silhouette,
+  which catches objects that render hollow;
+- the top eighth of the frame is mostly blue sky.
 
-- geometry coverage (non-sky pixels) within **3–98.5 %**;
-- near-black pixels (lum < 30) inside the silhouette **< 5 %** — this is the
-  check that catches hollow-voxel regressions;
-- sky probe: top eighth of the frame >50 % blue-dominant (`b ≥ r`).
+It also renders layer-ownership debug views while rotating and moving
+`hamlet_cabin.vxw` in preview. Only the selected object may change, the
+trackball and move handles must hit-test correctly, and `world.json` must be
+byte-for-byte unchanged afterwards.
 
-The gate also renders two hero-camera `VF_SPLAT_DEBUG=16` ownership masks
-with `VF_TEST_ROTATE_LIVE=0,0,0` and `45,15,-10` targeting
-`hamlet_cabin.vxw`. It requires selected/other-object/terrain-water pixels in
-all three debug colours, then checks that the selected green mask changes
-while the other-object red mask remains fixed. This is the visual regression
-for exact `.vxw` provenance and selected-layer-only rotation. The same
-ownership renders set `VF_TEST_TRACKBALL_PROBE=1`; the app reports the
-projected AABB centre/radius, raw bounds/camera pose, and the three ring hit
-classes. The script independently projects those bounds with the camera basis,
-requires the centre to be inside the viewport and match within 0.75 px, and
-requires yaw/pitch/roll/centre to resolve to `1/2/3/0`. It also compares the
-terrain/water ownership class before/after and allows at most 1% edge motion.
-The preview hook must leave `assets/world.json` byte-for-byte unchanged.
-`VF_TEST_MOVE_LIVE="dx,dy,dz[,layer]"` is the corresponding preview-only
-selected-owner translation diagnostic; it never writes the manifest. With
-`VF_TEST_MOVE_PROBE=1`, the fast visual profile also asserts the three
-screen-space X/Y/Z handles resolve independently to 1/2/3.
+### `--selftest` (GPU self-test)
 
-## Selftest (`--selftest`)
+Renders 30 frames and applies the same coverage and sky checks, then prints
+a 3 × 3 grid of average colours to help diagnose a failure.
 
-GPU-side acceptance at frame 30: same coverage bounds (3–98.5 %), sky probe
-pixel at (15W/16, H/8) must be blue-ish, plus a 3×3 grid of average colors on
-stderr for quick diagnosis.
+### `live_edit_check.py`
 
-## `live_edit_check` (`tests/live_edit_check.py`)
+Renders a close view before and after a live edit (`VF_TEST_EDIT`) and
+checks that the change is visible but local (2–70 % of pixels), in both
+renderers where relevant:
 
-Live-edit (M1–M3) regression guard. Renders a close view at 480×270 and
-compares pairs — untouched vs one live store edit
-(`VF_TEST_EDIT="432,509,452,<mode>"`, the edit brush's live-store path):
-terrain anchor near the camera is edited, dirty chunks rebuild, their surfels
-are regenerated from the store and patched into the paged splat buffer, and
-the same chunks are patched into the chunk-local SVO buffers. Checks:
+- **Add, Delete, Paint** each produce a visible change, and an edited chunk
+  keeps its fine surface detail;
+- **Smooth** on an object logs `smooth object:` and changes a bounded area;
+- **hover preview** tints the affected surfels without editing;
+- **water:** a hole dug below the water level fills with water that matches
+  the river's colour, and a subtractive preview never tints the water;
+- **undo and Clear live edits** restore the original frame, and Clear
+  removes the overlay file;
+- every edited frame still passes the coverage, black-pixel and sky checks.
 
-- **raise** (Add) in `--mode splat` and `--mode svo`: the edited run logged
-  `live edit: … surfels …`;
-- **delete** and **paint** (splat): with `VF_MICRO=0` so the diff is the
-  geometry — the store-only brush modes must be visible, not just micro-disk
-  noise (a separate check runs the same edit with micros on/off and asserts a
-  live-patched chunk keeps its micro tail);
-- **smooth** can be exercised headlessly with
-  `VF_TEST_EDIT=x,y,z,smooth` and `VF_SMOOTH_STRENGTH=0..1`; the focused
-  `test_store` cases pin spike lowering, pit raising, terrain ownership,
-  object-column protection, object-bump collapse, notch fill, wall/post/
-  staircase preservation, and convergence (a second stamp is empty);
-- **object smooth** (full gate): a picked cabin surface cell renders through
-  the hero camera (`VF_EDIT_DIAM=4.0`) and must log `smooth object:` (the
-  surface-axis relaxation, never the terrain path) plus a bounded but visible
-  pixel diff;
-- **micro persistence**: the same edit run with `VF_MICRO` on must log
-  substantially more run surfels than with `VF_MICRO=0` (the live editor
-  regenerates the bake's deterministic children instead of dropping them);
-- **carve hover preview** (`VF_TEST_BRUSH`, no edit applied): the tint over
-  the affected splats must be visible and warm;
-- **water plane**: a 6 m ball delete in flat ground beside the river must read
-  as the fixed-level water plane (≥ 1 % of the frame changes vs the same edit
-  under `VF_SPLAT_NOWATER=1`, with the newly exposed pixels reading as water); a
-  carved channel that reaches the river must match the open water's mean colour
-  within 12/255 per channel (one level, one shader - a stale height texture used
-  to foam-wash it); a subtractive preview over open water must tint no
-  water-plane pixel (the carve-scoop A/B was dropped: the channel carve covers
-  the same path and `test_editable.cpp` pins the scoop geometry exactly);
-- **undo / Clear live edits**: a raise stroke saved to a temp overlay
-  (`VF_OVERLAY_PATH`) must dim the frame centre (mean luma ~51 vs ~92), undo
-  (`VF_TEST_UNDO`) and `VF_TEST_CLEAR` must restore it (≥ +20 luma, within 12 of
-  the untouched frame) and the cleared overlay file must be gone. Regression:
-  an emptied chunk's surfel patch was skipped, so the removed material kept
-  rendering;
-- every edited frame passes the pixel-diff bounds (visible, not frame-wide:
-  > 2 %, < 70 %), coverage (3–98.5 %), black-in-silhouette (<9 %) and
-  sky-probe checks.
+### Effect gates
 
-All runs set `VF_NO_OVERLAY=1` so a saved `assets/runtime_edits.vxw` from an
-interactive session cannot pollute the comparison.
+- **`ssao_check.py`:** with SSAO on, the sky is unchanged, land darkens by
+  0.1–9 %, and the raw AO term is active on solid pixels. It runs both
+  renderers on all three views.
+- **`reflection_check.py`:** builds a temporary scenery with a glossy floor,
+  a glowing panel and a wall. Reflections must appear in the open and be
+  blocked behind the wall. Authored point lights must have no effect.
+- **`fog_check.py`, `texture_check.py`, `night_check.py`:** fog, material
+  textures, and night-time thresholds (the daylight checks would wrongly fail
+  a correct night frame).
+- **`gbuffer_check.py`:** extra G-buffer outputs carry data but don't change
+  the final image.
+- **`dgs_check.py`:** 3DGS mode changes only silhouette edge pixels; splat
+  and SVO output stays identical.
+- **`micro_check.py`, `fur_check.py`:** micro objects render solid and in the
+  right place; fur stays on the object, with a fixed pose and zero noise
+  floor.
 
-## `ssao_check` (`tests/ssao_check.py`)
+### `mcp_view_check.py`
 
-World-scale SSAO regression guard (`ssao.comp` + `ssao_apply.comp`, H / bit 6;
-**off by default**, so the canonical `visual_check` shots never enable it).
-For each canonical shot (hero/house/water) and each backend
-(`--mode splat`, `--mode svo`) it renders three 480×270 frames:
-`VF_RENDER_FLAGS=31` (off), `=95` (SSAO on) and `=95 VF_SSAO_DEBUG=1` (raw AO
-view), all with `VF_NO_OVERLAY=1`. Checks:
+Starts a live headless app, calls `dig_cave` and requires an inline report
+within five seconds, one undo step and a saved overlay. It then exercises the
+other `view_*` tools.
 
-- sky-classified pixels are unchanged between off and on (mean darkening
-  ≤ 1 code, max ≤ 20): SSAO must never darken the sky or halo silhouettes;
-- non-sky mean luminance drops 0.1–9 % on the land shots (visible grounding,
-  no global dimming); the water shot may legitimately stay ≈ 0 (the water
-  plane is skipped on purpose);
-- near-black pixels inside the silhouette stay < 5 % with SSAO on;
-- on the land shots the debug frame's AO term fires on solid pixels
-  (mean > 0.01, p99 > 0.15, 0.5–90 % coverage above 0.1) and stays ≈ 0 on sky
-  pixels.
+## When a gate fails
 
 Env knobs: `VF_SSAO_STRENGTH` / `VF_SSAO_RADIUS` / `VF_SSAO_BLUR` /
 `VF_SSAO_DEBUG` (see `docs/rendering.md`).
@@ -219,10 +240,12 @@ Judge screenshots by pixel evidence only — never by asking a vision model.
 
 ## What to do when a gate fails
 
-| failure | likely cause |
+| Failure | Likely cause |
+
 |---|---|
-| unit_tests aborts "run 'ninja -C build world'" | assets missing/stale — bake |
-| visual_check black-in-silhouette spike | hollow objects / brick SDF regression — check recent synthesis or shader changes; slice the object |
-| selftest coverage out of range | camera sees all-sky or no-terrain: layer enable state or heightfield breakage |
-| determinism hash drift under VF_TRACE | unordered iteration crept into synthesis — chunk order must stay deterministic |
-| ImGui renders nothing | dynamic-rendering wrap lost in `frame/record_interactive.cpp` |
+| "run 'ninja -C build world'" | terrain not baked; run the bake |
+| too many black pixels inside the silhouette | objects rendering hollow, or an SVO/brick distance regression; slice the object with `vf_slice` |
+| self-test coverage out of range | the camera sees only sky or no terrain: a layer is disabled, or the height map is broken |
+| `VF_TRACE` hash changes between runs | something non-deterministic (unordered iteration) entered synthesis |
+| the sidebar draws nothing | the dynamic-rendering wrap around ImGui was lost in `frame/record_interactive.cpp` |
+| a failing line isn't in your change | stale object file: `touch` the source and rebuild |

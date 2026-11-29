@@ -34,6 +34,15 @@ fi
 echo "== terrain bake"
 "$BIN" "$SCENERY/heightmap.png" "$SCENERY/world.vxw"
 
+# `terrain` means TERRAIN ONLY. It used to fall through into the texture,
+# nature and mesh stages, so a "terrain" run re-authored every layer and
+# rewrote the manifest (measured 2026-11-29: isle_forest/jungle/interiors/
+# barn/sailing all changed). Stop here.
+if [[ "${1:-all}" == "terrain" ]]; then
+  echo "== terrain only: textures, nature layers and meshes left untouched"
+  exit 0
+fi
+
 echo "== textures (cached; needs network first time)"
 python3 tools/isle_textures.py
 

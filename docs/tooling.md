@@ -1,11 +1,17 @@
-# Tooling & CLI reference
+# Tooling and command-line reference
 
-## `voxelforge` CLI
+This page lists everything you can run: the editor's command-line flags and
+environment variables, the helper programs, the animation studio, the
+`start.sh` launcher, the build targets and the C++ language-server setup.
 
-Parsed in `src/app/cli/args.cpp` (`parseArgs`). Defaults: window 1600×900,
-sun elevation 34° / azimuth 238°, animtime 0.
+## `voxelforge`
 
-| flag | effect |
+Flags are parsed in `src/app/cli/args.cpp`. The window is 1600 × 900 by
+default.
+
+### Flags
+
+| Flag | Effect |
 |---|---|
 | `--selftest` | headless acceptance: render 30 frames, assert geometry coverage 3–97 % and blue sky probe; exit 0/1 |
 | `--smoke N` | run N frames headless (default 240), report avg/min/max ms |
@@ -22,11 +28,15 @@ sun elevation 34° / azimuth 238°, animtime 0.
 | `--new-game` | set the current save slot aside and start over (implies `--game`) |
 | `--windowed` | keep the game in a window; it otherwise opens in fullscreen. `--width` / `--height` imply it |
 
-Interactive defaults: reference camera `1.0,2.0,1.5 → 5.3,1.0,11.3` (house.jpeg view), TAA off (headless `--shot` never ran it; `N` re-enables).
+
+Without `--cam`, the camera starts from the scenery's saved `ui` camera, or
+from a built-in view over the pond toward the cabin.
 
 ### Environment variables
 
-| var | effect |
+**Everyday:**
+
+| Variable | Effect |
 |---|---|
 | `VF_LLM_URL`, `VF_LLM_MODEL` | chat backend (override the flags) |
 | `VF_PRESENT=immediate\|mailbox` | present mode. Default IMMEDIATE — MAILBOX deadlocks on NVIDIA+X11. |
@@ -53,202 +63,190 @@ Interactive defaults: reference camera `1.0,2.0,1.5 → 5.3,1.0,11.3` (house.jpe
 | `VF_GAME_SCRIPT=<file>` | drive the game from a script at a fixed 60 Hz (commands: `src/app/game/game_script.cpp`) |
 | `VF_AUDIO_VOLUME=0..1`, `VF_NO_AUDIO=1` | game sound volume, or no sound |
 
-Build-time injected paths: `VOXELFORGE_SHADER_DIR` (`build/shaders`),
-`VOXELFORGE_ASSET_DIR` (`assets/`).
 
-### PPM output
+**Scripted UI and screenshots:**
 
-`--shot` writes binary `P6` PPM of the offscreen render (no HUD).
-Inspect headlessly with:
+| Variable | Effect |
+|---|---|
+| `VF_HUD_SHOT=FRAMES:PATH` | after N presented frames, save the whole window (sidebar included) to PATH and exit |
+| `VF_TEST_PANEL=edit\|world\|render\|textures\|mesh\|ai` | open the sidebar on that section; combine with `VF_HUD_SHOT` to capture a panel |
+| `VF_TEST_SELECT=x,y,z`, `VF_TEST_HOVER=x,y,z` | fix the selected / hovered voxel |
+| `VF_GUI_TEST=LAYERNAME` | toggle that layer's checkbox at frame 20 |
+
+**Simulated edits (used by the tests):**
+
+| Variable | Effect |
+|---|---|
+| `VF_TEST_BRUSH=x,y,z,mode` | arm the brush at a voxel and render only its hover preview (no edit) |
+| `VF_TEST_EDIT=x,y,z,mode` | apply one brush stamp after loading (`carve`, `add`, `delete`, `paint`, `smooth`) |
+| `VF_TEST_STROKE=x,y,z,steps[,mode]` | simulate a drag stroke; add `VF_TEST_STROKE_SAVE=1` to save it |
+| `VF_TEST_UNDO=1` | undo the stroke just made |
+| `VF_TEST_CLEAR=1` | clear all live edits (the old overlay is moved to `runtime_edits.vxw.cleared-<timestamp>`) |
+| `VF_EDIT_DIAM`, `VF_EDIT_DEPTH` | brush width and depth in metres, snapped to whole voxels. `0.1` is exactly one voxel, which switches Add/Carve to single-cell mode |
+| `VF_SMOOTH_STRENGTH` (alias `VF_EDIT_STRENGTH`) | Smooth strength, 0–1 |
+| `VF_TEST_MESH_IMPORT='file,name,x,y,z,fit[,mat,yaw,solid]'` | run the Mesh section's import headlessly |
+| `VF_TEST_BONE_DRAG="bone:yaw\|pitch\|roll:dx,dy"` | drive the studio's bone-ring drag headlessly |
+
+**Debugging:**
+
+| Variable | Effect |
+|---|---|
+| `VF_TRACE=1` | per-frame submit/acquire logs and SVO buffer hashes (determinism checks) |
+| `VF_LIVE_NOSPLAT=1`, `VF_LIVE_NOSVO=1` | skip patching one renderer after a live edit |
+| `VF_SPLAT_NOWATER=1` | don't draw the water plane in splat mode |
+| `VF_SPLAT_DEBUG=N` | splat debug views (15: surfels inside the brush in magenta; 16: layer ownership) |
+| `VF_IMGUI_DEBUG=1` | dump ImGui draw statistics at frame 5 |
+
+Rendering and effect knobs (`VF_SSAO_*`, `VF_LOD`, …) are listed in
+[Rendering](rendering.md) and the [renderer comparison](rendering-comparison.md#tuning-knobs-splat-path).
+`AGENTS.md` has the complete list of test hooks.
+
+### Viewing PPM output
+
+`--shot` writes a binary `P6` PPM of the rendered image (no sidebar). To look
+at one in a terminal:
 
 ```sh
 python3 .opencode/skills/voxel-object/scripts/ascii_view.py out.ppm 96 40
 ```
 
-## Animation studio (`--anim`)
+## Helper programs
 
-`./animation_editor.sh` (or `--anim --anim-layer micro/alpaca.vxw`) opens the
-studio in the sidebar's **Animate** section (`Ctrl+7`). It targets ONE micro
-layer, resolved once by name — the panel, the viewport overlay, the clip clock
-and the camera all go through that resolved index, because the old
-"index 0" binding drove the VASE while the header said `alpaca`.
+Build any of them with `ninja -C build <name>`. All of them read the active
+scenery.
 
-What it does:
+### `vf_mcp`: the MCP server
 
-- **Transport.** Play/pause/stop/step, a Time slider and Speed, over the
-  target's clip set. Clips are `.anim` JSON files auto-discovered from the
-  layer's directory (`assets/micro/walk.anim`, `graze.anim`) whose `layer`
-  field matches. `--anim-time <s>` PINS the clock, which is what makes a
-  `--shot` of the studio reproducible.
-- **Authoring.** *New clip*, *Add body key*, *Add bone key*, *Save clip*.
-  `Add bone key` writes a key at the playhead with zero rotation; the pose
-  editor below is how a key gets a value.
-- **Posing the selected bone.** Select a bone in the **Skeleton** list; three
-  rings appear at its joint in the viewport, and **each ring is the PROJECTED
-  CIRCLE of that bone's own axis** (local X / Y / Z) rather than a fixed
-  screen shape — so a ring always lies in the plane it rotates about, at any
-  bone orientation. Dragging a ring intersects the pointer with the ring's
-  plane and tracks the pointer's ANGLE around the joint; the delta is composed
-  onto the bone's local rotation and **stored as a keyframe at the playhead**
-  (the value `MicroClip::sample` poses from, so the pose on screen IS the pose
-  stored).
-  - The grabbed ring's plane is frozen at the drag's start, so the drag cannot
-    jump as the bone turns under the pointer.
-  - The first edit at a time with no key SEEDS the new key from the pose
-    already authored there, so touching a ring never snaps the bone to rest.
-  - Keys are quantised to the clip's frame grid (`1/fps`), so one drag updates
-    one key instead of writing hundreds.
-  - A numeric **pose readout** is INTERPOLATED, not key-only: the playhead is
-    almost never exactly on a key, so it shows the blend the rig is actually
-    using, and editing it auto-keys at the playhead. An **Ease out** control
-    (Step / Linear / Smooth) shapes the segment that STARTS at that key.
-  - No clip exists yet? The first drag creates one (`studio`) and selects it —
-    a key needs somewhere to live, and "make a clip first" is a step that
-    exists only because of the file format.
+The tool server for AI agents. See [AI editing](ai-editing.md).
 
-**One interpolation rule.** `sampleTrackEuler` (micro_clip.cpp) is the only
-implementation of "the bone pose at time t": `MicroClip::sample` poses the rig
-with it and the studio's readout displays it, so what the editor shows at the
-playhead cannot disagree with the pose on screen. It clamps at both ends
-(a lone key holds for the whole clip, never extrapolates) and applies the
-starting key's easing across each span.
-- **Influence radius, LENGTH, and the JOINT.** A per-bone radius slider
-  (0–0.15 m) for the capsule test that decides bone OWNERSHIP; a `length` drag
-  that moves the bone's TIP along its own direction (joint fixed); and a JOINT
-  control — drag the gizmo's CENTRE DOT in the viewport, or type `joint X/Y/Z`
-  — which moves the bone's START and leaves the tip where it is, so the
-  **length and direction change implicitly**. That is the resize: there is no
-  separate "move the whole segment" mode, because a rig derived from voxels
-  needs placement and length corrected together. A parent whose tip WAS that
-  joint stretches with it, so a connected chain stays connected.
-  Every rig edit re-uploads the segments (`studioUploadRig`) — they are
-  otherwise static after load, and an edit that skipped it would move the
-  drawn skeleton while the body kept the old capsule. *Save rig (override)*
-  writes `assets/micro/<name>.rig.json` stamped with the layer's size+mtime;
-  *Reload rig* re-derives.
-  At REST the skinning is the identity, so a length change is only visible once
-  the bone is POSED (measured: a leg shortened 0.50 → 0.12 m moves 3,004 px
-  when rotated 40°, but only 674 px at rest).
+### `vf_slice`: ASCII cross-sections
 
-Bones are a **chain**: a bone's world transform is its parent's composed with
-its own, so a pose is per-bone LOCAL rotations plus the parent chain — never
-absolute transforms. The studio therefore authors `rotDeg` keys, which
-`animateBones` composes, and nothing in the UI writes a world matrix.
-
-Headless: `VF_TEST_BONE_DRAG="<bone>:<yaw|pitch|roll>:dx,dy"` drives the SAME
-`studioBeginBoneDrag`/`studioApplyBoneDrag` path the mouse drives (a UI
-feature only a mouse can reach cannot be gated) and logs the stored key and the
-posed bone tip, which must agree. With `--anim` the animal's locomotion is
-frozen so it stays put while being posed.
-
-## `vf_mcp`
-
-stdio MCP server — see [AI editing](ai-editing.md#vf_mcp-protocol) for the
-protocol and tool table. Quick smoke test:
-
-```sh
-printf '%s\n' \
- '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
- '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | ./build/vf_mcp
-```
-
-## STL / OBJ mesh import
-
-The in-app **Mesh** section of the editor sidebar (rail `IM`, `Ctrl+5`) lists
-`.stl`
-and `.obj` files under `assets/models/`, accepts a path typed manually, and
-writes a named `.vxw` layer through the same parser/voxelizer as the CLI and
-MCP tool. It exposes fit-to-longest-side or explicit scale, source-axis and
-winding fixes, material selection, solid-vs-shell mode, and a lattice anchor.
-A Ctrl+LMB pick can supply the anchor; for an existing layer, **Use layer
-source pivot** reads the untransformed bottom-center. Replacing an existing
-layer preserves its `world.json` `pos`, `rot`, `rotX`, and `rotZ` fields, so
-re-importing geometry does not change its authored orientation.
-
-The explicit offline converter remains useful for reproducible asset builds:
-
-```sh
-ninja -C build vf_mesh2vox
-./build/vf_mesh2vox assets/models/Forrest_Hunting_Cabin.stl \
-  --out hamlet_cabin --fit 5 --cell 428,507,676 --mat 6
-```
-
-`--dry-run` prints triangle/AABB/grid statistics without writing. `--scale`
-is for CAD units (millimetres normally use `0.001`); `--fit M` scales the
-longest AABB side to `M` metres. The importer defaults to a solid voxel fill;
-use `--shell` only for a known-watertight mesh because a thin raster shell can
-render hollow after VoxelField loading.
-
-For a deterministic headless exercise of the GUI method, set:
-
-```sh
-VF_TEST_MESH_IMPORT='models/Forrest_Hunting_Cabin.stl,hamlet_cabin,428,507,676,5,6,0,1' \
-  ./build/voxelforge --smoke 1
-```
-
-The fields are `file,name,x,y,z,fit[,material,meshYaw,solid]`; it calls the
-same `importMeshFromGui()` path and then rebuilds the layered world.
-
-## `vf_slice`
-
-ASCII cross-sections of the records-derived field (terrain + objects +
-AI edits). The fast authoring feedback loop — no GPU, no window.
+Prints a slice through the merged world (terrain, objects, AI edits) as text.
+It needs no GPU and no window, which makes it the quickest way to check an
+authored object.
 
 ```
 vf_slice --axis x|y|z --center X Y Z --span S [--res N] [--band B]
 ```
 
-- `--axis` is the plane normal through `--center`.
-- Columns ascend along u, rows descend along v.
-- Solid cells print their material glyph; empty cells within `--band`
-  (default 0.15 m) of a surface print `+`; deep air prints space.
-- Defaults: span 12 m, res 61 (range 8–240).
+- `--axis` is the slice plane's normal, through `--center`.
+- Solid cells print their material character; air within `--band` (default
+  0.15 m) of a surface prints `+`; open air prints a space.
+- Defaults: span 12 m, resolution 61 (allowed range 8–240).
 
-Requires baked assets (`world.json` + layers) like every field consumer.
+### STL / OBJ mesh import
 
-## `heightmap_gen` (baker)
+In the app, use the **Mesh** section (`Ctrl+5`). It lists `.stl` and `.obj`
+files under `assets/models/`, or takes a typed path, and writes a named
+`.vxw` layer. Options: fit to a size or set an explicit scale, fix the source
+axis and winding, pick a material, choose solid or shell, and set the anchor
+(from your `Ctrl`-click selection, or from an existing layer's pivot).
+Re-importing over an existing layer keeps its position and rotation in
+`world.json`.
 
-Run via CMake — never wired into default builds/tests/start.sh:
+For reproducible builds, use the command-line converter:
 
 ```sh
-ninja -C build world      # = target vf_heightmap
-# direct: ./build/heightmap_gen assets/heightmap.png assets/world.vxw
+./build/vf_mesh2vox assets/models/Forrest_Hunting_Cabin.stl \
+  --out hamlet_cabin --fit 5 --cell 428,507,676 --mat 6
 ```
 
-The second argv supplies the layer output directory (filename part is ignored;
-it's a legacy path). Outputs:
+- `--dry-run` prints triangle, bounding-box and grid statistics without
+  writing.
+- `--fit M` scales the longest side to M metres; `--scale` is for CAD units
+  (millimetres: `0.001`).
+- The default is a solid fill. Use `--shell` only for a watertight mesh with
+  an interior you want to keep hollow; the interior must connect to the
+  outside (an open door, for example), or loading fills it solid.
+- Placement: `--cell X,Y,Z` (lattice), `--at X,Y,Z` (metres) or
+  `--ground X,Z` (on the terrain). Orientation: `--rot-y DEG`, `--swap-yz`
+  for Z-up models, `--flip` for inside-out meshes. `--mat N` sets the
+  material.
 
-- `heightmap.png` — 2048², 16-bit, stored-deflate PNG written by a hand-rolled
-  encoder (`rowBytes = 1 + w*2`);
-- terrain shell records into `landscape.vxw` (per column: cells within ±3
-  lattice rows of the surface, ±0.20 m band);
-- authored object layers swept from the analytic shapes in
-  `src/voxel/common.hpp` (`houseAt`, `treesAt`, …);
-- `world.json` with only `landscape` (+ non-empty `ai_edits`) enabled;
-- **preserves an existing `ai_edits.vxw`** — the baker only consumes it,
-  never rewrites it, so chat/MCP edits survive re-bakes.
+### `heightmap_gen`: the terrain baker
 
-Terrain height function: `tools/heightmap_gen.cpp :: terrainHeightAt()` —
-ridged-fbm hills rising from a meandering river channel (`riverZ/riverW`),
-flattened pad under the house. Material classification uses lattice slope so
-baked materials match what the shader renders.
+Bakes LakesideHamlet's terrain. Run it only through the build target:
+
+```sh
+ninja -C build world
+```
+
+It writes `heightmap.png` (2048², 16-bit), `landscape.vxw` (the terrain
+surface: cells within ±3 rows of the ground) and `world.json` into
+`scenery/LakesideHamlet/`. Existing manifest entries whose files still exist
+are kept, including `ai_edits`. Object layers are authored data; the baker
+doesn't generate them. The height function is `terrainHeightAt()` in
+`tools/heightmap_gen.cpp`: ridged hills around a winding river.
+
+LighthouseIsle has its own baker: `./scenery/LighthouseIsle/bake.sh` (see
+[LighthouseIsle](lighthouse_isle.md#re-baking)).
+
+### Other tools
+
+| Program / script | Purpose |
+|---|---|
+| `vf_trees` | generate tree layers |
+| `vf_microvox`, `vf_micro_skin`, `vf_micro_mesh_check` | build micro objects, their skinning and mesh checks |
+| `tools/*.py` | texture fetching and preparation (`check_texture.py`, `prepare_texture.py`), scripted scenery content, diagnostics |
+
+## Animation studio (`--anim`)
+
+```sh
+./animation_editor.sh                               # or:
+./build/voxelforge --anim --anim-layer micro/alpaca.vxw
+```
+
+The studio opens in the sidebar's **Animate** section (`Ctrl+7`) and works on
+one micro object. With `--anim`, the animal stops walking around so you can
+pose it.
+
+- **Playback:** play, pause, stop, step, a time slider and speed. Clips are
+  `.anim` JSON files next to the layer whose `layer` field matches.
+  `--anim-time S` pins the time, which makes a `--shot` of the studio
+  reproducible.
+- **Clips and keys:** *New clip*, *Add body key*, *Add bone key*, *Save
+  clip*. If no clip exists, the first edit creates one named `studio`.
+- **Posing:** pick a bone in the **Skeleton** list. Three rings appear at its
+  joint, one per local axis. Drag a ring to rotate the bone around that axis.
+  The rotation is stored as a keyframe at the current time, snapped to the
+  clip's frame rate. The first edit at a new time starts from the pose that is
+  already showing, so the bone doesn't jump.
+- **Pose readout:** the numbers show the pose at the current time,
+  interpolated between keys, and editing them sets a key. **Ease out** (Step /
+  Linear / Smooth) shapes the curve that starts at a key.
+- **Fixing the rig:** each bone has an influence radius (which voxels it
+  moves), a length (moves the tip) and a joint position (drag the ring's centre
+  dot or type it; the tip stays put, so length and direction change). A
+  parent's tip follows a moved child joint, so chains stay connected. *Save
+  rig* writes `micro/<name>.rig.json`; *Reload rig* derives it from the voxels
+  again.
+
+Bones form a chain: each bone's rotation is relative to its parent. The studio
+only ever writes local rotations. `sampleTrackEuler` in `micro_clip.cpp` is
+the single implementation of "bone pose at time t", used both for playback and
+for the readout, so they can't disagree.
 
 ## `start.sh`
 
-One-shot launcher: build-if-needed → llama-server orchestration → app.
+A one-shot launcher. It builds if needed, makes sure a `llama.cpp` server is
+running (reusing an existing one rather than starting a second), sets
+`VF_LLM_URL` / `VF_LLM_MODEL` to it, and starts `voxelforge` with any
+arguments you pass. It refuses to run without baked terrain.
 
-Environment knobs:
+Those variables only feed the legacy direct-LLM client. **The AI panel uses
+OpenCode** (see [AI editing](ai-editing.md#setup)), so if you only want the
+editor, run `./build/voxelforge` directly.
 
-| var | default | meaning |
+| Variable | Default | Meaning |
 |---|---|---|
 | `LLAMA_BIN` | `/opt/llama.cpp/build/bin/llama-server` (fallback `/usr/local/bin`) | server binary |
-| `LLAMA_HOST` / `LLAMA_PORT` | `127.0.0.1` / `8080` | bind address; probes 8080/8088 as fallbacks |
-| `LLAMA_CTX` | `8192` | context size (lower it if VRAM OOM) |
-| `LLAMA_NGL` | `99` | layers offloaded to GPU |
-| `LLAMA_MODELS_MAX` | `1` | resident models (VRAM guard) |
-| `LLAMA_SPEC` | `0` | `1` enables speculative drafting |
-| `MODELS_INI` | `/home/christoph/models/models.ini` | gemma preset file |
-| `VF_LLM_MODEL` / `LLM_MODEL` | `gemma-4-e4b` | requested model id |
+| `LLAMA_HOST` / `LLAMA_PORT` | `127.0.0.1` / `8080` | address; 8080 and 8088 are also probed |
+| `LLAMA_CTX` | `8192` | context size (lower it if VRAM runs out) |
+| `LLAMA_NGL` | `99` | layers offloaded to the GPU |
+| `LLAMA_MODELS_MAX` | `1` | models kept loaded |
+| `LLAMA_SPEC` | `0` | `1` enables speculative decoding |
+| `MODELS_INI` | `~/models/models.ini` | model preset file |
+| `VF_LLM_MODEL` / `LLM_MODEL` | `gemma-4-e4b` | requested model |
 
 Behavior highlights:
 
@@ -274,65 +272,44 @@ with a `game.json`). Extra arguments are passed on, e.g. `--new-game` or
 
 ## Build targets cheat sheet
 
+
 ```sh
-cmake -S . -B build -G Ninja     # once
-ninja -C build                   # all binaries + shaders (vf_shaders)
-ninja -C build world             # bake assets (explicit!)
-ninja -C build test-surfel       # focused surfel group; choose per change
-ninja -C build test-live-edit    # focused live-edit group
-ninja -C build test-visual       # focused visual group
-./build/vf_tests --test-case='*world*'   # single doctest filter
-./build/vf_slice ...             # ASCII cross-sections
-./build/vf_mesh2vox ...          # STL/OBJ -> named .vxw layer
-./build/vf_mcp                   # MCP stdio server
-./build/voxelforge               # the app
+cmake -S . -B build -G Ninja     # configure once
+ninja -C build                   # all programs + shaders
+ninja -C build world             # bake LakesideHamlet terrain (explicit only)
+ninja -C build test-<group>      # run one test group (see Testing)
+./build/vf_tests --test-case='*world*'   # run matching unit tests while iterating
 ```
+
+- Source files are listed explicitly in `CMakeLists.txt`. A new `.cpp` file
+  is invisible to the build (and to clangd) until you add it there.
+- If `ninja` says "no work to do" after an edit, `touch` the file.
+- **Never run `ninja clean` or `ninja -t clean`.** The baked
+  `scenery/LakesideHamlet/heightmap.png`, `world.json` and `landscape.vxw` are
+  build outputs *and* tracked files, so a clean deletes them. Restore them
+  with `git checkout -- scenery/`.
+
+Other build trees in use: `build-dbg`, `build-asan`. No Vulkan validation
+layers are installed on the dev machine; the test gates and `VF_TRACE` are the
+correctness checks.
 
 ## C++ language server (clangd)
 
-`clangd` 18.1.3 provides completion, navigation and diagnostics. It needs
-**nothing from the source tree** — all four pieces are already wired:
+clangd works without extra setup once `build/` has been configured:
 
 | Piece | Where |
 |---|---|
-| server argv | `.opencode/opencode.json` → `lsp.clangd` (for OpenCode) |
-| project config | `.clangd` — points clangd at `build/` and sets the ClangTidy checks |
-| compile database | `build/compile_commands.json`, from `CMAKE_EXPORT_COMPILE_COMMANDS ON` |
-| convenience symlink | `compile_commands.json` → `build/compile_commands.json` (gitignored) |
+| server command | `.opencode/opencode.json` → `lsp.clangd` |
+| project config | `.clangd` (points at `build/`, sets the clang-tidy checks) |
+| compile database | `build/compile_commands.json` (`CMAKE_EXPORT_COMPILE_COMMANDS ON`) |
+| fallback symlink | `compile_commands.json` → `build/compile_commands.json` (not in git) |
 
-The build dir must therefore be configured **once** (`cmake -S . -B build -G
-Ninja`) before an editor has flags to work from; the symlink is the fallback for
-tools that only look in the project root. Any build regenerates the database, so
-it tracks source changes — but note the `voxelforge` target's source list is
-explicit (no `GLOB`), so a new `.cpp` is invisible to the build *and* to the
-language server until it is listed in `CMakeLists.txt`.
+- clang-tidy checks run only if `clang-tidy` is installed next to clangd
+  (for example `clangd-18` plus `clang-tidy-18`). clangd doesn't report a
+  missing clang-tidy; the checks just don't run.
+- `.clangd` turns off some `readability*` rules on purpose (short names like
+  `lx`, `f` suffixes, numeric constants, C arrays in Vulkan push blocks).
+- If a diagnostic looks wrong on code that compiles, the database is
+  probably stale. **The compiler is the authority:** run `ninja -C build`.
 
-`--clang-tidy` is passed in the argv, and clangd finds `clang-tidy` as a sibling
-binary in `/usr/lib/llvm-18/bin/` — installing `clangd` alone is **not**
-sufficient, and clangd reports no error if it is missing, the checks just never
-run. Package it as `clangd-18` + `clang-tidy-18` (plus the unversioned `clangd`
-/ `clang-tidy` metapackages if other tooling shells out to the unversioned
-names).
-
-The `.clangd` ClangTidy globs (`modernize*`, `performance*`, `readability*`)
-are deliberately trimmed by a commented `Remove:` list, because the broad
-`readability*` rules conflict with conventions this codebase uses on purpose
-(short `lx/ly/lz` names, lowercase `f` suffixes, numeric constants like
-`VOXEL=0.1`, unbraced hot-path statements, C arrays in Vulkan push blocks). Undo
-individual entries there if you disagree with a specific suppression.
-
-If a diagnostic looks wrong — "no member named X" on code that compiles — the
-database is usually stale; **the compiler is the authority**. Confirm with
-`ninja -C build` instead of chasing the squiggles. More detail, including how to
-verify the setup with a scripted LSP handshake:
-[`.opencode/wiki/concepts/clang-lsp-setup.md`](../.opencode/wiki/concepts/clang-lsp-setup.md).
-
-> **Never run `ninja -t clean` in this repo.** `assets/heightmap.png`,
-> `assets/world.json` and `assets/landscape.vxw` are declared as *outputs* of
-> the `heightmap_gen` custom command but live in the versioned source tree, so a
-> clean deletes tracked files (and the compile database with them). Touch a
-> source file to force a recompile.
-
-Build trees: `build` (primary), `build-dbg`, `build-asan`. No validation
-layers are installed on the dev machine — correctness gates are selftest /
-visual_check / unit tests plus `VF_TRACE`.
+More detail: [`.opencode/wiki/concepts/clang-lsp-setup.md`](../.opencode/wiki/concepts/clang-lsp-setup.md).

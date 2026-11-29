@@ -254,7 +254,8 @@ int App::recordHeadlessFrame(FrameSync& fr)
                     cdi.memoryBarrierCount = 1;
                     cdi.pMemoryBarriers = &cb;
                     vkCmdPipelineBarrier2(fr.cmd, &cdi);
-                    m_oitPass.record(fr.cmd, shotExtent.width, shotExtent.height);
+                    m_oitPass.record(fr.cmd, shotExtent.width, shotExtent.height, m_sunDir.y,
+                               m_oitEdgeOpacity);
                 }
                 // barrier: HDR/G-buffer written -> read by post pass. For Dgs
                 // the HDR came from the composite compute pass, so include its

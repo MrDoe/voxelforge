@@ -1,7 +1,52 @@
-# Rendering & GPU contract
+# Rendering and the GPU contract
 
-Authoritative sources: `shaders/svo_raymarch.comp`, `src/render/svo_pass.{hpp,cpp}`,
-`src/voxel/world.hpp` (handle encoding), `src/voxel/layered_world.cpp` (baking).
+This is the deep reference for the renderers: how a frame is drawn, and the
+exact layout of every buffer, image and constant block the CPU and the shaders
+share. If you only want to see the renderers side by side, read the
+[renderer comparison](rendering-comparison.md). For where rendering fits in the
+program, see [Architecture](architecture.md#from-files-to-pixels).
+
+## Overview: how a frame is drawn
+
+All renderers draw the same world and write the same targets: an HDR colour
+image plus a G-buffer (world position, normal, and extra material lanes in
+splat mode). Everything after the world pass is shared.
+
+| Step | What happens | Where |
+|---|---|---|
+| 1. World | **Splat** (default): rasterise one Gaussian disk per visible voxel face. The steps are GPU culling, a depth prepass, an opaque pass, and a blended edge band; then the water plane. **SVO** (`--mode svo`): a compute shader sphere-traces the octree for every pixel. **3DGS** (`--mode 3dgs`): draw the surfels as order-independent transparent Gaussians, then composite. | `splat_pass`, `svo_pass`, `oit_composite_pass` |
+| 2. Micro objects | separate fine-grained voxel worlds (or raster meshes), traced into the same G-buffer | `micro_svo_pass` |
+| 3. Fur and grass cards | translucent hair and blade cards, composited over the scene | `fur_pass` |
+| 4. Exposure and post | optional auto exposure; bloom, AgX tone map, selection and brush outlines | `exposure_pass`, `post_pass` |
+| 5. Effects (opt-in) | SSR, SSAO, volumetric fog, motion blur, depth of field. By default they run after the tone map; `VF_LINEAR_FX=1` runs them on the linear HDR image before it. | the `*_pass` files |
+| 6. TAA | temporal anti-aliasing, interactive mode only, toggled with `N` | `taa_pass` |
+
+Lighting inputs:
+
+- **Splat mode** uses sun shadow and ambient occlusion baked into each
+  surfel on the CPU (`surfelize.cpp`). Changing the sun therefore rebuilds the
+  surfels.
+- **SVO mode** marches shadows and AO per pixel.
+- Both read the terrain height texture (`uHeight`) and a coarse object
+  shadow volume (`uObjVol`). Both share the shading code in
+  `common_base.glsl`: sky, GGX specular plus diffuse, foliage translucency,
+  fog and water.
+
+How to use this page:
+
+- **Changing the SVO path?** Read the descriptor bindings, handle encoding,
+  brick packing and push block below.
+- **Changing surfels?** Read the
+  [Gaussian-surfel renderer](#gaussian-surfel-renderer-primary-path---mode-splat)
+  section. `common_surfel.glsl` decodes the 80-byte surfel layout for every
+  shader.
+- **Changing the brush preview, undo, water or fur?** Each has its own section
+  further down.
+
+The source files are the authority: `shaders/svo_raymarch.comp`,
+`shaders/splat.{vert,frag}`, `shaders/common_*.glsl`, `src/render/*_pass.*`,
+`src/voxel/world.hpp` (handle encoding) and `src/voxel/layered_world.cpp`
+(SVO build).
 
 ## Descriptor bindings (set 0, SVO pass)
 
@@ -135,7 +180,7 @@ One anisotropic Gaussian parent per outer voxel-surface cell, plus optional
 small hard-edge crease bridges, rasterized as instanced quads and composited as
 **opaque surfaces** (no sorting, no
 transparency). `--mode svo` keeps the raymarcher above as the pixel
-reference; `F` toggles interactively.
+reference; `F` cycles splat → SVO → 3DGS interactively.
 
 **CPU bake** (`src/voxel/surfelize.{hpp,cpp}`, rebuilt on every world reload
 in `App::rebuildSurfels`, ~0.6 s for ~1.3 M surfels):
@@ -563,29 +608,36 @@ never contradicts the warm-Carve / green-Add assertions.
   negative `bAxis.w`, with the skin folded into both), so the
   tinted splats are the ground patch the raised shell buries. The new shell has
   no splats yet, so the volume itself is the honest preview.
-- **Smooth** calls `ChunkStore::makeSmoothEdits`, which dispatches on the
-  picked store cell and plans the whole batch before the first mutation:
-  - a **terrain** pick snapshots terrain column tops, applies one weighted
-    local-height relaxation with a circular falloff, emits Clear/terrain-Set
-    edits only for columns whose target changes, and protects object-owned
-    columns (and any span that contains an object);
-  - an **object** pick generalises the same relaxation to an arbitrary
-    surface axis. The axis is the picked cell's *one-sided* face (solid on one
-    side, air on the other; the SDF gradient breaks a thin wall's tie), the
-    footprint is the circular disk in the plane perpendicular to it, and each
-    row's surface coordinate relaxes toward the weighted mean of its 8 lateral
-    rows, clamped to their min/max. The move is applied as one contiguous
-    Clear/Set span along the axis, so a bump is removed whole in a single
-    stamp (no unsupported floater), a notch fills, flat faces/walls/posts/
-    staircases are fixed points, and a second stamp is a no-op. A short
-    grounded bump contributes the ground level of its bare 3x3 ring; fills are
-    always object-owned (`terrain = false`), so the terrain height texture and
-    the water bed never change.
-  The normal live path then refreshes the height texture, surfels, SVO pool,
-  undo state, and overlay just like the other brush modes. Smooth refreshes
-  its splats over `LiveEditor::kExactStampMargin` (12, the store's SDF band)
-  instead of the default 3, because the rebuild re-solves normals/AO across
-  that band; undo and overlay restore use the exact margin too.
+- **Smooth** calls `ChunkStore::makeSmoothEdits`, which flattens the selection
+  to one plane and plans the whole batch before the first mutation. The plane
+  comes from the **mean normal** of the selected surface and is anchored at
+  that surface's centroid; the fit covers the brush footprint **plus a
+  read-only ring of surrounding voxels**, so a patch meets the geometry around
+  it instead of becoming a shelf. `App::collectSmoothPlane` fits it from the
+  rendered surfels (continuous positions, bake-parity smoothed normals, area
+  weights; water and synthetic edge bridges excluded), falling back to the
+  store's voxel fit when there are no surfels near the pick (or the pick is
+  buried). A short grounded object run is a bump, so surrounding ground votes
+  in its fit; a tall post/wall fits to object surfels only.
+  - a **terrain** pick moves each column top by the plane crossing in Y ×
+    strength × circular falloff, capped at `kSmoothStepCapCells` (4). Object
+    columns and spans containing objects are protected; raises stay
+    `terrain = true`. The old coverage gate keeps mostly-void windows still.
+  - an **object** pick picks its row axis from the picked cell's *one-sided*
+    face (the SDF gradient breaks a thin wall's tie; a diagonal rod is left
+    alone) and projects each row's surface point onto the plane along that
+    axis. The move is one contiguous Clear/Set span along the axis, so a bump
+    is removed whole in a single stamp (no unsupported floater) and a notch
+    fills. Lone surfaces (a 1-cell post) have no lateral neighbour and are
+    kept. Fills are always object-owned (`terrain = false`), so the terrain
+    height texture and the water bed never change.
+  `Preserve volume` softens the step by a fraction of the step actually taken
+  (never a constant offset — that inverted and made a moat). The normal live
+  path then refreshes the height texture, surfels, SVO pool, undo state, and
+  overlay just like the other brush modes. Smooth refreshes its splats over
+  `LiveEditor::kExactStampMargin` (12, the store's SDF band) instead of the
+  default 3, because the rebuild re-solves normals/AO across that band; undo
+  and overlay restore use the exact margin too.
 - the volume test runs on the surfel *centre*, matching the CPU rasterizer's
   cell set; the empty run case skips the copy but must still zero the chunk's
   draw count (see `AGENTS.md` gotchas).

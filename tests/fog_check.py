@@ -14,7 +14,11 @@ luma 20. This guard pins the fixed behaviour:
   - distant dark geometry LIFTS (aerial perspective fades toward the sky)
     instead of sinking;
   - the sun lobe is directional: looking toward the sun adds materially more
-    in-scatter than looking away (the Henyey-Greenstein phase term is live).
+    in-scatter than looking away (the Henyey-Greenstein phase term is live);
+  - at NIGHT the in-scatter is dark and cool: the day haze constants used to
+    apply unchanged after sunset, so the sea gained a bright blue-grey glow
+    (+41 % mean luma measured on LighthouseIsle) with the sun 30 deg below the
+    horizon. The night case pins that away.
 
 Usage: fog_check.py <path-to-voxelforge-binary>
 Stdlib only - parses the PPM output directly.
@@ -38,6 +42,11 @@ MODES = [("splat", []), ("svo", ["--mode", "svo"])]
 SUN_DIR = (-0.703, 0.559, -0.439)
 SUN_VIEW = ["0", "5", "0", "-14.06", "16.18", "-8.78"]
 AWAY_VIEW = ["0", "5", "0", "14.06", "16.18", "8.78"]
+
+# A sea view at night: over the LighthouseIsle south shore, looking out to sea
+# with the sun 30 deg below the horizon (the game's settled night).
+NIGHT_SUN = ["-30", "96"]
+NIGHT_SEA_VIEW = ["8", "-0.2", "-30", "20", "-1.0", "-55"]
 
 W, H = 480, 270
 FAST = os.environ.get("VF_FAST_TESTS") == "1"
@@ -161,6 +170,57 @@ def check_sun_lobe(paths, failures):
           f"(x{vals['toward']/max(vals['away'],1e-6):.1f})")
 
 
+def render_single(binary, tmp, name, cam, fog, sun):
+    path = os.path.join(tmp, name + ".ppm")
+    env = dict(os.environ, VF_NO_OVERLAY="1", VF_RENDER_FLAGS=FLAGS,
+               VF_VOLFOG="1" if fog else "0")
+    cmd = [binary, "--shot", path, "--width", str(W), "--height", str(H),
+           "--animtime", "0", "--sun", *sun, "--cam", *cam]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=900, env=env)
+    if r.returncode != 0 or not os.path.exists(path):
+        print(r.stderr[-2000:])
+        return None
+    return path
+
+
+def check_night_sea(binary, tmp, failures):
+    """Night in-scatter must be dark: the day haze constants used to lift this
+    sea view by +41 % mean luma and brighten 22.8 % of pixels by >10.
+
+    The view is over LighthouseIsle's south shore; the default scenery (the
+    inland hamlet) has no open sea there, so the case is driven manually with
+    `VF_SCENERY=LighthouseIsle python3 tests/fog_check.py build/voxelforge`."""
+    if "LighthouseIsle" not in os.environ.get("VF_SCENERY", ""):
+        print("[night-sea] skipped (set VF_SCENERY=LighthouseIsle to run it)")
+        return
+    off_p = render_single(binary, tmp, "night_sea_off", NIGHT_SEA_VIEW, False, NIGHT_SUN)
+    on_p = render_single(binary, tmp, "night_sea_on", NIGHT_SEA_VIEW, True, NIGHT_SUN)
+    if off_p is None or on_p is None:
+        failures.append("night-sea: render failed")
+        return
+    w, h, off = read_ppm(off_p)
+    _, _, on = read_ppm(on_p)
+    n = w * h
+    off_sum = on_sum = 0.0
+    hot = 0
+    for i in range(n):
+        ol, nl = lum(off, i), lum(on, i)
+        off_sum += ol
+        on_sum += nl
+        if nl - ol > 10.0:
+            hot += 1
+    shift_pct = (on_sum - off_sum) / max(off_sum, 1e-6) * 100.0
+    hot_frac = hot / n
+    if shift_pct > 8.0:
+        failures.append(
+            f"night-sea: fog lifted mean luma {shift_pct:+.2f}% (limit 8; the "
+            f"day-constant version measured +41%)")
+    if hot_frac > 0.02:
+        failures.append(
+            f"night-sea: {hot_frac*100:.1f}% of pixels gained >10 luma (limit 2%)")
+    print(f"[night-sea] shift {shift_pct:+5.2f}%  pixels +>10 {hot_frac*100:.2f}%")
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__)
@@ -195,6 +255,7 @@ def main():
                        for t in ("toward", "away")}
                 if all(len(v) == 2 for v in sun.values()):
                     check_sun_lobe(sun, failures)
+                check_night_sea(binary, tmp, failures)
     if failures:
         for f in failures:
             print("FAIL:", f)

@@ -1,9 +1,12 @@
 # Voxelforge
 
-A real-time voxel world you can fly around, sculpt by hand, or have a local
-AI build for you — without touching source code. Everything is data: terrain,
-objects, and anything the AI places live in `.vxw` files that hot-reload while
-the program runs.
+Voxelforge is a voxel world you can fly through and edit while it runs. You can
+dig, build and paint with a brush, import 3D models, or ask an AI assistant to
+build things for you. You never have to touch source code.
+
+Everything in a world is data. Terrain, buildings, trees and whatever the AI
+adds are stored as voxel files (`.vxw`) in a folder. The running program
+reloads them when they change.
 
 A scenery can also be played as a first-person game: see
 [Castaway](#castaway-the-game).
@@ -15,45 +18,53 @@ the exact same world.
 
 ![The Voxelforge editor: a photo-textured thatched cottage sculpted live in the running world](docs/images/barn1.png)
 
-*The editor in action. The docked sidebar on the left is the whole UI — Edit,
-World, Render, Textures, Mesh, AI. Pick a voxel with Ctrl+LMB, ask the chat
-for a crate, watch it appear.*
+*The editor. The sidebar on the left is the whole interface: Edit, World,
+Render, Textures, Mesh, AI and Animate.*
 
-**The same view as raw voxels** (`--mode svo`):
+## How it looks
 
-![The barn view rendered with the SVO voxel reference backend](tests/screenshots/barn_svo.png)
+Voxelforge can draw the same world in several ways. The default draws every
+voxel surface as a small soft disk (a *surfel*), which looks smooth. The
+reference mode traces rays through the raw voxels, so you see every block.
+Press `F` to switch between them.
 
-## Screenshots
-
-| Night lighting, edited live | Sculpting after dark |
+| Night lighting | Sculpting after dark |
 |---|---|
-| ![An authored light washing a night scene, adjusted from the Render panel](docs/images/light1.png) | ![Sculpting a burning roof at dusk with the voxel brush](docs/images/light2.png) |
+| ![A night scene, adjusted from the Render panel](docs/images/light1.png) | ![Sculpting a burning roof at dusk with the voxel brush](docs/images/light2.png) |
 
-| A cottage | The same cottage as raw voxels |
+| A cottage (smooth surfels) | The same cottage as raw voxels |
 |---|---|
-| ![The thatched cottage from another angle](docs/images/barn2.png) | ![The cottage rendered by the SVO voxel reference backend](tests/screenshots/barn_svo.png) |
+| ![The thatched cottage](docs/images/barn2.png) | ![The cottage drawn with the voxel reference renderer](tests/screenshots/barn_svo.png) |
 
-| LighthouseIsle scenery | Surfels vs. voxels |
+| The LighthouseIsle world | Surfels vs. voxels on the island |
 |---|---|
-| ![The tropical LighthouseIsle scenery](docs/images/isle_day.png) | ![LighthouseIsle rendered with Gaussian surfels vs. the SVO reference](tests/screenshots/isle_wide.png) |
+| ![The tropical LighthouseIsle scenery](docs/images/isle_day.png) | ![LighthouseIsle drawn with surfels and with raw voxels](tests/screenshots/isle_wide.png) |
 
-*Same world, same camera in the last pair — only the geometry backend differs.
-See [renderer comparison](docs/rendering-comparison.md) for zooms and timings.*
+The [renderer comparison](docs/rendering-comparison.md) has close-up crops and
+timings for both modes.
 
-## Building
+## Quick start
+
+You need Linux, a GPU with Vulkan 1.3, CMake 3.24 or newer, Ninja, a C++20
+compiler, `glslangValidator` and Python 3. CMake downloads all libraries for
+you.
 
 ```sh
 cmake -S . -B build -G Ninja
-ninja -C build          # binaries + shaders
-ninja -C build world    # bake assets — required once
+ninja -C build          # build the programs and shaders
+ninja -C build world    # bake the default terrain (needed once)
 ./build/voxelforge
 ```
 
-You need Linux with a Vulkan 1.3 GPU, CMake ≥ 3.24, Ninja, a C++20 compiler,
-`glslangValidator` and Python 3. Libraries are fetched by CMake, so there is
-nothing to install by hand. The asset bake is a separate step on purpose — see
-[Getting started](docs/getting-started.md) for requirements, build options and
-the one-shot `start.sh` launcher.
+The program opens the world you used last. The first time, that is
+**LakesideHamlet**, a village by a lake. To open the island instead:
+
+```sh
+./build/voxelforge --scenery LighthouseIsle
+```
+
+[Getting started](docs/getting-started.md) covers the first run step by step
+and lists fixes for common problems.
 
 ## Castaway, the game
 
@@ -77,54 +88,49 @@ yours to find out.
 | `L` | torch, once you have one |
 | `Esc` / `F11` | pause menu / fullscreen |
 
-The main menu also holds the display options and the choice of renderer
-(surfels, voxels, 3DGS). Saves, options, the
+The main menu also holds the display and rendering options. Saves, options, the
 `game.json` format and testing are described in [Game mode](docs/game.md).
 
 ## Editor controls
 
-| input | action |
+| Input | What it does |
 |---|---|
-| `WASD` / `Q` `E` | move / fly down / up |
-| `RMB` + mouse | look |
-| wheel | scroll the sidebar |
-| `Tab` | arm / disarm the edit brush (also opens the Edit section) |
-| `+` / `-` (armed) | brush width ±1 voxel (`Shift` for depth) |
-| `Shift+LMB` drag | define a bounding box to scope the brush |
-| `X` | clear the bounding box |
-| `Ctrl+LMB` | pick a voxel as the anchor for AI builds |
-| `F` | cycle renderers: surfels → SVO → 3DGS |
-| `B` / `G` / `H` / `J` | texture detail normals / SSR / SSAO / volumetric fog |
-| `T` | cycle the AgX tonemap look |
-| `Ctrl+B` | collapse the sidebar to the icon rail |
-| `Ctrl+1..6` | jump to a sidebar section |
-| window close button | quit (`Esc` is reserved and does not exit) |
+| `W` `A` `S` `D`, `Q` / `E` | fly forward/left/back/right, down / up |
+| right mouse button + move | look around |
+| `Shift` / `Ctrl` (held) | fly faster / slower |
+| `Tab` | turn the edit brush on or off |
+| left mouse button (brush on) | apply the brush; hold and drag to paint |
+| `Ctrl+Z` | undo the last brush stroke |
+| `Ctrl` + left click | select a voxel (the AI builds there) |
+| `F` | switch renderer: surfels → voxels → 3D Gaussian splats |
+| `P` | switch between day and night |
+| `Ctrl+1` … `Ctrl+7` | open a sidebar section |
+| `Ctrl+B` | collapse the sidebar |
 
-Edit modes (Carve, Add, Delete, Paint, Smooth, Rotate, Move) are chosen in the
-sidebar's Edit section — the letter keys are movement keys, not shortcuts.
-Full control reference, including the rotate/move gizmos:
-[Getting started → Controls](docs/getting-started.md).
+You choose the brush type (Carve, Add, Delete, Paint, Smooth, Rotate, Move) in
+the sidebar's **Edit** section. `Esc` does not quit; close the window instead.
+[Getting started → Controls](docs/getting-started.md#controls) has the full
+list.
 
-## Editing with AI
+## The AI assistant
 
-The **AI** section of the sidebar talks to any Ollama or OpenAI-compatible
-server. Pick an anchor voxel with `Ctrl+LMB` and ask for "a 3×3 wood crate" or
-"a small rock" — the tool calls land as `.vxw` changes and show up within
-about half a second. A stdio MCP server (`vf_mcp`) exposes the same operations
-to external agents.
+The **AI** section of the sidebar is a chat. Select a spot with `Ctrl` + left
+click and type something like "put a small wooden crate here" or "dig a cave
+here". The assistant edits the world, and the change shows up in the window
+within about a second. **Undo** in the panel restores the files a turn
+changed. Live sculpting such as a dug cave is undone with `Ctrl+Z`.
 
-```sh
-VF_LLM_URL=http://127.0.0.1:11434 VF_LLM_MODEL=qwen2.5 ./build/voxelforge
-```
-
-See [AI editing](docs/ai-editing.md) for the chat backend, tool normalization
-and the MCP protocol reference.
+The chat runs through a local [OpenCode](https://opencode.ai) server. The
+same editing tools are also available to any other AI agent as an MCP server
+(`./build/vf_mcp`). [AI editing](docs/ai-editing.md) explains how to set
+both up.
 
 ## Documentation
 
-Full developer documentation lives in [`docs/`](docs/index.md):
+Start at the [documentation index](docs/index.md). It explains the key terms
+and suggests what to read for your goal.
 
-| doc | contents |
+| Page | What it covers |
 |---|---|
 | [`docs/getting-started.md`](docs/getting-started.md) | build, asset bake, controls, headless modes, troubleshooting |
 | [`docs/game.md`](docs/game.md) | game mode and Castaway: playing, saves, the `game.json` format, testing |
@@ -139,6 +145,5 @@ Full developer documentation lives in [`docs/`](docs/index.md):
 | [`docs/testing.md`](docs/testing.md) | test gates, suite breakdown, debug workflows |
 | [`docs/contributing.md`](docs/contributing.md) | invariants, conventions, gotchas, how-to recipes |
 
-Engineering conventions for coding agents: [`AGENTS.md`](AGENTS.md).
 
-![Architecture: the LLM writes ai_edits.vxw / world.json, LayeredWorld + VoxelField load them and synthesize the GPU world](docs/1788035427945.png)
+Coding agents should also read [`AGENTS.md`](AGENTS.md).

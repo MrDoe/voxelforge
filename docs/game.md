@@ -26,7 +26,8 @@ in fullscreen.
 | `Esc` | pause menu: resume, options, main menu, return to the start, new game, quit |
 | `F11` | fullscreen on or off |
 
-**Options:** fullscreen, renderer, splat size, graphics quality (low, medium,
+**Options:** fullscreen, renderer, splat size, 3DGS edge opacity (1 =
+transparent silhouette edges, 0 = the opaque surfel frame), graphics quality (low, medium,
 high), single rendering switches (shadows, ambient occlusion, contact shading,
 reflections, surface detail, grass, grass shadows, anti-aliasing, mist, motion
 blur, depth of field, animal fur) and brightness. The collapsed "Fur coat"

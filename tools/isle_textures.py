@@ -123,13 +123,21 @@ def main():
                             "scale": 0.9})   # ~10 cm grain reads at eye height
         else:
             entries.append(dict(e))
+    # MERGE, do not replace. The table in world.json is the current authored
+    # binding set (it can be newer than SHARED, e.g. the steam-machine slots or
+    # a scenery-specific volcanic stone); replacing it silently dropped every
+    # binding this script does not know about (measured 2026-11-29).
     mf = os.path.join(SCENERY, "world.json")
     with open(mf) as f:
         world = json.load(f)
-    world["textures"] = entries
+    current = [e for e in world.get("textures", []) if isinstance(e, dict)]
+    bound = {e.get("mat") for e in current}
+    added = [dict(e) for e in entries if e["mat"] not in bound]
+    world["textures"] = current + added
     with open(mf, "w") as f:
         json.dump(world, f, indent=1)
-    print("manifest textures table rewritten:", len(entries), "entries")
+    print("manifest textures table merged:", len(added), "added,",
+          len(current), "kept")
 
 
 if __name__ == "__main__":

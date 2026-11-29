@@ -1,6 +1,7 @@
 #include "render/oit_composite_pass.hpp"
 
 #include <core/log.hpp>
+#include <glm/glm.hpp>
 #include <fstream>
 #include <spdlog/spdlog.h>
 
@@ -40,10 +41,14 @@ bool OitCompositePass::init(const Context& ctx)
     if (vkCreateDescriptorSetLayout(dev, &li, nullptr, &m_setLayout) != VK_SUCCESS)
         return false;
 
-    // No push constants: the shader reads everything from its four images.
+    // Push: x = sun height (night gate), y = edge opacity. Everything else
+    // comes from the five images (the pass used to be pure image-to-image).
+    VkPushConstantRange range { VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(glm::vec4) };
     VkPipelineLayoutCreateInfo pli { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
     pli.setLayoutCount = 1;
     pli.pSetLayouts = &m_setLayout;
+    pli.pushConstantRangeCount = 1;
+    pli.pPushConstantRanges = &range;
     if (vkCreatePipelineLayout(dev, &pli, nullptr, &m_layout) != VK_SUCCESS)
         return false;
 
@@ -106,11 +111,15 @@ void OitCompositePass::updateDescriptors(VkImageView accum, VkImageView reveal,
     vkUpdateDescriptorSets(m_ctx->device(), 5, w, 0, nullptr);
 }
 
-void OitCompositePass::record(VkCommandBuffer cmd, uint32_t width, uint32_t height) const
+void OitCompositePass::record(VkCommandBuffer cmd, uint32_t width, uint32_t height,
+                              float sunY, float edgeOpacity) const
 {
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_layout, 0, 1, &m_set,
                             0, nullptr);
+    const glm::vec4 params(sunY, glm::clamp(edgeOpacity, 0.0f, 1.0f), 0.0f, 0.0f);
+    vkCmdPushConstants(cmd, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params),
+                       &params);
     vkCmdDispatch(cmd, (width + 7) / 8, (height + 7) / 8, 1);
 }
 

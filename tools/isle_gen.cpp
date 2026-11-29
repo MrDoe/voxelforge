@@ -98,6 +98,220 @@ float pathDist(float x, float z)
     return std::min(segDist(p, kPathA, kPathB), segDist(p, kPathB, kPathC));
 }
 
+// ---- volcano (v4 realism pass 2026-11-25; v5 relief pass 2026-11-28) -------
+// Slots 31-34 are animal coats and 35 is the volcanic stone slot in the
+// shipped manifest (origin/master commit 5c6e463). Keep this in sync with the
+// world.json `textures` entry; a textured material ignores the record colour.
+// Earlier drafts used 24-27 and then 31 and each collided silently with a
+// later texture renewal — check `bound mats` in world.json before renumbering.
+constexpr uint8_t kMatVolcanic = 35;
+
+// everything below works in the cone's normalised frame (radii 11 x 9.5 m)
+constexpr float kVolRx = 11.0f, kVolRz = 9.5f;
+constexpr float kVolSumX = 0.10f, kVolSumZ = -0.06f;   // off-centre summit
+
+// angular noise sampled ON the unit circle, so it has no seam at +-pi
+float angNoise(float ang, float k, float seed)
+{
+    return fbm2(std::cos(ang) * k + seed, std::sin(ang) * k - seed * 0.7f);
+}
+
+// The lava flow: spills out of the crater breach and runs EAST down the cone
+// (away from the user-placed cave bedroom / flank hut on the SW side, toward
+// the camera-facing SE views). World-space polyline, crater centre first.
+const glm::vec2 kFlow[] = { { -4.9f, 15.4f }, { -2.4f, 16.1f }, { 0.4f, 15.5f },
+                            { 2.9f, 16.6f },  { 5.3f, 18.2f },  { 7.0f, 19.0f } };
+constexpr int kFlowN = int(sizeof(kFlow) / sizeof(kFlow[0]));
+
+struct VolcanoGeom {
+    float sd = 9.f;     // normalised distance to the (warped) summit axis
+    float ang = 0.f;    // azimuth around the summit
+    float rimR = 0.2f;  // crater rim radius (normalised), wobbles with azimuth
+    float flowD = 1e9f; // metres to the lava-flow centreline
+    float flowS = 0.f;  // metres along the flow from the crater centre
+    float flowW = 1.f;  // flow half-width at this station (m)
+    float gully = 0.f;  // 0..1 erosion-channel strength (barrancos)
+};
+
+VolcanoGeom volcanoGeom(float x, float z)
+{
+    VolcanoGeom g;
+    float vx = (x - kVolcano.x) / kVolRx;
+    float vz = (z - kVolcano.y) / kVolRz;
+    // gentle domain warp: a real cone is never a perfect ellipse
+    vx += 0.05f * fbm2(x * 0.07f + 2.f, z * 0.07f);
+    vz += 0.05f * fbm2(x * 0.07f - 4.f, z * 0.07f + 9.f);
+    float dx = vx - kVolSumX, dz = vz - kVolSumZ;
+    g.sd = std::sqrt(dx * dx + dz * dz);
+    g.ang = std::atan2(dz, dx);
+    g.rimR = 0.20f + 0.025f * angNoise(g.ang, 1.7f, 3.3f);
+
+    // flow polyline: nearest segment, arc length and widening half-width
+    float acc = 0.f;
+    glm::vec2 p(x, z);
+    for (int i = 0; i + 1 < kFlowN; ++i) {
+        glm::vec2 a = kFlow[i], ab = kFlow[i + 1] - kFlow[i];
+        float L = glm::length(ab);
+        float t = glm::clamp(glm::dot(p - a, ab) / (L * L), 0.f, 1.f);
+        float d = glm::length(p - (a + ab * t));
+        if (d < g.flowD) {
+            g.flowD = d;
+            g.flowS = acc + t * L;
+        }
+        acc += L;
+    }
+    // lobate margin: the flow edge wanders instead of being a ribbon
+    g.flowD += 0.35f * fbm2(x * 0.6f + 13.f, z * 0.6f);
+    g.flowW = 0.75f + 0.11f * g.flowS;
+
+    // barrancos: radial channels, narrow near the summit and widening
+    // downslope, born a little below the rim and fading out at the foot.
+    float aw = g.ang + 0.30f * fbm2(x * 0.10f, z * 0.10f) +
+               0.10f * fbm2(x * 0.35f + 4.f, z * 0.35f);
+    float env = smoothstepf(g.rimR + 0.05f, g.rimR + 0.26f, g.sd) *
+                smoothstepf(1.08f, 0.62f, g.sd);
+    float sharp = glm::mix(7.f, 2.5f, smoothstepf(0.3f, 0.95f, g.sd));
+    float main = std::pow(1.f - std::fabs(std::sin(aw * 11.f)), sharp);
+    float rill = std::pow(1.f - std::fabs(std::sin(aw * 29.f + 1.3f)), 6.f) *
+                 smoothstepf(0.35f, 0.7f, g.sd);
+    g.gully = glm::clamp(env * (main * (0.7f + 0.5f * angNoise(aw, 2.2f, 7.f)) +
+                                0.45f * rill),
+                         0.f, 1.f);
+    return g;
+}
+
+// v3 cone, kept VERBATIM: it is the height reference under user-placed
+// content (see volcanoProtect) so those objects keep their footing.
+float volcanoBodyV3(float x, float z)
+{
+    float vx = (x - kVolcano.x) / 11.0f;
+    float vz = (z - kVolcano.y) / 9.5f;
+    float cd = std::sqrt(vx * vx + vz * vz);
+    if (cd >= 1.12f)
+        return 0.f;
+    float ang = std::atan2(vz, vx);
+    float sx = 0.10f, sz = -0.06f;
+    float sd = std::sqrt((vx - sx) * (vx - sx) + (vz - sz) * (vz - sz));
+    float asym = 0.5f + 0.5f * std::sin(ang + 0.7f);
+    float capH = 14.0f - 2.4f * asym;
+    float body = capH * (1.f - smoothstepf(0.16f, 1.02f, sd));
+    float gully = 0.5f + 0.5f * std::sin(ang * 9.f + fbm2(x * 0.25f, z * 0.25f) * 4.f);
+    float gullyDepth = 0.07f + 0.10f * (0.5f - 0.5f * std::sin(ang));
+    body *= 1.f - gullyDepth * gully * smoothstepf(0.98f, 0.28f, sd);
+    body += 0.7f * fbm2(x * 0.22f + 5.f, z * 0.22f) * smoothstepf(0.98f, 0.22f, sd);
+    float bowl = 1.f - smoothstepf(0.09f, 0.16f, sd);
+    body -= 2.7f * bowl;
+    float ring = gauss((sd - 0.185f) / 0.038f);
+    float breach = smoothstepf(0.55f, 0.92f, 0.5f + 0.5f * std::sin(ang - 0.6f));
+    body += (1.2f - 0.95f * breach) * ring;
+    float spill = smoothstepf(0.9f, 0.3f, std::hypot(vx - 0.55f, vz + 0.30f) * 2.2f);
+    body += 1.4f * spill * breach * smoothstepf(0.98f, 0.30f, sd);
+    return std::max(body, 0.f);
+}
+
+// User content that STANDS on the cone's SW flank (world-space footprints,
+// x0,x1,z0,z1): the cave bedroom shell at its committed and its rotated
+// (-91.4 deg about the bottom centre) placement, the micro dripstones inside
+// it, and the ai_edits hut + stair column. Inside these (plus a margin) the
+// v4 cone falls back to the v3 heights EXACTLY; it feathers out over 1.8 m.
+float volcanoProtect(float x, float z)
+{
+    static const float R[][4] = { { -11.3f, -7.9f, 2.3f, 11.7f },
+                                  { -13.8f, -5.4f, 5.3f, 8.6f },
+                                  { -8.7f, -5.3f, 7.7f, 13.2f } };
+    float w = 0.f;
+    for (const auto& r : R) {
+        float dx = std::max({ r[0] - x, 0.f, x - r[1] });
+        float dz = std::max({ r[2] - z, 0.f, z - r[3] });
+        w = std::max(w, smoothstepf(1.8f, 0.f, std::hypot(dx, dz)));
+    }
+    return w;
+}
+
+// v4 stratovolcano: concave flanks flaring into an ash apron, a continuous
+// jagged crater rim with a lava-lake floor, a breach notch feeding a levee'd
+// lava flow, and erosion gullies that deepen DOWNSLOPE (the v3 gullies were
+// multiplicative and strongest at the summit, which cut the rim into horns).
+float volcanoBodyV4(float x, float z)
+{
+    VolcanoGeom g = volcanoGeom(x, z);
+    if (g.sd >= 1.15f)
+        return 0.f;
+    float asym = 0.5f + 0.5f * std::sin(g.ang + 0.7f);
+    float capH = 14.0f - 2.4f * asym;
+
+    // outer profile: half bell, half concave power curve (steep near the top,
+    // flaring at the base), plus a low ash apron round the foot
+    auto outer = [&](float sd) {
+        float u = glm::clamp((sd - 0.17f) / (1.05f - 0.17f), 0.f, 1.f);
+        float bell = 1.f - u * u * (3.f - 2.f * u);
+        float concave = std::pow(1.f - u, 1.45f);
+        return capH * glm::mix(bell, concave, 0.55f) +
+               0.9f * smoothstepf(1.15f, 0.55f, sd);
+    };
+    float hOut = outer(g.sd);
+
+    // crater: steep inner wall down to a flat lava-lake floor
+    float rimTop = outer(g.rimR);
+    float lip = 0.55f + 0.45f * angNoise(g.ang, 3.1f, 5.f) +
+                0.20f * angNoise(g.ang, 7.3f, 1.f);
+    float floorH = rimTop - 3.4f;
+    float h;
+    if (g.sd < g.rimR) {
+        float k = smoothstepf(g.rimR * 0.58f, g.rimR, g.sd);
+        h = glm::mix(floorH, rimTop + lip, std::pow(k, 1.6f));
+    } else {
+        h = hOut + lip * gauss((g.sd - g.rimR) / 0.05f);
+        // serrate the rim: the gaussian lip alone is a smooth ring
+        h += 0.28f * (angNoise(g.ang, 15.f, 8.f) - 0.5f) *
+             gauss((g.sd - g.rimR) / 0.035f);
+    }
+
+    // erosion: gullies cut in metres, deepest mid-slope; lumpy surface.
+    // v5: v4 was still dominated by the smooth analytic profile (its noise
+    // terms were ~0.45 m on a 12 m cone), so the edifice read as a bell.
+    // Ridged octaves now cut radial buttresses and talus, and the gullies
+    // deepen downslope.
+    float slopeMask = smoothstepf(1.10f, 0.28f, g.sd);
+    h -= (1.9f + 1.0f * smoothstepf(0.30f, 0.85f, g.sd)) * g.gully;
+    // ridged multifractal: 1-|2n-1| makes sharp crests instead of rounded fbm
+    // hills, so the flanks get ribs and ravines rather than a soft shell.
+    float ridgeA = 1.f - std::fabs(2.f * fbm2(x * 0.42f + 17.f, z * 0.42f) - 1.f);
+    float ridgeB = 1.f - std::fabs(2.f * fbm2(x * 1.15f - 9.f, z * 1.15f + 4.f) - 1.f);
+    h -= 0.85f * ridgeA * slopeMask * (0.35f + 0.65f * g.gully);
+    h -= 0.28f * ridgeB * slopeMask;
+    // radial buttresses between the gullies: a stratovolcano weathers into
+    // ribs, never a cone of revolution
+    float ribs = std::pow(std::max(0.f, std::sin(g.ang * 17.f +
+                                                 1.4f * fbm2(x * 0.12f, z * 0.12f))),
+                          6.f);
+    h += 0.55f * ribs * (1.f - g.gully) * smoothstepf(1.05f, 0.35f, g.sd);
+    // coarse agglomerate lumps and a talus apron at the foot
+    h += 0.95f * fbm2(x * 0.30f + 5.f, z * 0.30f) * smoothstepf(1.1f, 0.3f, g.sd) +
+         0.30f * fbm2(x * 1.3f, z * 1.3f) * smoothstepf(1.1f, 0.25f, g.sd) +
+         0.70f * fbm2(x * 0.55f + 3.f, z * 0.55f - 7.f) *
+             smoothstepf(1.12f, 0.78f, g.sd);
+
+    // breach + lava channel: below the rim the flow runs in a cut channel
+    // graded downhill from just above the lake; where the flank is already
+    // lower than that grade, the flow sits on top as a raised levee'd tongue.
+    float sRim = 0.f;
+    {
+        // arc length where the flow centreline crosses the rim (~ first segment)
+        sRim = glm::length(kFlow[1] - kFlow[0]) * 0.85f;
+    }
+    float chanSurf = floorH + 0.35f - 0.62f * std::max(g.flowS - sRim * 0.6f, 0.f);
+    float bank = chanSurf + 1.7f * std::pow(std::max(g.flowD - g.flowW * 0.45f, 0.f), 1.25f);
+    if (g.flowS > 0.5f)
+        h = std::min(h, bank);
+    h += 0.40f * smoothstepf(g.flowW, g.flowW * 0.35f, g.flowD) *
+         smoothstepf(sRim + 0.5f, sRim + 3.0f, g.flowS);
+
+    // fade the whole edifice out at the foot so it merges with the island
+    float fade = smoothstepf(1.15f, 0.95f, g.sd);
+    return std::max(h * fade, 0.f);
+}
+
 float terrainHeightAt(float x, float z)
 {
     float d = coastD(x, z);
@@ -105,12 +319,15 @@ float terrainHeightAt(float x, float z)
     float southness = glm::clamp(-z / 30.f, 0.f, 1.f);
 
     // ---- sea bed: shallow sand shelf (turquoise), then a rock drop-off
-    float bed = WATER_LEVEL - 0.55f - 4.1f * smoothstepf(1.00f, 1.30f, d) +
+    // Wide south beach: the shallow sand shelf reaches further out and the
+    // dry ramp starts further inland, so the strand is several metres deeper
+    // instead of a thin line between jungle and water.
+    float bed = WATER_LEVEL - 0.55f - 4.1f * smoothstepf(1.10f, 1.46f, d) +
                 fbm2(x * 0.09f, z * 0.09f) * 0.12f;
 
     // ---- land assembly
-    float land = 0.30f * smoothstepf(1.16f, 0.80f, d);   // gentle beach ramp
-    land += 4.1f * smoothstepf(0.74f, 0.16f, d) *
+    float land = 0.30f * smoothstepf(1.24f, 0.68f, d);   // gentle beach ramp
+    land += 4.1f * smoothstepf(0.66f, 0.14f, d) *
             (0.70f + 0.55f * fbm2(x * 0.045f, z * 0.045f));  // jungle hills
     // NE ridge sweeping to the headland
     land += 2.6f * gauss((x - 14.f) / 12.f) * gauss((z - 8.f) / 10.f);
@@ -122,47 +339,16 @@ float terrainHeightAt(float x, float z)
         land += 4.6f * smoothstepf(8.5f, 2.2f, hd) *
                 (0.82f + 0.30f * fbm2(x * 0.10f + 11.f, z * 0.10f));
     }
-    // volcanic cone at the N — a NATURAL but ASYMMETRIC stratovolcano from the
-    // heightfield: off-centre summit, uneven flanks, deeper gullies on one
-    // side, a breached caldera rim, and a low spill terrace on that breach.
+    // volcanic cone at the N — v4 stratovolcano (see volcanoBodyV4), held at
+    // the v3 heights under user content standing on its SW flank.
     {
-        float vx = (x - kVolcano.x) / 11.0f;
-        float vz = (z - kVolcano.y) / 9.5f;
-        float cd = std::sqrt(vx * vx + vz * vz);
-        if (cd < 1.12f) {
-            float ang = std::atan2(vz, vx);
-            // summit crest drifts off-centre; one flank (the +x/-z side) is
-            // broader and lower, the opposite side steeper and higher.
-            float sx = 0.10f, sz = -0.06f;                 // summit offset
-            float sd = std::sqrt((vx - sx) * (vx - sx) + (vz - sz) * (vz - sz));
-            float asym = 0.5f + 0.5f * std::sin(ang + 0.7f);   // 0..1 around the cone
-            float capH = 14.0f - 2.4f * asym;             // 11.6..14.0 m peak height
-            float body = capH * (1.f - smoothstepf(0.16f, 1.02f, sd));
-            // gullies: deeper on the steep (-x) side
-            float gully = 0.5f + 0.5f * std::sin(ang * 9.f +
-                          fbm2(x * 0.25f, z * 0.25f) * 4.f);
-            float gullyDepth = 0.07f + 0.10f * (0.5f - 0.5f * std::sin(ang));
-            body *= 1.f - gullyDepth * gully * smoothstepf(0.98f, 0.28f, sd);
-            body += 0.7f * fbm2(x * 0.22f + 5.f, z * 0.22f) *
-                    smoothstepf(0.98f, 0.22f, sd);
-            // caldera hollow follows the offset summit
-            float bowl = 1.f - smoothstepf(0.09f, 0.16f, sd);
-            body -= 2.7f * bowl;
-            // rim: raised all round EXCEPT a breach on the +x/-z side, where
-            // it is cut low so the crater opens toward a spill terrace.
-            float ring = gauss((sd - 0.185f) / 0.038f);
-            float breach = smoothstepf(0.55f, 0.92f,
-                            0.5f + 0.5f * std::sin(ang - 0.6f));
-            body += (1.2f - 0.95f * breach) * ring;
-            // spill terrace: a gentle low shoulder running out of the breach
-            float spill = smoothstepf(0.9f, 0.3f,
-                          std::hypot(vx - 0.55f, vz + 0.30f) * 2.2f);
-            body += 1.4f * spill * breach * smoothstepf(0.98f, 0.30f, sd);
-            land += std::max(body, 0.f);
-        }
+        float w = volcanoProtect(x, z);
+        float v4 = w < 1.f ? volcanoBodyV4(x, z) : 0.f;
+        float v3 = w > 0.f ? volcanoBodyV3(x, z) : 0.f;
+        land += glm::mix(v4, v3, w);
     }
     // dune line behind the south beach
-    land += 0.34f * southness * gauss((d - 0.93f) / 0.06f) *
+    land += 0.34f * southness * gauss((d - 0.93f) / 0.10f) *
             (0.7f + 0.6f * fbm2(x * 0.3f, z * 0.3f));
     // micro-relief on land only
     float landMask = smoothstepf(0.72f, 1.04f, d);
@@ -201,29 +387,30 @@ uint8_t isleMat(float x, float z, float H, float slope)
     if (glm::length(glm::vec2(x, z) - kHeadland) < 5.2f && wd < -0.2f)
         return n > 0.0f ? uint8_t(5) : uint8_t(4);
 
-    // volcanic summit caldera: dark basalt flanks + a glowing lava floor that
-    // follows the OFFSET crater. Lava is confined strictly INSIDE the crater.
+    // volcanic edifice: one dark volcanic-stone material (31) carries the
+    // rough basalt/tephra photo, so the cone does not shade as smooth generic
+    // rock. The apron feathers into the island's light rock; lava stays
+    // strictly INSIDE the crater.
     {
-        float vx = (x - kVolcano.x) / 11.0f;
-        float vz = (z - kVolcano.y) / 9.5f;
-        float sd = std::hypot(vx - 0.10f, vz + 0.06f);   // distance to offset summit
-        if (sd < 1.0f) {
-            if (sd < 0.12f && H > 8.f) return 9;         // lava lake, inside only
-            if (sd < 0.18f) return 4;                    // scorched inner wall
-            return n > 0.0f ? uint8_t(4) : uint8_t(5);   // basalt flanks
+        VolcanoGeom vg = volcanoGeom(x, z);
+        if (vg.sd < 1.05f) {
+            if (vg.sd < 0.12f && H > 8.f) return 9;      // lava lake, inside only
+            if (vg.sd > 0.92f)
+                return n > 0.35f ? uint8_t(5) : kMatVolcanic;
+            return kMatVolcanic;
         }
     }
 
-    if (wd > 0.55f)
+    if (wd > 0.75f)
         return n > 0.15f ? uint8_t(5) : uint8_t(4); // deep bed: dark rock
     if (wd > -0.02f)
         return 3;                                  // waterline wet sand
-    if (wd > -0.62f)                               // beach flat + swash
+    if (wd > -0.90f)                               // beach flat + swash
         return (n > 0.38f && southness < 0.25f) ? uint8_t(2) : uint8_t(3);
     if (slope > 0.85f)
         return n > 0.0f ? uint8_t(4) : uint8_t(5); // cliffs / cone flanks
     // dune band right behind the beach: dune grass (mats 0/1 fire the flora)
-    if (southness > 0.25f && wd < -0.35f && wd > -1.20f &&
+    if (southness > 0.25f && wd < -0.55f && wd > -1.35f &&
         glm::length(glm::vec2(x / kRx, z / kRz)) < 0.98f)
         return n > 0.20f ? uint8_t(1) : uint8_t(0);
     // gravel footpath (feathered so its edge is not a stamp). NEVER mat 15:
@@ -491,10 +678,35 @@ int main(int argc, char** argv)
         totalRecords += L.voxels.size();
         manifestLayers.push_back(std::move(wl));
     }
-    // preserve runtime-authored layers (vf_mcp / mesh tools) across regens
+    // preserve runtime-authored layers (vf_mcp / mesh tools) across regens.
+    // FIRST: if the authored manifest already lists every layer this bake
+    // generates, leave it COMPLETELY untouched. Rewriting it reorders layers
+    // and reformats fields the writer does not own, which is a scenery change
+    // for every hash-based gate (measured 2026-11-29 on a terrain-only run).
     {
         std::vector<vf::voxel::worldfile::WorldLayer> prev;
         if (vf::voxel::worldfile::loadManifest(dir + "world.json", prev)) {
+            bool complete = true;
+            for (const LayerOut& L : layers) {
+                if (L.file == "ai_edits.vxw")
+                    continue; // generated only when records exist
+                bool found = false;
+                for (const auto& pl : prev)
+                    if (pl.file == L.file) {
+                        found = true;
+                        break;
+                    }
+                if (!found) {
+                    complete = false;
+                    break;
+                }
+            }
+            if (complete) {
+                std::printf("isle bake: %s, %zu total records; manifest already "
+                            "lists every generated layer (left untouched)\n",
+                            dir.c_str(), totalRecords);
+                return 0;
+            }
             for (auto& pl : prev) {
                 if (pl.role == "packed")
                     continue;

@@ -1376,6 +1376,42 @@ TEST_CASE("chunk store: live editor keeps hard-edge bridges after the base run")
     CHECK(editor.chunkRun(0, params).size() == parents + edges);
 }
 
+TEST_CASE("chunk store: rebake region seeds and re-derives from the store")
+{
+    // A prop pickup changes the micro-occluder list, which the store does not
+    // record: the app calls rebakeRegion over the affected box and re-derives
+    // the cached surfels with the current params. This pins the mechanics:
+    // an UNSEEDED chunk is seeded first, and a store change that bypassed
+    // LiveEditor::stamp is picked up by the region re-derive.
+    ChunkStore store = makePatternStore(0, false, true);
+    LiveEditor editor;
+    editor.attach(&store);
+    SurfelParams params;
+    params.anisotropy = false;
+
+    const glm::ivec3 lo(0);
+    const glm::ivec3 hi(CHUNK_N - 1);
+    const std::vector<int> first = editor.rebakeRegion(lo, hi, params);
+    REQUIRE(first.size() == 1);
+    CHECK(first[0] == 0);
+    const size_t before = editor.chunkRun(0, params).size();
+    REQUIRE(before > 0);
+
+    // Add one exposed cell WITHOUT a LiveEditor::stamp: only the store knows.
+    std::vector<StoreEdit> edits(1);
+    edits[0].mode = StoreEdit::Mode::Set;
+    edits[0].x = 4;
+    edits[0].y = 8;
+    edits[0].z = 4;
+    edits[0].mat = 2;
+    store.apply(edits);
+    store.rebuildDirty();
+
+    const std::vector<int> again = editor.rebakeRegion(lo, hi, params);
+    REQUIRE(again.size() == 1);
+    CHECK(editor.chunkRun(0, params).size() > before);
+}
+
 TEST_CASE("chunk store: rebuild preserves surface density of untouched dirty chunks")
 {
     LayeredWorld& lw = testLayeredWorld();

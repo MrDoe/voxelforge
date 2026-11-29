@@ -1,54 +1,73 @@
 # Getting started
 
+This page takes you from a fresh checkout to flying around and editing a
+world. It also lists every control and the fixes for common problems.
+
 ## Requirements
 
-- Linux with **Vulkan 1.3** (dedicated GPU strongly recommended)
-- CMake ≥ 3.24, Ninja, a C++20 compiler
-- `glslangValidator` (shader compilation)
-- Python 3 (test suite)
-- Optional: an [Ollama](https://ollama.com) instance or any OpenAI-compatible
-  chat server (`llama.cpp` `llama-server`, vLLM, …) for AI editing
+- Linux with a **Vulkan 1.3** GPU (a dedicated GPU is strongly recommended)
+- CMake 3.24 or newer, Ninja, and a C++20 compiler
+- `glslangValidator`, which compiles the shaders
+- Python 3, used by the test suite
+- Optional: an [OpenCode](https://opencode.ai) server, for the in-app AI
+  assistant (see [AI editing](ai-editing.md))
 
-All libraries (spdlog, GLFW, glm, VMA, doctest, ImGui) are fetched automatically
-via CMake FetchContent — nothing to install manually.
+You don't need to install any libraries. CMake downloads spdlog, GLFW, glm,
+VMA, doctest and Dear ImGui during configuration.
 
-## Build & first run
+## Build and run
 
 ```sh
-cmake -S . -B build -G Ninja
-ninja -C build          # binaries + shaders (build/shaders/*.spv)
-ninja -C build world    # bake assets — REQUIRED ONCE after a clean checkout
-./build/voxelforge
+cmake -S . -B build -G Ninja   # configure once
+ninja -C build                 # build the programs and compile shaders
+ninja -C build world           # bake the default terrain (once per checkout)
+./build/voxelforge             # start the editor
 ```
 
-The asset bake is an **explicit extra step**, never wired into the default
-build or tests. `ninja -C build world` runs the offline baker
-(`tools/heightmap_gen.cpp`) which writes:
+`ninja -C build world` is a separate step on purpose. It runs the terrain
+baker (`heightmap_gen`), which writes three files into
+`scenery/LakesideHamlet/`:
 
-| asset | role |
+| File | What it is |
 |---|---|
-| `assets/heightmap.png` | terrain source: 2048², 16-bit, 5 cm/texel |
-| `assets/landscape.vxw` | terrain shell records (per lattice column) |
-| `assets/house\|tree1..6\|rock1..3\|bushes\|alpaca\|fence1.vxw` | authored objects |
-| `assets/world.json` | layer manifest (order = dedupe priority) |
-| `assets/ai_edits.vxw` | live layer for chat/MCP edits (**preserved across re-bakes**) |
+| `heightmap.png` | the terrain height map (2048 × 2048, 16-bit, 5 cm per pixel) |
+| `landscape.vxw` | the terrain surface as voxels |
+| `world.json` | the layer list; existing entries such as `ai_edits` are kept |
 
-After a fresh bake only `landscape` (+ `ai_edits` once it has content) are
-enabled; every other baked layer is opt-in.
+The baker never runs on its own: not during a normal build, not in tests, not
+from `start.sh`. If the files are missing, the app stops with
+`run 'ninja -C build world' to bake assets`.
 
-**The app and tests refuse to run without `assets/world.json`** — the error is
-`run 'ninja -C build world' first`.
+> **Never run `ninja clean` or `ninja -t clean`.** The baked files are
+> tracked in git, and a clean deletes them. If that happens, restore them with
+> `git checkout -- scenery/` rather than baking again.
 
-### Alternative: one-shot launcher
+### Choosing a world
+
+The app opens the world you used last. The first time, that is
+`LakesideHamlet`. Pick another world for a single run like this:
 
 ```sh
-./start.sh
+./build/voxelforge --scenery LighthouseIsle
 ```
 
-Builds if needed, starts/reuses a `llama.cpp` server for the chat backend,
-picks an available model, then launches the app with `VF_LLM_URL/MODEL` set.
-See [Tooling → start.sh](tooling.md#start-sh) for its environment knobs.
-It also refuses to run without baked assets.
+or switch worlds inside the app from the **World** section of the sidebar. See
+[Sceneries](sceneries.md) for how the choice is remembered.
+
+## Your first five minutes
+
+1. **Look around.** Hold the right mouse button and move the mouse. Fly with
+   `W` `A` `S` `D`; `E` goes up, `Q` goes down. Hold `Shift` to go faster.
+2. **Open the sidebar sections.** Click the icons on the left rail, or press
+   `Ctrl+1` … `Ctrl+7`.
+3. **Dig a hole.** Press `Tab` to turn on the brush. In **Edit**, choose
+   **Carve**, then left-click on the ground. Hold and drag to keep carving.
+   Press `Ctrl+Z` to undo.
+4. **Switch renderers.** Press `F` to step through smooth surfels, raw voxels
+   and 3D Gaussian splats.
+5. **Turn on a layer.** In **World**, tick a layer's checkbox to add it to the
+   scene. The change is saved to `world.json` and appears within about half a
+   second.
 
 ## Playing the game
 
@@ -58,59 +77,96 @@ editor. See [Game mode](game.md).
 
 ## Controls
 
-| input | action |
+### Moving
+
+| Input | Action |
 |---|---|
-| `WASD` / `Q` `E` | move / down / up |
-| `RMB` + mouse | look |
-| wheel | scroll the sidebar |
-| `Shift` / `Ctrl` | fly 3.5x faster / 4x slower (base speed: Render panel -> View -> Speed) |
-| `Ctrl+LMB` | pick a voxel → becomes the bottom-center anchor for AI builds |
-| `C` → Rotate | select the rotation tool |
-| plain LMB in Rotate | activate the exact object under the cursor |
-| click-drag trackball ring | local Y (outer), local X (wide), or local Z (tall); release stages, then press Apply |
-| `C` → Move | grab the exact object under the cursor |
-| drag in Move | translate along the selected world X/Y/Z handle; release stages, then press Apply |
-| `F` | toggle the renderer: Gaussian surfels (default) ↔ SVO reference |
-| `N` | toggle TAA (off by default) |
-| `[` / `]` | shrink / grow splat disks |
-| `B` | toggle texture detail normals (render-flag bit 7, default on) |
-| `G` / `H` | toggle SSR / SSAO |
-| `J` / `K` / `L` | toggle volumetric fog / motion blur / depth of field (all opt-in) |
-| `M` | toggle micro-surfel detail — bake-time, so it rebuilds the surfel stream (short stall) |
-| window close button | quit (`Esc` is reserved and does not exit) |
+| `W` `A` `S` `D` | fly forward / left / back / right |
+| `E` / `Q` | fly up / down |
+| right mouse button + move | look around |
+| `Shift` / `Ctrl` (held) | fly 3.5× faster / 4× slower (base speed: **Render → View → Speed**) |
+| mouse wheel | scroll the sidebar |
 
-Default camera spawns at `-16, 6.5, -14` looking across the lake at the hamlet;
-default sun is elevation 34°, azimuth 238° (golden hour).
+### Editing
 
-## The "World layers" panel
+| Input | Action |
+|---|---|
+| `Tab` | turn the edit brush on/off (also opens **Edit**) |
+| left mouse button | apply the brush; hold and drag to keep stamping |
+| `+` / `-` (brush on) | brush width ±1 voxel; with `Shift`: depth (or strength for Smooth) |
+| `Shift` + left drag | draw a box; the brush then only affects voxels inside it |
+| `X` | remove that box |
+| `Ctrl+Z` | undo the last stroke |
+| `Ctrl` + left click | select a voxel; the AI uses it as the build spot |
 
-The app starts as a bare valley. The HUD panel lists every `.vxw` file in
-`assets/`:
+Brush types are chosen in the **Edit** section, not with letter keys (those
+keys move the camera):
 
-- **Checkbox** — enable/disable the layer *at its baked location*. Toggling
-  persists to `world.json` and hot-reloads the running world within ~0.5 s.
-- **Import button** — place a *copy* of that object so its bottom-center lands
-  on your `Ctrl+LMB` selection; the copy is appended to `ai_edits.vxw`.
-  Layer files store absolute lattice coordinates, so enabling shows the object
-  where it was baked while import stamps a moved copy.
-- **Activate trackball** — enter Rotate mode for the selected layer. A plain
-  LMB click on an object activates its exact owner; then click-drag the
-  bounds-centered outer/local-Y, wide/local-X, or tall/local-Z ring. Release
-  stages the selected `.vxw` placement; press **Apply rotation** to persist it.
-- **Move mode** — click an owned object to grab it, then click one of the
-  colored world X/Y/Z handles (or use the axis buttons) and drag. Release
-  stages the translation; press **Apply move** to persist it.
-- **Rescan assets folder** — pick up files dropped into `assets/` while running
-  (they also appear automatically on the next reload).
-- The landscape checkbox is always on and disabled — no terrain, no world.
+| Brush | What it does |
+|---|---|
+| **Carve** | scoops a cylinder-shaped hollow into the surface, as deep as the brush depth |
+| **Add** | builds a dome of material on the surface |
+| **Delete** | removes every voxel inside the brush ball |
+| **Paint** | recolours voxels with the selected material |
+| **Smooth** | flattens bumps and fills dents toward a best-fit plane |
+| **Rotate** | click an object, drag one of its three rings, then press **Apply** |
+| **Move** | click an object, drag a coloured X/Y/Z handle, then press **Apply** |
 
-## AI editing quick start
+Brush edits are saved to `scenery/<name>/runtime_edits.vxw` when you release
+the mouse. **Clear live edits** in the Edit section removes them all. The old
+file is kept as `runtime_edits.vxw.cleared-<timestamp>`, so you can copy it
+back if you change your mind.
 
-In-app chat (any Ollama / OpenAI-compatible endpoint):
+### Rendering
+
+| Input | Action |
+|---|---|
+| `F` | cycle renderer: surfels → SVO voxels → 3D Gaussian splats |
+| `N` | temporal anti-aliasing (TAA) on/off |
+| `[` / `]` | shrink / grow the surfel disks |
+| `+` / `-` (brush off) | exposure up / down |
+| `T` | cycle the tone-mapping look |
+| `P` | day ↔ night |
+| `G` / `H` | screen-space reflections / ambient occlusion |
+| `B` | texture detail normals |
+| `J` / `K` / `L` | volumetric fog / motion blur / depth of field |
+| `1` … `5` | toggle individual render features (AO, shadows, flora, water, …) |
+| `0` | reset render features to the defaults |
+
+### Sidebar
+
+| Input | Action |
+|---|---|
+| `Ctrl+1` … `Ctrl+7` | Edit, World, Render, Textures, Mesh, AI, Animate |
+| `Ctrl+B` | collapse the sidebar to its icon rail |
+
+`Esc` does not quit, so you can't close the app by accident. Use the window's
+close button.
+
+## A tour of the sidebar
+
+| Section | What you do there |
+|---|---|
+| **Edit** | pick a brush, size and material; undo; clear live edits |
+| **World** | switch scenery; enable/disable layers; place a copy of a layer at the selected voxel (**Import copy at anchor**); rotate or move a layer; **Rescan assets** to pick up new files |
+| **Render** | renderer, lighting, sun/day-night, post effects, camera speed |
+| **Textures** | assign photo textures to materials |
+| **Mesh** | turn an `.stl` or `.obj` model into a voxel layer (see [Tooling](tooling.md#stl--obj-mesh-import)) |
+| **AI** | chat with the assistant (see [AI editing](ai-editing.md)) |
+| **Animate** | pose and keyframe rigged micro objects (see [Tooling](tooling.md#animation-studio---anim)) |
+
+The terrain layer (`landscape`) can't be turned off. Every world needs ground.
+
+## Running without a window
+
+These modes render off-screen and exit, so they work over SSH or in scripts.
+See [Tooling](tooling.md#voxelforge) for all flags.
 
 ```sh
-VF_LLM_URL=http://127.0.0.1:11434 VF_LLM_MODEL=qwen2.5 ./build/voxelforge
-VF_LLM_URL=http://localhost:8080/v1 ./build/voxelforge   # llama.cpp / vLLM …
+./build/voxelforge --shot out.ppm --cam X Y Z TX TY TZ  # save one frame (camera at XYZ looking at TXTYTZ)
+./build/voxelforge --selftest --width 640 --height 360  # quick render sanity check
+./build/voxelforge --smoke 500                          # render N frames and print timings
+./build/voxelforge --probe X Y Z                        # print what is at a point; needs no GPU
 ```
 
 Pick an anchor with `Ctrl+LMB`, then ask for *"a 3×3 wood crate"* or *"a small
@@ -124,6 +180,10 @@ External MCP clients register the stdio server once:
 ```
 
 Edits land in `assets/ai_edits.vxw`; a running app picks them up within ~0.5 s.
+
+> **Scratch renders can overwrite your edits.** A headless run that edits
+> the world saves `runtime_edits.vxw` in the active scenery. Point it at a
+> scratch file with `VF_OVERLAY_PATH=/tmp/scratch.vxw`.
 
 ## Headless modes
 
@@ -140,19 +200,22 @@ VF_SAVE_DIR=/tmp/vf-save VF_GAME_SCRIPT=tests/game/castaway.script \
     --scenery LighthouseIsle --smoke 100000              # a scripted play-through
 ```
 
+
 ## Troubleshooting
 
-| symptom | cause & fix |
+| Problem | Cause and fix |
 |---|---|
-| `assets/world.json missing - run 'ninja -C build world'` | bake assets once (see above). Deleting anything under `assets/` re-requires this. |
-| App exits/crashes on present, NVIDIA + X11 | default present mode is IMMEDIATE because MAILBOX deadlocks on this stack. Override `VF_PRESENT=immediate\|mailbox`. |
-| UI panels missing / off-screen | `imgui.ini` persists window layouts; the AI Chat window self-heals each frame, others don't. Delete `imgui.ini` to reset all panels. |
-| Whole UI renders nothing | ImGui uses `UseDynamicRendering`; the app must wrap `ImGui_ImplVulkan_RenderDrawData` in its own `vkCmdBeginRendering/EndRendering`. If you touched the frame loop, check `src/app/frame/`. |
-| Chat says backend unreachable | probe `curl $VF_LLM_URL/models` (OpenAI shape) or `curl http://127.0.0.1:11434/api/tags` (Ollama). `start.sh` diagnostics help isolate llama-server issues. |
-| Edits not appearing | edits land on disk; the app polls every ~0.5 s. Check that `ai_edits` shows enabled in the layers panel (`EditableWorld::enableInManifest` flips it on first edit). |
-| Shader changed but nothing happens | shaders compile to `build/shaders/*.spv` via ninja — rebuild instead of running a stale binary. |
+| `… missing - run 'ninja -C build world'` | The terrain isn't baked. Run `ninja -C build world`. |
+| Crash or freeze on present (NVIDIA + X11) | MAILBOX presentation deadlocks on that setup, so the default is IMMEDIATE. Override with `VF_PRESENT=immediate` or `VF_PRESENT=mailbox`. |
+| Panels missing or off-screen | Window layouts are saved in `imgui.ini`. Delete it to reset them. |
+| The whole interface is blank | The frame loop must wrap ImGui drawing in its own dynamic-rendering pass. If you changed `src/app/frame/`, check that wrap. |
+| AI chat says it can't connect | The OpenCode server isn't running or can't be found. See [AI editing → Setup](ai-editing.md#setup). |
+| AI edits don't appear | Check that the `ai_edits` layer is enabled in **World**. Files are polled about twice a second. |
+| A shader change has no effect | Shaders compile to `build/shaders/*.spv`. Rebuild with `ninja -C build`. |
+| `ninja` says "no work to do" after a change | `touch` the changed file and build again. |
 
 ## Next steps
 
-- [Architecture](architecture.md) for how it all works
-- [Testing](testing.md) before your first change
+- [Sceneries](sceneries.md): how worlds are stored and switched
+- [AI editing](ai-editing.md): let the assistant build for you
+- [Architecture](architecture.md): how the program works inside

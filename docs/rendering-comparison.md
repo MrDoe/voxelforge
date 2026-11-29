@@ -1,9 +1,11 @@
 # Renderer comparison: Gaussian surfels vs SVO raymarching
 
-Voxelforge renders the **same records-derived world** with two interchangeable
-backends. The default is the Gaussian-surfel rasterizer (`--mode splat`,
-toggle with **`F`**); the chunked-SVO sphere tracer (`--mode svo`) is kept as
-the pixel reference. Everything else — world layers, camera, sun, materials,
+Voxelforge can draw the **same world** in two main ways. The default,
+`--mode splat`, rasterises one soft Gaussian disk (a *surfel*) per visible
+voxel face. The reference, `--mode svo`, sphere-traces the raw voxels through
+a sparse octree. **`F`** cycles between them, plus an experimental third
+mode, 3DGS (`--mode 3dgs`), which draws the same surfels as
+order-independent transparent Gaussians. Everything else — world layers, camera, sun, materials,
 post-processing, TAA, the photorealism chain — is shared, so the two modes are
 directly comparable frame for frame.
 
@@ -14,7 +16,7 @@ This page shows what actually differs on screen and explains why.
 | ![Gaussian-surfel rendering of the riverside cabin, app HUD visible](images/spo.png) | ![SVO voxel rendering of the same cabin, app HUD visible](images/voxel.png) |
 
 *Interactive captures (1600×932, HUD visible), same world and camera — only the
-render backend differs; `F` toggles it live. The headless 960×540 gallery
+render backend differs; `F` switches it live. The headless 960×540 gallery
 below isolates the same difference in five reproducible views.*
 
 ## At a glance
@@ -26,7 +28,7 @@ below isolates the same difference in five reproducible views.*
 | Silhouettes | soft, rounded (Gaussian footprint ≈ 1.4 cells) | hard per-voxel stair steps |
 | Shadows / AO | baked per surfel on the CPU at world-reload time | marched exactly per pixel at render time |
 | Terrain LOD | merged rings, material-split (`VF_LOD`) | none — always full detail |
-| Micro detail | texture-texel child disks (`VF_MICRO`) | none |
+| Micro detail | texture-texel child disks | none |
 | Culling | frustum + GPU compaction + Hi-Z occlusion | per-ray empty/solid subtree masks |
 | Best for | interactive look, moving cameras, object-heavy views | correctness reference, A/B of shading changes |
 
@@ -39,7 +41,7 @@ below isolates the same difference in five reproducible views.*
     --shot out.ppm --cam X Y Z TX TY TZ  # headless single frame, either mode
 ```
 
-Interactively, **`F`** swaps the backend in place; **`N`** toggles TAA (shared
+Interactively, **`F`** cycles splat → SVO → 3DGS in place; **`N`** toggles TAA (shared
 by both). The switch is instantaneous — both backends read the same uploaded
 `GpuWorld` / surfel buffers and write the same HDR + G-buffer targets
 (world pos + shading normal), so the
@@ -235,8 +237,6 @@ All environment variables, defaults tuned:
 | `VF_SPLAT_SIGMA` / `VF_SPLAT_OPACITY` | Gaussian kernel shape (default 0.5 / 0.9) |
 | `VF_SPLAT_RADIUS` / `VF_SPLAT_EXTENT` | disk footprint (also live via `[` / `]`) |
 | `VF_SPLAT_DEPTH_TOL` | depth-resolve band, default 0.002 |
-| `VF_MICRO=0` | disable micro-detail child disks |
-| `VF_MICRO_DIST` / `VF_MICRO_DIST_OBJ` | micro cull distance: terrain / object chunks (default 20 / 35 m) |
 | `VF_LOD=0`, `VF_LOD1`, `VF_LOD2`, `VF_LOD_SPLIT` | merged terrain LOD rings / selection distances (30/90 m) / material-split blocks |
 | `VF_NO_GPU_CULL=1`, `VF_NO_OCCL=1` | disable GPU compaction / Hi-Z occlusion |
 | `VF_SPLAT_NOCULL`, `VF_SPLAT_NOWATER` | debug: no culling / no water surfels |
