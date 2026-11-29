@@ -34,6 +34,17 @@ FetchContent_Declare(glfw GIT_REPOSITORY https://github.com/glfw/glfw.git
                      GIT_TAG 3.4 GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(glfw)
 
+# A packaged build looks for assets/ and shaders/ in the working folder instead
+# of this source tree (the launcher changes into the package folder).
+option(VF_RELOCATABLE "Relative asset and shader paths, for binary releases" OFF)
+set(VF_ASSET_PATH "${CMAKE_CURRENT_SOURCE_DIR}/assets")
+set(VF_SHADER_PATH "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+if(VF_RELOCATABLE)
+    set(VF_ASSET_PATH "assets")
+    set(VF_SHADER_PATH "shaders")
+    add_compile_options("-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/=")
+endif()
+
 # ---- header-only fetches (populate only, no build) -------------------------
 FetchContent_Declare(glm GIT_REPOSITORY https://github.com/g-truc/glm.git
                      GIT_TAG 1.0.1 GIT_SHALLOW TRUE)
@@ -118,7 +129,7 @@ add_library(vf_core STATIC src/core/camera.cpp
                           src/ai/opencode_client.cpp)
 target_include_directories(vf_core PUBLIC src PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/external)
 target_compile_definitions(vf_core PUBLIC
-    VOXELFORGE_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
+    VOXELFORGE_ASSET_DIR="${VF_ASSET_PATH}")
 target_link_libraries(vf_core PUBLIC vf_glm spdlog::spdlog vf_platform)
 
 # ---- game logic (pure: no Vulkan, no window; unit-tested directly) -------------
@@ -245,8 +256,8 @@ add_library(vf_render STATIC src/render/svo_pass.cpp src/render/taa_pass.cpp src
     src/render/texture_atlas.cpp)
 target_include_directories(vf_render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/external)
 target_compile_definitions(vf_render PUBLIC
-    VOXELFORGE_SHADER_DIR="${CMAKE_CURRENT_BINARY_DIR}/shaders"
-    VOXELFORGE_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
+    VOXELFORGE_SHADER_DIR="${VF_SHADER_PATH}"
+    VOXELFORGE_ASSET_DIR="${VF_ASSET_PATH}")
 target_link_libraries(vf_render PUBLIC vf_rhi)
 add_dependencies(vf_render vf_shaders)
 
@@ -350,7 +361,7 @@ add_executable(voxelforge
     src/app/game/game_audio.cpp
     src/audio/audio_engine.cpp)
 target_compile_definitions(voxelforge PRIVATE
-    VOXELFORGE_SHADER_DIR="${CMAKE_CURRENT_BINARY_DIR}/shaders")
+    VOXELFORGE_SHADER_DIR="${VF_SHADER_PATH}")
 target_link_libraries(voxelforge PRIVATE vf_render vf_game vf_core imgui_core
                                          vf_miniaudio)
 add_dependencies(voxelforge vf_shaders)
