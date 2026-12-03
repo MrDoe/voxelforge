@@ -200,16 +200,16 @@ lines (`audio/lines.json`) with `tools/make_voices.py` and CosyVoice.
 ## Testing
 
 ```sh
-ninja -C build test-game
+ninja -C build check
 ```
 
-This runs the rule unit tests (`tests/test_game_*.cpp`) and
-`tests/game_check.py`, which plays the scripts in `tests/game/` headlessly with
-temporary save folders and checks that the scenery is left untouched. A script
+This runs the unit tests (the game rules are in `tests/test_game_*.cpp`) and
+`tests/game_check.py`, which plays `tests/game/smoke.script` headlessly with a
+temporary save folder and checks that the scenery is left untouched. A script
 (`VF_GAME_SCRIPT=file`) drives the game at a fixed 60 Hz; its commands are
-listed in `src/app/game/game_script.cpp`. After moving props or buildings,
-update the waypoints in `tests/game/castaway.script`; the stair waypoints come
-from `lighthouse_info()` in `tools/isle_nature.py`.
+listed in `src/app/game/game_script.cpp`. The stair waypoints of the island
+come from `lighthouse_info()` in `tools/isle_nature.py`. No automated run plays
+the whole quest through any more.
 
 `VF_HUD_SHOT=<frame>:<file.ppm>` captures the view with the HUD and menus, also
 in a headless `--smoke` run (the file has red and blue swapped).

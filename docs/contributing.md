@@ -107,7 +107,7 @@ Some mistakes delete work silently:
 4. If it needs the running app, post an intent and handle it in
    `src/app/edit/mcp_intents.cpp`.
 5. Document it in [AI editing](ai-editing.md#tool-reference) and in
-   `.opencode/skills/vf-mcp/SKILL.md`. Run `test-mcp`.
+   `.opencode/skills/vf-mcp/SKILL.md`. Try the tool by hand: no automated test covers it.
 
 ### Add an object to a scenery
 
@@ -136,7 +136,7 @@ full authoring loop is in `.opencode/skills/voxel-object/SKILL.md`.
    `writeObject`).
 3. Bind a texture in the scenery's `world.json` `textures` table, not in
    code.
-4. Run `test-textures` and `test-visual`.
+4. Run `ninja -C build check` and look at the result.
 
 ### Add a sound or a spoken line
 
@@ -149,7 +149,7 @@ Which file plays where is data in the scenery's `game.json`
    its id.
 3. Name the file in `game.json` under `audio.sounds` or `audio.voices`, and use
    it from an effect, an item or an emitter.
-4. Run `test-game`. The mixer tests render into buffers, so nothing is heard.
+4. Run `ninja -C build check`. The mixer tests render into buffers, so nothing is heard.
 
 ### Change a world constant
 

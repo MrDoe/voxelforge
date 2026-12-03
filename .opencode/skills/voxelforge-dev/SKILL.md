@@ -113,31 +113,19 @@ Persist discoveries: `add_quirk(content)` for build failures, workarounds, env c
 - All geometry is data: terrain from `uHeight` (rg32f: top Y + material), objects from bricks + `uObjVol` (r8_snorm object SDF for shadows). No analytic scene constants exist in GLSL — don't add any.
 - Shader compile: `glslangValidator -V --target-env vulkan1.3 -o build/shaders/<name>.spv shaders/<name>` — Ninja target `vf_shaders` does this.
 
-## 7. Verification gates — focused groups only
+## 7. Verification
 
-Build once, then run only the group(s) affected by the change. **Never run a
-bare `ctest --test-dir build` or an all-tests target**; all CTest entries are
-group-gated by `tests/group_gate.py`.
+Build, then run the whole short suite:
 
 ```bash
-ninja -C build
-ninja -C build test-surfel       # surfelize / radius / surfel geometry
-ninja -C build test-live-edit    # ChunkStore, brushes, live GPU patches
-ninja -C build test-store        # store foundations and rebuild invariants
-ninja -C build test-world        # layered world / SVO / records
-ninja -C build test-visual       # camera / shader / scene acceptance + selftest
-ninja -C build test-effects      # SSAO; also test-textures / test-fog
-ninja -C build test-smoke        # short cross-area check; test-fast alias
+ninja -C build check             # unit, one playthrough, GPU self-test (~1 min)
 ```
 
-Use `./build/vf_tests --test-case="*worldfile*"` or
-`--test-case="chunk*"` only for a single focused doctest filter. Add a second
-group only when the changed files cross that boundary. The `visual` and
-`surfel` groups include the GPU `--selftest` acceptance check.
-
+Use `./build/vf_tests --test-case="*worldfile*"` or `--test-case="chunk*"` while
+iterating on one area.
 
 - `vf_tests` does NOT depend on `vf_heightmap`; without baked assets field-consuming tests abort at runtime with "run 'ninja -C build world' first" instead of triggering a bake.
-- No validation layers on dev machine; rely on `selftest`/`visual_check` + unit tests + `VF_TRACE`.
+- No validation layers on dev machine; rely on `selftest` + unit tests + `VF_TRACE`.
 - Present: default `IMMEDIATE` (MAILBOX deadlocks on NVIDIA+X11); per-swapchain-image acquire semaphores. Override `VF_PRESENT=immediate|mailbox`.
 - More gates & debug workflows: `docs/testing.md`.
 
@@ -164,7 +152,7 @@ group only when the changed files cross that boundary. The `visual` and
 
 ```bash
 ninja -C build
-ninja -C build test-surfel       # or the smallest relevant test-<group>
+ninja -C build check
 ninja -C build world            # regen assets after common.hpp / heightmap_gen changes
 ./build/voxelforge --probe X Y Z
 ./build/vf_slice --axis y --center X Y Z --span 8

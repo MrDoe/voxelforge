@@ -1,0 +1,51 @@
+# One short run through the game (tests/game_check.py): a new game, the first
+# find on foot, the options, and save and quit.
+settle
+# a new game has switched every lamp off: no light may bounce from them still
+expect bounce current
+wait 0.5
+expect screen playing
+expect noflag item:backpack
+walk -4.0 -25.8
+walk -10.0 -24.4
+walk -15.0 -22.2
+walk -19.0 -19.8
+walk -21.4 -17.8
+walk -22.0 -16.5
+lookat -23.1 0.8 -17.2
+expect prompt backpack
+use
+expect flag item:backpack
+expect played pickup
+
+pause
+menu options
+expect resolution 1.00
+menu resolution 0.50
+wait 0.2
+expect resolution 0.50
+menu timeofday 23:00
+expect timeofday 23:00
+menu timeofday story
+expect timeofday story
+# hybrid draws one-voxel sticks as voxel faces; 3DGS splats everything
+menu renderer hybrid
+settle
+expect renderer hybrid
+expect faces some
+menu renderer 3dgs
+settle
+wait 0.3
+expect renderer 3dgs
+expect faces none
+menu renderer surfels
+settle
+expect renderer surfels
+menu track win
+wait 0.2
+expect music win
+expect grass on
+menu toggle grass
+wait 0.2
+expect grass off
+menu back

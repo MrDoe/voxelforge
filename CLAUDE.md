@@ -19,16 +19,13 @@ Requires Vulkan 1.3, `glslangValidator`, CMake ≥3.24, Ninja, Python3. Deps com
 - **NEVER `ninja clean`**: it deletes tracked authored assets (`scenery/*/heightmap.png`, `world.json`, `landscape.vxw`). Recover with `git checkout -- scenery/…`, not by re-baking.
 - After adding a `.cpp`, list it in `CMakeLists.txt` (files are listed explicitly).
 
-## Tests — group-only
+## Tests
 
-Never run bare `ctest` or an all-tests target; every CTest entry is gated by `tests/group_gate.py`. Build, then run the smallest covering group:
+Small and fast; run all of it: `ninja -C build check` (builds, then 3 tests, about 1 min: unit, one scripted playthrough, GPU self-test). See `docs/testing.md`.
 
-`ninja -C build test-unit | test-app | test-surfel | test-store | test-world | test-live-edit | test-visual | test-effects | test-textures | test-fog | test-preview | test-micro | test-smoke` (`test-fast` = smoke).
-
-- Single doctest filter while iterating: `./build/vf_tests --test-case="chunk*"` (not a substitute for a group).
-- Brush hover preview changes → `test-preview`; store/stamp/undo/overlay → `test-store`/`test-live-edit`; shader/camera/scene → `test-visual`.
-- Python gates live in `tests/*.py` (e.g. `python3 tests/visual_check.py build/voxelforge`, `tests/live_edit_check.py --only preview`).
-- `test-live-edit` has known-red `object_smooth`/`object undo` failures on the shipped hamlet (see AGENTS.md); don't read a changed failure count as a fix.
+- Single doctest filter while iterating: `./build/vf_tests --test-case="chunk*"`.
+- The playthrough is `tests/game/smoke.script`, driven by `tests/game_check.py`. Extend it rather than adding runs: each launch costs a world load.
+- Keep it fast: no new test over a second or so unless asked for.
 - Headless renders are GPU/display-shared: use `VF_OVERLAY_PATH=/tmp/…` for every scratch render; screenshots meant for humans go in `tests/screenshots/`.
 
 ## Data-loss traps (silent)

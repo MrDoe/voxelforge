@@ -819,100 +819,13 @@ one costs a whole turn, because the bad call is rejected before any work runs.
   Not covered: static placement/Move-Apply overlap, and a walker placed inside
   geometry grazes instead of escaping. See `.opencode/wiki/concepts/collision.md`.
 
-## Tests & verification — group-only
-- Build first with `ninja -C build`, then run only the focused group(s) that
-  cover the changed files: `ninja -C build test-unit`, `test-app`, `test-surfel`,
-  `test-store`, `test-world`, `test-live-edit`, `test-visual`, `test-effects`,
-  `test-textures`, `test-fog`, `test-preview`, `test-micro`, `test-game`, or `test-smoke`
-  (`test-fast` is an alias).
-  **Never run bare `ctest --test-dir build` or an all-tests target.** All CTest
-  entries are guarded by `tests/group_gate.py`; without an explicitly enabled
-  group they return CTest's skip code.
-- **`test-micro` is the micro-voxel overlay's gate** (`tests/micro_check.py`,
-  also labelled `visual`): the objects are visible, their material is BRIGHT
-  and NEUTRAL (the bug's signature was a near-black slightly-green object —
-  the air filler's albedo with the grass material), the silhouette is not a
-  filled rectangle (the "hits the bounding box" failure produced a 67×67 px
-  SQUARE, which a mean colour cannot see), one micro object shadows another,
-  the world view is pixel-identical with the micro layers on and off, and the
-  SVO backend draws them too. It does **not** cover the SDF's quantisation —
-  that is pinned by `tests/test_micro.cpp`; the two are complementary.
-- **`test-preview` is the narrow one.** Any change to the brush hover preview —
-  `frame/run_brush_preview.cpp`, the BrushUBO feeds, `inBrushVolume` in
-  `shaders/common_surfel.glsl`, the tint in `splat.frag`/`svo_raymarch.comp`, or
-  the depth marker in `shaders/post.comp` — runs `test-preview`, not the whole
-  `test-live-edit` matrix: `live_edit_check.py --only preview` renders its own
-  baseline and checks the tint hue per mode, that the **Depth** slider moves the
-  frame above the ~1.25% TAA noise floor, and that `--mode svo` shows the tint
-  too. Add `test-live-edit` only when the change also touches stamping, undo,
-  the store or the overlay. See `.opencode/wiki/concepts/brush-preview-visibility.md`.
-- `test-app` covers the app's *pure leaf* logic — the gizmo screen maths
-  (`ui/gizmo_math.*`), the command line (`cli/args.*`) and the sidebar
-  vocabulary (`ui/ui_primitives.*`, `ui/ui_types.hpp`). Those were unreachable
-  from a test while they shared a translation unit with `main()`; they are also
-  inside `test-unit`, so the existing entry point still covers them.
-- The bounding-box selection is verified by `live_edit_check.py --only box`
-  (ctest `box_select_check`, labelled **live-edit AND preview**): a stamp
-  fully outside the box must come out pixel-identical to its own
-  `VF_TEST_BRUSH` control (that comparison pins the CPU clamp and the shader
-  tint clip together), a stamp inside must move pixels, the contents report
-  must count cells + surfels, and the wireframe must be visible. A box check
-  whose baseline is a plain untouched render will fail on the hover
-  outline/tint that `VF_TEST_EDIT` arms — pin the hover with `VF_TEST_BRUSH`
-  in BOTH frames.
-- Use the smallest relevant group: surfel/radius changes use `test-surfel`;
-  ChunkStore/brush/live-patch changes use `test-store` or `test-live-edit`;
-  camera/shader/scene changes use `test-visual`; SSAO, texture, and fog
-  changes use their dedicated groups. Add a second group only when the change
-  crosses those boundaries. `test-surfel`/`test-visual` include the GPU
-  `--selftest` check.
-- `./build/vf_tests --test-case="*world*"` is available for one doctest
-  filter while iterating; it is not a substitute for selecting a group.
-- `./build/vf_tests --test-case="chunk*"` — ChunkStore foundation suite
-  (`tests/test_store.cpp`): adoption vs `VoxelField`, cell edits + rebuild,
-  store-based per-chunk surfels following edits.
-- `python3 tests/visual_check.py build/voxelforge` — hero/house/water shots;
-  coverage 3–98.5 %, black-in-silhouette <5 %, blue sky probe. It also renders
-  `VF_SPLAT_DEBUG=16` ownership masks before/after a synthetic cabin preview:
-  selected owner green, other objects red, terrain/water blue; the selected
-  mask must move while the other-object mask stays fixed. This pins
-  selected-`.vxw` isolation independently of layer AABBs.
-- `python3 tests/live_edit_check.py build/voxelforge` — renders the hero view
-  untouched and with `VF_TEST_EDIT` (live store patch) in **both backends**
-  (splat + `--mode svo`) for Add, plus the splat-only Delete/Paint store modes
-  (the diff is geometry only; a separate
-  check pins that a patched chunk keeps its full run), the
-  carve/add hover tints (warm vs green), the **Depth** slider and the SVO
-  preview (both new: `check_depth_sensitivity` demands the frame change by more
-  than the ~1.25% TAA noise floor, and `check_svo_preview` demands `--mode svo`
-  show the tint red-dominantly — it had no preview at all), and the water plane (a dug pit must
-  read as water-plane pixels — A/B against `VF_SPLAT_NOWATER=1` — and a carved
-  channel that reaches the river must match the open water's colour within
-  12/255 per channel; no subtractive preview tints the water plane); undo and
-  `VF_TEST_CLEAR` must remove live geometry again (regression: an emptied
-  chunk's patch was skipped, so the removed material kept rendering — the frame
-  centre's luma must return to the untouched value) and the cleared overlay
-  file must be gone;
-  asserts a visible but bounded pixel diff and sane edited-frame probes.
-  **Known red on the shipped hamlet**, unchanged in class since 2026-10-03 and
-  still red on 2026-10-09 after the crease-bridge default flip: 3×
-  `object_smooth` (`edit too small`, `object pick did not run the surface-axis
-  relaxation`, `object pick ran the terrain path`) + 1× `object undo`
-  (`run split 11002+0 does not match the add-only split 11008+0`). Note that the
-  old `object_undo` secondary — "`459` edge bridges for a one-voxel undo" —
-  **stopped firing** when `edgeFill` defaulted OFF: it compares the run's
-  `edges` term against a bound, and the app now emits 0, so the assertion is
-  structurally dead. The undo-margin defect itself is untouched; only the failure
-  *count* fell from 5 to 4. Never read a shrink in failure count as a fix.
-- `python3 tests/fog_check.py build/voxelforge` — the three canonical shots ×
-  both backends with `VF_VOLFOG` off/on, asserting the mean shift stays within
-  −1..+12 %, **no new pixels below luma 20** (the old fixed-16 m march darkened
-  ~42 % of the hero frame), distant dark geometry **lifts** (aerial
-  perspective), and toward-sun in-scatter is ≥1.5× away (measured 4.2×).
-- `python3 tests/texture_check.py build/voxelforge` — the atlas A/B (textured
-  vs palette vs `VF_TEXTURES=0` bit-exactness) and the per-cell override.
-- `./build/voxelforge --selftest --width 640 --height 360` — sky probe +
-  coverage acceptance.
+## Tests & verification
+
+Run `ninja -C build check` (3 tests, about 1 min); see `docs/testing.md`. The
+Python pixel gates and test groups named elsewhere in this file
+(`visual_check`, `live_edit_check`, `micro_check`, `test-visual`, …) were
+removed on 2026-12-03; git history has them. MCP and editor behaviour now has no
+automated gate.
 - `--probe X Y Z` reflects the live layered field (loads `world.json`).
 
 ## Architecture
@@ -1059,8 +972,9 @@ one costs a whole turn, because the bad call is rejected before any work runs.
   every world from the camera cost 90 ms a frame with 25 objects.
 - Water-volume cells must encode a distance of at least 1 (`layered_world.cpp`):
   0 reads as solid and the water marker (mat 9) then glows after a live edit.
-- Gate: `ninja -C build test-game`. Moving props or buildings of the isle means
-  updating the waypoints in `tests/game/castaway.script`.
+- Check: `ninja -C build check` plays only the start of the game
+  (`tests/game/smoke.script`); nothing automated plays the whole quest, so walk
+  it yourself after moving props or buildings of the isle.
 
 ## Micro-voxel objects — separate SVO worlds
 - A high-detail object (a 30 cm vase at 5 mm) gets **its own lattice, its own

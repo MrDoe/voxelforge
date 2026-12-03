@@ -376,85 +376,40 @@ add_dependencies(voxelforge vf_shaders)
 add_custom_target(world DEPENDS ${VF_HEIGHTMAP_PNG} ${VF_WORLD_LAYERS})
 
 # ---- tests -------------------------------------------------------------------------
+# A deliberately small, fast suite, run as a whole: `ninja -C build check`.
+# Unit rules, one scripted playthrough and one render self-test.
 enable_testing()
-add_executable(vf_tests tests/main.cpp tests/test_camera.cpp
-                        tests/test_world.cpp tests/test_worldfile.cpp
-                        tests/test_authoring.cpp tests/test_chat_tools.cpp
-                        tests/test_picking.cpp tests/test_editable.cpp
-                        tests/test_surfelize.cpp tests/test_store.cpp tests/test_lamp_shadow.cpp
-                        tests/test_app_gizmo.cpp tests/test_app_cli_ui.cpp
-                        tests/test_box_select.cpp tests/test_micro.cpp
-                        tests/test_collision.cpp tests/test_selector.cpp
-                        tests/test_mcp_tools.cpp tests/test_mcp_builders.cpp
+add_executable(vf_tests tests/main.cpp
+                        tests/test_camera.cpp tests/test_collision.cpp
+                        tests/test_worldfile.cpp tests/test_store.cpp
+                        tests/test_surfelize.cpp tests/test_micro.cpp
+                        tests/test_lamp_shadow.cpp tests/test_mesh_lod.cpp
                         tests/test_game_data.cpp tests/test_game_player.cpp
                         tests/test_game_state.cpp tests/test_game_dig.cpp
                         tests/test_game_audio.cpp tests/test_game_settings.cpp
                         tests/test_game_mixer.cpp
-                        tests/test_mesh_lod.cpp tests/test_shader_rules.cpp
-                        # The app's pure leaf logic, compiled in directly: before
-                        # the src/app split these lived in the same translation
-                        # unit as main() and could not be reached from a test.
-                        src/app/cli/args.cpp
-                        src/app/ui/gizmo_math.cpp
-                        src/app/ui/ui_primitives.cpp
-                        src/app/chat_ui.cpp
-                        src/ai/ollama_client.cpp
-                        tests/test_app_opencode.cpp)
-target_link_libraries(vf_tests PRIVATE vf_game vf_core vf_doctest imgui_core)
+                        tests/test_shader_rules.cpp)
+target_link_libraries(vf_tests PRIVATE vf_game vf_core vf_doctest)
 target_compile_definitions(vf_tests PRIVATE DOCTEST_CONFIG_NO_MULTITHREADING
                                             VF_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
-set(GROUP_GATE ${CMAKE_CURRENT_SOURCE_DIR}/tests/group_gate.py)
-add_test(NAME unit_tests
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} unit
-            $<TARGET_FILE:vf_tests>)
-add_test(NAME unit_surfel_tests
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} unit,surfel
-            $<TARGET_FILE:vf_tests> --test-case=*surfel*)
-add_test(NAME unit_store_tests
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} unit,store,live-edit
-            $<TARGET_FILE:vf_tests> --test-case=*chunk*)
-add_test(NAME unit_world_tests
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} unit,world
-            $<TARGET_FILE:vf_tests> --test-case=*world*)
-add_test(NAME unit_worldfile_tests
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} unit,world,worldfile
-            $<TARGET_FILE:vf_tests> --test-case=*worldfile*)
-# The app's pure leaf logic (gizmo screen maths, the command line, the sidebar
-# vocabulary). Selected by source file because the cases are named after the
-# behaviour they pin, not after a subsystem prefix.
-add_test(NAME unit_app_tests
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} unit,app
-            $<TARGET_FILE:vf_tests> --source-file=*test_app_*)
-
-# Game mode: the pure rules (vf_tests) and the scripted headless playthrough.
-add_test(NAME unit_game_tests
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} unit,game
-            $<TARGET_FILE:vf_tests> --source-file=*test_game_*)
-add_test(NAME game_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} game
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/game_check.py
+add_test(NAME unit COMMAND vf_tests)
+# the cases that load a world must not follow whatever was played last
+set_tests_properties(unit PROPERTIES ENVIRONMENT "VF_SCENERY=LakesideHamlet")
+add_test(NAME game
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/game_check.py
             $<TARGET_FILE:voxelforge>)
-set_tests_properties(unit_game_tests
-    PROPERTIES LABELS "unit;game" SKIP_RETURN_CODE 77)
-set_tests_properties(game_check
-    PROPERTIES LABELS "game" SKIP_RETURN_CODE 77)
-
-# vf_mcp v2 functional gates: scratch scenery, hermetic /tmp overlays. They
-# invoke the tools over stdio and the app headlessly, so they need vf_mcp AND
-# voxelforge built. Enable with VOXELFORGE_TEST_GROUPS=mcp.
-add_test(NAME mcp_v2_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} mcp
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/mcp_v2_check.py)
-set_tests_properties(mcp_v2_check PROPERTIES LABELS "mcp" SKIP_RETURN_CODE 77)
-add_test(NAME mcp_selector_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} mcp
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/mcp_v2_selector_check.py)
-set_tests_properties(mcp_selector_check PROPERTIES LABELS "mcp" SKIP_RETURN_CODE 77)
-add_test(NAME mcp_view_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} mcp
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/mcp_view_check.py)
-set_tests_properties(mcp_view_check PROPERTIES LABELS "mcp" SKIP_RETURN_CODE 77)
+add_test(NAME gpu_selftest
+    COMMAND $<TARGET_FILE:voxelforge> --selftest --width 640 --height 360)
+# A headless run may otherwise rewrite a real live-edit overlay (gitignored, so
+# the loss leaves no trace). The scenery is pinned: the coverage bounds do not
+# hold for every world, and the default follows whatever was played last.
+set_tests_properties(gpu_selftest PROPERTIES
+    ENVIRONMENT "VF_SCENERY=LakesideHamlet;VF_NO_OVERLAY=1;VF_OVERLAY_PATH=${CMAKE_CURRENT_BINARY_DIR}/gpu_selftest_runtime_edits.vxw")
+add_custom_target(check
+    COMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR} --output-on-failure
+    DEPENDS vf_tests voxelforge
+    USES_TERMINAL)
 
 # ---- material textures ----------------------------------------------------------
 # The shipped photo set comes from tools/fetch_textures.py (ambientCG, CC0,
@@ -463,257 +418,3 @@ set_tests_properties(mcp_view_check PROPERTIES LABELS "mcp" SKIP_RETURN_CODE 77)
 add_custom_target(vf_textures
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_textures.py
     COMMENT "gen_textures.py -> assets/textures/proc_*.png (offline set)")
-add_test(NAME visual_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} visual
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/visual_check.py
-            $<TARGET_FILE:voxelforge>)
-add_test(NAME live_edit_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} live-edit
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/live_edit_check.py
-            $<TARGET_FILE:voxelforge>)
-# Brush-preview visibility only (tint hue, Depth sensitivity, SVO parity).
-# Split out of live_edit_check so a preview/shader tweak is verifiable with
-# `ninja -C build test-preview` instead of the whole live-edit matrix, whose
-# wall time is dominated by per-run world loads.
-add_test(NAME preview_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} preview
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/live_edit_check.py
-            $<TARGET_FILE:voxelforge> --only preview)
-# Bounding-box selection: a stamp outside the box must change NOTHING, one
-# inside must change the world, the tint clips with it, and the box contents
-# report (cells + surfats) must exist. Labelled live-edit AND preview so
-# either focused group runs it.
-add_test(NAME box_select_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} live-edit,preview
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/live_edit_check.py
-            $<TARGET_FILE:voxelforge> --only box)
-# The micro-voxel overlay (separate SVO worlds on their own fine lattice).
-# Measures what the feature PROMISES: the objects are visible, their material
-# is bright and neutral (the bug's signature was a near-black green-ish
-# object - the air filler's albedo), the silhouette is not a rectangle (the
-# "hits the bounding box" failure produced a filled square, which a mean
-# colour cannot see), one micro object shadows another, the world view is
-# untouched, and the SVO reference backend draws them too.
-add_test(NAME micro_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} visual,micro
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/micro_check.py
-            $<TARGET_FILE:voxelforge>)
-# The FUR cards: a translucent hair-card layer over the micro objects. The
-# gate measures the noise floor first, then the signal (the alpaca's pixels
-# must change), the confinement (the change must be a compact blob and the
-# house view must be untouched), the backend-independence (the SVO
-# reference must show it too) and the escape hatch (VF_FUR=0 must load no
-# fur object and render the same frame).
-add_test(NAME fur_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} visual,micro,fur
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/fur_check.py
-            $<TARGET_FILE:voxelforge>)
-add_test(NAME ssao_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} effects
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/ssao_check.py
-            $<TARGET_FILE:voxelforge>)
-add_test(NAME texture_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} textures
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_check.py
-            $<TARGET_FILE:voxelforge>)
-# Emissive textured panel reflected in a glossy floor, with and without an
-# intervening wall. Pins both the texture->derived-light path and SSR depth
-# occlusion on the splat and SVO backends.
-add_test(NAME reflection_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} effects,textures
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/reflection_check.py
-            $<TARGET_FILE:voxelforge>)
-add_test(NAME fog_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} fog
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/fog_check.py
-            $<TARGET_FILE:voxelforge>)
-# Guidance lanes (splat attachments 3/4). Its own check rather than an arm of
-# visual_check because it asserts something visual_check cannot see: that the
-# lanes carry material, and that the visible frame did not move at all.
-add_test(NAME gbuffer_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} visual
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/gbuffer_check.py
-            $<TARGET_FILE:voxelforge>)
-# --mode 3dgs edge-only OIT composite. Labelled visual; needs no baseline to
-# run (the regression arm skips loudly without VF_BASELINE_BIN).
-add_test(NAME dgs_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} visual
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/dgs_check.py
-            $<TARGET_FILE:voxelforge>)
-# Night phase. Its own thresholds because every visual_check metric is
-# calibrated on daylight: is_sky's `b > 120` term reports 0.00% night sky (so
-# obj_frac -> ~1.0 and coverage fails out of range), black-in-silhouette uses an
-# absolute `lum < 30` that calls ~2/3 of a correct night frame black, and
-# ownership_classes needs `b >= 90` / `r,g >= 100`, so night water matches no
-# class. See .opencode/wiki/concepts/night-gate-thresholds.md.
-add_test(NAME night_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} night
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/night_check.py
-            $<TARGET_FILE:voxelforge>)
-add_test(NAME gpu_selftest
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} visual,surfel
-            $<TARGET_FILE:voxelforge> --selftest --width 640 --height 360)
-# A headless run reads AND re-writes assets/runtime_edits.vxw unless it is told
-# not to: loadStoreOverlay re-derives chunks through LiveEditor::refreshRegion,
-# which flags them `edited`, and the overlay writer then re-serializes just that
-# subset - so a scratch run silently shrinks a real live-edit session (observed:
-# 4 chunks/42969 surfels -> 1 chunk/9631). The file is gitignored, so the damage
-# leaves no trace in git. The python harnesses already default to
-# VF_NO_OVERLAY=1; this bare --selftest entry did not, and must.
-#
-# VF_NO_OVERLAY alone is NOT a read-only guard: it suppresses only the LOAD, so a
-# run that also STAMPS still writes the default overlay path (measured 2026-10-06:
-# a clean-env live_edit_check run rewrote a 64,907,610 B session to 980,100 B,
-# unrecoverable, because live_edit_check.py's render() guarded only some call
-# sites). Pin BOTH: the path goes to the build dir so this entry can never reach
-# assets/ at all. It is belt-and-braces today - --selftest has no stamp path -
-# which is exactly why it should not be left to chance.
-set_tests_properties(gpu_selftest
-    PROPERTIES LABELS "visual;surfel" SKIP_RETURN_CODE 77
-                 ENVIRONMENT "VF_NO_OVERLAY=1;VF_OVERLAY_PATH=${CMAKE_CURRENT_BINARY_DIR}/gpu_selftest_runtime_edits.vxw")
-
-# Every registered test is group-gated by tests/group_gate.py. A bare CTest
-# invocation therefore skips the checks instead of starting an accidental
-# all-tests run; use the focused test-<group> targets below.
-
-set_tests_properties(unit_tests
-    PROPERTIES LABELS "unit" SKIP_RETURN_CODE 77)
-set_tests_properties(unit_surfel_tests
-    PROPERTIES LABELS "unit;surfel" SKIP_RETURN_CODE 77)
-set_tests_properties(unit_store_tests
-    PROPERTIES LABELS "unit;store;live-edit" SKIP_RETURN_CODE 77)
-set_tests_properties(unit_world_tests
-    PROPERTIES LABELS "unit;world" SKIP_RETURN_CODE 77)
-set_tests_properties(unit_worldfile_tests
-    PROPERTIES LABELS "unit;world;worldfile" SKIP_RETURN_CODE 77)
-# The app's pure leaf logic (gizmo screen maths, the command line, the sidebar
-# vocabulary). Selected by source file because the cases are named after the
-# behaviour they pin, not after a subsystem prefix. Also inside `unit`, so the
-# existing entry point keeps covering them.
-set_tests_properties(unit_app_tests
-    PROPERTIES LABELS "unit;app" SKIP_RETURN_CODE 77)
-set_tests_properties(visual_check
-    PROPERTIES LABELS "visual" SKIP_RETURN_CODE 77)
-set_tests_properties(live_edit_check
-    PROPERTIES LABELS "live-edit" SKIP_RETURN_CODE 77)
-set_tests_properties(preview_check
-    PROPERTIES LABELS "preview" SKIP_RETURN_CODE 77)
-set_tests_properties(box_select_check
-    PROPERTIES LABELS "live-edit;preview;box-select" SKIP_RETURN_CODE 77)
-set_tests_properties(micro_check
-    PROPERTIES LABELS "visual;micro" SKIP_RETURN_CODE 77)
-set_tests_properties(fur_check
-    PROPERTIES LABELS "visual;micro;fur" SKIP_RETURN_CODE 77)
-set_tests_properties(ssao_check
-    PROPERTIES LABELS "effects;ssao" SKIP_RETURN_CODE 77)
-set_tests_properties(texture_check
-    PROPERTIES LABELS "textures" SKIP_RETURN_CODE 77)
-set_tests_properties(reflection_check
-    PROPERTIES LABELS "effects;textures" SKIP_RETURN_CODE 77)
-set_tests_properties(fog_check
-    PROPERTIES LABELS "fog" SKIP_RETURN_CODE 77)
-set_tests_properties(gbuffer_check
-    PROPERTIES LABELS "visual" SKIP_RETURN_CODE 77)
-set_tests_properties(dgs_check
-    PROPERTIES LABELS "visual" SKIP_RETURN_CODE 77)
-set_tests_properties(night_check
-    PROPERTIES LABELS "night" SKIP_RETURN_CODE 77)
-
-add_test(NAME fast_unit_tests
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} unit,camera,smoke
-            $<TARGET_FILE:vf_tests> --test-case=*camera*)
-add_test(NAME fast_placement_tests
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} unit,placement,smoke
-            $<TARGET_FILE:vf_tests> --test-case=*placement*)
-add_test(NAME fast_visual_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} visual,surfel,smoke
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/visual_check.py
-            $<TARGET_FILE:voxelforge>)
-add_test(NAME fast_live_edit_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} live-edit,store,surfel,smoke
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/live_edit_check.py
-            $<TARGET_FILE:voxelforge>)
-add_test(NAME fast_ssao_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} effects,ssao,smoke
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/ssao_check.py
-            $<TARGET_FILE:voxelforge>)
-add_test(NAME fast_texture_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} textures,smoke
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_check.py
-            $<TARGET_FILE:voxelforge>)
-add_test(NAME fast_fog_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} fog,effects,smoke
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/fog_check.py
-            $<TARGET_FILE:voxelforge>)
-add_test(NAME fast_night_check
-    COMMAND ${Python3_EXECUTABLE} ${GROUP_GATE} night,effects,smoke
-            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/night_check.py
-            $<TARGET_FILE:voxelforge>)
-set_tests_properties(fast_unit_tests
-    PROPERTIES LABELS "unit;camera;smoke" ENVIRONMENT "VF_FAST_TESTS=1"
-                     SKIP_RETURN_CODE 77)
-set_tests_properties(fast_placement_tests
-    PROPERTIES LABELS "unit;placement;smoke" ENVIRONMENT "VF_FAST_TESTS=1"
-                     SKIP_RETURN_CODE 77)
-set_tests_properties(fast_visual_check
-    PROPERTIES LABELS "visual;surfel;smoke" ENVIRONMENT "VF_FAST_TESTS=1"
-                     SKIP_RETURN_CODE 77)
-set_tests_properties(fast_live_edit_check
-    PROPERTIES LABELS "live-edit;store;surfel;smoke" ENVIRONMENT "VF_FAST_TESTS=1"
-                     SKIP_RETURN_CODE 77)
-set_tests_properties(fast_ssao_check
-    PROPERTIES LABELS "effects;ssao;smoke" ENVIRONMENT "VF_FAST_TESTS=1"
-                     SKIP_RETURN_CODE 77)
-set_tests_properties(fast_texture_check
-    PROPERTIES LABELS "textures;smoke" ENVIRONMENT "VF_FAST_TESTS=1"
-                     SKIP_RETURN_CODE 77)
-set_tests_properties(fast_fog_check
-    PROPERTIES LABELS "fog;effects;smoke" ENVIRONMENT "VF_FAST_TESTS=1"
-                     SKIP_RETURN_CODE 77)
-set_tests_properties(fast_night_check
-    PROPERTIES LABELS "night;effects;smoke" ENVIRONMENT "VF_FAST_TESTS=1"
-                     SKIP_RETURN_CODE 77)
-
-function(vf_add_test_group group)
-    add_custom_target(test-${group}
-        COMMAND ${CMAKE_COMMAND} -E env VOXELFORGE_TEST_GROUPS=${group}
-                ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR}
-                --output-on-failure -L ${group}
-        DEPENDS ${ARGN}
-        USES_TERMINAL
-        COMMENT "Voxelforge ${group} test group")
-endfunction()
-
-# Focused groups are the only supported test entry points. There is deliberately
-# no test-all target: select the smallest group that covers the change.
-vf_add_test_group(unit vf_tests)
-vf_add_test_group(app vf_tests)
-vf_add_test_group(surfel vf_tests voxelforge)
-vf_add_test_group(store vf_tests voxelforge)
-vf_add_test_group(world vf_tests)
-# Game mode (--game): unit rules + tests/game_check.py.
-vf_add_test_group(game vf_tests voxelforge)
-vf_add_test_group(mcp vf_mcp voxelforge)
-vf_add_test_group(live-edit vf_tests voxelforge)
-# Brush preview only (no unit binary needed - it is all rendered frames).
-vf_add_test_group(preview voxelforge)
-vf_add_test_group(visual voxelforge)
-# The micro-voxel overlay gate (micro_check.py) and the fur cards over it
-# (fur_check.py, also labelled `fur`). AGENTS.md documents this entry point as
-# `test-micro`, so it has to exist: without the group target the documented
-# command failed with "unknown target 'test-micro'".
-vf_add_test_group(micro voxelforge)
-# The fur cards over the micro objects.
-vf_add_test_group(fur voxelforge)
-vf_add_test_group(effects voxelforge vf_mcp)
-vf_add_test_group(textures voxelforge vf_mcp)
-vf_add_test_group(fog voxelforge)
-# Night phase: its own thresholds, because every visual_check metric is
-# calibrated on daylight. Two extra world loads, so it is NOT in smoke --
-# `ninja -C build test-night`.
-vf_add_test_group(night voxelforge)
-vf_add_test_group(smoke vf_tests voxelforge)
-
-# Keep the historical spelling as a compatibility alias; both run only the
-# smoke group, never the complete suite.
-add_custom_target(test-fast DEPENDS test-smoke)

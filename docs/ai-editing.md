@@ -302,7 +302,7 @@ Remove one tree from a forest layer (preview first, then run again without
 echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delete_voxels","arguments":{"layer":"isle_forest","anchor":[444,559,481],"component":true,"dry_run":true}}}' | ./build/vf_mcp
 ```
 
-The tests for this path are `tests/mcp_view_check.py` (group `test-mcp`).
+This path has no automated test.
 Background: `.opencode/wiki/concepts/mcp-intent-bridge.md`.
 
 ## `EditableWorld` (C++ API behind `ai_edits.vxw`)

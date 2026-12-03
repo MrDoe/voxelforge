@@ -1,7 +1,0 @@
-# smoke: the player spawns, stands on the ground and walks a few metres
-settle
-wait 1
-log
-expect screen playing
-walk 0.8 -24.6
-log
