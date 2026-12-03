@@ -44,6 +44,11 @@ resolution. Lower is faster and blurrier. The default is 1. It takes effect when
 you let go of the slider, and the quality presets leave it alone.
 `VF_RENDER_SCALE` (0.2 to 1) overrides it for one run.
 
+**Grass and leaves** (on by default, off in the low preset) draws the ground
+grass cards, the near-field virtual blades and the leaf tufts. Switching it off
+is a large speed gain: the blades and tufts trace rays for every grass and leaf
+pixel.
+
 **Surfel size** (0.5 to 2) grows or shrinks the surfel disks of the *Surfels*,
 *3DGS* and *Hybrid* renderers: small is crisper but can leave gaps, large is
 softer. **Animal

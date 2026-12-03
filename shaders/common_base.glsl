@@ -1332,14 +1332,10 @@ void applyFlora(vec3 p, vec3 rd, vec3 ro, uint mId, bool useBaked, float shBaked
     float cardLayer = groundCardLayer(p.xz); // authored binding, -1 = no card
     bool cardGround = cardLayer >= 0.0;
     // The virtual blade cards and tufts trace rays for every grass and leaf
-    // pixel: about 45 ms a frame on a phone (Adreno 810). There they follow the
-    // "Grass and leaves" switch (render flag bit 13); the blade streaks, which
-    // cost nothing measurable, stay.
-#ifdef VF_MOBILE
+    // pixel: about 45 ms a frame on a phone (Adreno 810) and 11 ms at 1080p on
+    // an RTX 4090 laptop. They follow the "Grass and leaves" switch (render
+    // flag bit 13); the blade streaks, which cost nothing measurable, stay.
     const bool tufts = (gRenderFlags & 8192) != 0;
-#else
-    const bool tufts = true;
-#endif
     if ((gRenderFlags & 4) != 0 &&
         ((mId <= 1u) || (mId == 8u) || (photoOn && cardGround))) {
         float lod = 1.0 - smoothstep(12.0, 40.0, length(p - ro));
