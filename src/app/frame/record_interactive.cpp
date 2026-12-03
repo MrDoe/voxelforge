@@ -40,15 +40,18 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
     const bool headlessRun = fx.headlessRun;
     if (getenv("VF_TRACE")) fprintf(stderr, "[f%llu] pre-acquire\n", (unsigned long long)m_frameIdx);
     uint32_t imgIdx = 0;
-    // Dedicated acquire semaphore per swapchain image: avoids the
-    // NVIDIA/X11 present deadlock seen with per-frame-slot reuse.
+    // Acquire semaphores come from their own pool, not from the frame slot:
+    // that avoids the NVIDIA/X11 present deadlock seen with per-slot reuse.
+    // The pool is walked in order. (Picking by the previous image's index
+    // reused a semaphore still in use whenever that index came up again.)
     VkSemaphore acquireSem = !m_acquireSems.empty()
                                  ? m_acquireSems[m_nextAcquire % m_acquireSems.size()]
                                  : fr.imageAvailable;
     VkResult acq = vkAcquireNextImageKHR(m_ctx.device(), m_swapchain.handle(),
                                          UINT64_MAX, acquireSem, VK_NULL_HANDLE,
                                          &imgIdx);
-    m_nextAcquire = imgIdx; // its semaphore is reused when this image comes back
+    if (acq == VK_SUCCESS || acq == VK_SUBOPTIMAL_KHR)
+        ++m_nextAcquire; // this semaphore now has a wait coming; use the next one
     if (getenv("VF_TRACE")) fprintf(stderr, "[f%llu] acquired %u\n", (unsigned long long)m_frameIdx, imgIdx);
     // a persistent failure here skips the rest of the frame body every
     // iteration, so the app keeps running and keeps consuming input while
@@ -526,7 +529,7 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
     si.commandBufferCount = 1;
     si.pCommandBuffers = &fr.cmd;
     si.signalSemaphoreCount = 1;
-    si.pSignalSemaphores = &fr.renderDone;
+    si.pSignalSemaphores = &m_presentSems[imgIdx];
     if (vkQueueSubmit(m_ctx.graphicsQueue(), 1, &si, fr.inFlight) != VK_SUCCESS) {
         spdlog::critical("vkQueueSubmit failed");
         return 1;
@@ -535,7 +538,7 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
     if (getenv("VF_TRACE")) fprintf(stderr, "[f%llu] submitted\n", (unsigned long long)m_frameIdx);
     VkPresentInfoKHR pi { VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
     pi.waitSemaphoreCount = 1;
-    pi.pWaitSemaphores = &fr.renderDone;
+    pi.pWaitSemaphores = &m_presentSems[imgIdx];
     pi.swapchainCount = 1;
     pi.pSwapchains = m_swapchain.handlePtr();
     pi.pImageIndices = &imgIdx;

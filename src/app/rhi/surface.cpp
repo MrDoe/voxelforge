@@ -93,9 +93,17 @@ void App::ensureAcquireSemaphores()
 {
     for (VkSemaphore s : m_acquireSems)
         vkDestroySemaphore(m_ctx.device(), s, nullptr);
-    m_acquireSems.assign(m_swapchain.imageCount(), VK_NULL_HANDLE);
+    // One more than there are images, and at least one per frame in flight: by
+    // the time the walk comes round again the frame that waited on it is done.
+    m_acquireSems.assign(std::max<size_t>(m_swapchain.imageCount() + 1, kMaxFramesInFlight),
+                         VK_NULL_HANDLE);
     VkSemaphoreCreateInfo si { VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
     for (VkSemaphore& s : m_acquireSems)
+        vkCreateSemaphore(m_ctx.device(), &si, nullptr, &s);
+    for (VkSemaphore s : m_presentSems)
+        vkDestroySemaphore(m_ctx.device(), s, nullptr);
+    m_presentSems.assign(m_swapchain.imageCount(), VK_NULL_HANDLE);
+    for (VkSemaphore& s : m_presentSems)
         vkCreateSemaphore(m_ctx.device(), &si, nullptr, &s);
 }
 
@@ -725,7 +733,6 @@ bool App::initVulkan()
         VkFenceCreateInfo fi { VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
         fi.flags = VK_FENCE_CREATE_SIGNALED_BIT;
         vkCreateSemaphore(m_ctx.device(), &si, nullptr, &f.imageAvailable);
-        vkCreateSemaphore(m_ctx.device(), &si, nullptr, &f.renderDone);
         vkCreateFence(m_ctx.device(), &fi, nullptr, &f.inFlight);
 
         VkCommandBufferAllocateInfo ai { VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
@@ -764,10 +771,11 @@ void App::destroy()
     vkDeviceWaitIdle(m_ctx.device());
     for (auto& f : m_frames) {
         vkDestroySemaphore(m_ctx.device(), f.imageAvailable, nullptr);
-        vkDestroySemaphore(m_ctx.device(), f.renderDone, nullptr);
         vkDestroyFence(m_ctx.device(), f.inFlight, nullptr);
     }
     for (VkSemaphore s : m_acquireSems)
+        vkDestroySemaphore(m_ctx.device(), s, nullptr);
+    for (VkSemaphore s : m_presentSems)
         vkDestroySemaphore(m_ctx.device(), s, nullptr);
     m_frames.clear();
     if (m_framePool)

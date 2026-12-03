@@ -91,7 +91,6 @@ static_assert(kMaxFramesInFlight <= vf::SetRing::kSize);
 
 struct FrameSync {
     VkSemaphore imageAvailable = VK_NULL_HANDLE;
-    VkSemaphore renderDone = VK_NULL_HANDLE;
     VkFence inFlight = VK_NULL_HANDLE;
     VkCommandBuffer cmd = VK_NULL_HANDLE;
 };
@@ -980,7 +979,10 @@ private:
 
     VkCommandPool m_framePool = VK_NULL_HANDLE;
     std::vector<FrameSync> m_frames;
-    std::vector<VkSemaphore> m_acquireSems; // one per swapchain image
+    std::vector<VkSemaphore> m_acquireSems; // walked in order, see ensureAcquireSemaphores
+    // "rendering finished", one per swapchain image: the display may hold it
+    // until that image is handed out again
+    std::vector<VkSemaphore> m_presentSems;
 
     vf::Camera m_camera;
     // The camera is a collision sphere in interactive flight (VF_NO_COLLIDE=1
