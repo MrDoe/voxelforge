@@ -113,6 +113,92 @@ Persist discoveries: `add_quirk(content)` for build failures, workarounds, env c
 - All geometry is data: terrain from `uHeight` (rg32f: top Y + material), objects from bricks + `uObjVol` (r8_snorm object SDF for shadows). No analytic scene constants exist in GLSL — don't add any.
 - Shader compile: `glslangValidator -V --target-env vulkan1.3 -o build/shaders/<name>.spv shaders/<name>` — Ninja target `vf_shaders` does this.
 
+## 6b. Advanced shader techniques — map & sources
+
+`voxelforge-dev` is a contract skill, not a shading textbook. Before adding a technique,
+check the owner file below; the repo already implements more than it looks. Use the
+external sources for the math, then port — never paste.
+
+### Already implemented (owner file — extend, don't re-add)
+
+| Technique | Where it lives | Notes |
+|---|---|---|
+| HDR + bloom + AgX + exposure | `shaders/post.comp` (`tonemapAgX`), `shaders/exposure.comp` | `post.comp` owns the scene-referred tone map; `common_base.glsl` `tonemapAgX` is only for paths that bypass the post pass. `pc.misc.z` = look, `pc.misc.w` = exposure. |
+| Water surface | `common_base.glsl` `waterRippleN`, `causticAt`; `common_splat.glsl` `shadeWaterSplat`, `shadeFloorSplat` | One fixed plane at `WATER_LEVEL`; absorption/foam/Fresnel/SSR/reflected bed already exist. Never add a second water plane. |
+| PBR | `common_base.glsl` `fresnelSchlick`, `ggxD`, `smithV`; `common_splat.glsl` `shadeSurfel` | GGX + height-correlated Smith; palette/material tables are data. |
+| Sky / day-night | `common_base.glsl` `skyColor`, `skyColorFast`, `applyNight` | Night replaces the sky outright; keep `nightFactor` semantics. |
+| Volumetric fog | `shaders/volumetric_fog.comp` | Marches to the G-buffer hit, not a fixed distance; see wiki `concepts/volumetric-fog`. |
+| SSAO / SSR | `shaders/ssao.comp`, `ssao_apply.comp`, `ssr.comp` | See wiki `concepts/ssao-gbuffer`, `wet-surface-reflections`. |
+| Shadows | baked per-surfel `shadowMarch` + dynamic sun-space shadow map (in progress) | Do NOT move the sun shadow to a per-fragment GPU march: the 10 cm CPU bake beats the 0.4 m `uObjVol` march. |
+| Micro / fur / mesh | `micro_overlay.comp`, `fur.*`, `micro_mesh.*` | Separate SVO worlds; see `AGENTS.md`. |
+
+### External sources (port the math, not the code)
+
+**Technique library** — `gokayfem/shader-skills` (`shader-art-coding`, MIT). Installed at
+`~/.claude/skills/shader-art-coding` (and `~/.opencode/skills/shader-art-coding`). Verified
+GLSL library with a bundler/checker: `glsl/tonemap.glsl` (AgX/ACES/Khronos PBR Neutral),
+`glsl/water.glsl` (dispersion, analytic height/slope/curvature, dielectric Fresnel incl.
+TIR, Beer-Lambert), `glsl/atmosphere.glsl`, `glsl/volume.glsl`, `glsl/shading.glsl`
+(GGX + height-correlated Smith), `glsl/camera.glsl`, `glsl/post.glsl`. It targets
+Shadertoy/WebGL2 ES 3.00, so its host rules (`mainImage`, no `#version`, uniforms) do
+NOT apply here — port the functions into the owning pass.
+
+**HDR / colour**
+- AgX: https://github.com/sobotka/AgX
+- ACES: https://github.com/ampas/aces-dev
+- Khronos PBR Neutral: https://github.com/KhronosGroup/ToneMapping
+- Filament colour/material docs: https://google.github.io/filament/Filament.html
+
+**Water**
+- Tessendorf, *Simulating Ocean Water*: https://people.cs.clemson.edu/~jtessen/reports/papers_files/coursenotes2004.pdf
+- GPU Gems 1, ch. 1 (Gerstner): https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models
+- `tuxalin/water-shader` (depth absorption/refraction, GLSL/HLSL): https://github.com/tuxalin/water-shader
+- Evan Wallace WebGL water (caustics/refraction): https://madebyevan.com/webgl-water/
+
+**Sky / atmosphere / volumetrics**
+- Bruneton, precomputed atmospheric scattering: https://ebruneton.github.io/precomputed_atmospheric_scattering/
+- Hillaire 2020 (scalable sky/atmosphere): https://sebh.github.io/publications/egsr2020.pdf
+- Hillaire publications hub (Frostbite sky/clouds): https://sebh.github.io/publications/
+
+**PBR / GI**
+- PBRT (free online): https://pbr-book.org/
+- LearnOpenGL PBR: https://learnopengl.com/PBR/Theory
+- Disney BRDF (Burley 2012): https://media.disneyanimation.com/uploads/production/publication_asset/48/asset/s2012_pbs_disney_brdf_notes_v3.pdf
+
+**Vulkan / GLSL**
+- Khronos Vulkan-Samples: https://github.com/KhronosGroup/Vulkan-Samples
+- Sascha Willems Vulkan examples: https://github.com/SaschaWillems/Vulkan
+- vkguide: https://vkguide.dev/
+- Synchronization examples: https://github.com/KhronosGroup/Vulkan-Docs/wiki/Synchronization-Examples
+- RenderDoc: https://renderdoc.org/
+
+**SDF / raymarching / shader art**
+- Inigo Quilez: https://iquilezles.org/articles/
+- hg_sdf: https://mercury.sexy/hg_sdf/
+- The Book of Shaders: https://thebookofshaders.com/
+- Shadertoy: https://www.shadertoy.com/
+
+`references/octo-release/` is a third-party Octo WASM/WebGPU demo kept as a reference —
+it is NOT the app's stack and must not be modified.
+
+### Porting rules (Shadertoy / WebGL2 / OpenGL → Vulkan 460)
+
+1. `#version 460` + `GL_GOOGLE_include_directive`; compile with the CMake rule (`-I shaders`,
+   `--target-env vulkan1.3`). A new entry point must be listed in `VF_SHADER_SRCS`; a shared
+   header goes in DEPENDS and gets no `.spv`.
+2. `mainImage` → `main`; `fragCoord` → `gl_FragCoord.xy`; `iTime` → `pc.misc.y`;
+   `iResolution` → the pass extent; WebGL uniforms → descriptor sets/push constants.
+3. No `gl_FragColor`, `texture2D`, `precision` lines, or implicit uniforms.
+4. Loops must be bounded and uniform; no runtime loop bounds.
+5. Do not paste a whole shader. Put shared math in `common_base.glsl` (or a new
+   `common_*.glsl` include) and wire it into the owning pass; keep the data-only rule.
+6. Do not double-tonemap: `post.comp` owns AgX; only bypass paths tone-map in-shader.
+7. Water: one plane at `WATER_LEVEL`; extend `waterRippleN`/`causticAt`/`shadeWaterSplat`,
+   and re-patch `uHeight` after a live edit.
+8. Verify before claiming: `ninja -C build`; A/B by swapping only `build/shaders/<name>.spv`;
+   compare against `--mode svo`; freeze animation (`VF_TEST_BEHAVIOUR_FREEZE`); require a
+   0 px control. Run `ninja -C build check` last.
+
 ## 7. Verification
 
 Build, then run the whole short suite:
