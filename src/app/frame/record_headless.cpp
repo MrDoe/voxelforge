@@ -111,6 +111,21 @@ FrameSync& App::waitFrameSlot()
     const uint32_t f = m_frameIdx % kMaxFramesInFlight;
     FrameSync& fr = m_frames[f];
     vkWaitForFences(m_ctx.device(), 1, &fr.inFlight, VK_TRUE, UINT64_MAX);
+    // ONE frame in flight. The splat pass's depth image, its Hi-Z pyramid and
+    // the GPU cull's compaction/plane/occlusion state are SHARED by every
+    // frame slot (single images, a single descriptor set). With more than one
+    // frame in flight the next prepass clears and rewrites the depth while the
+    // previous submission still EQUAL-tests against it: harmless when the
+    // camera is still (identical depth), but a turn makes the two views differ
+    // and the base pass drops the leading band to the sky - only the micro
+    // pass survives there, because it never reads that depth. Waiting for the
+    // frame submitted immediately before this one serializes the GPU, so no
+    // later frame can overwrite state an earlier one still reads.
+    // Proper fix: per-slot depth / Hi-Z / cull state; this wait then goes.
+    if (m_frameIdx > 0) {
+        FrameSync& prev = m_frames[(m_frameIdx - 1) % kMaxFramesInFlight];
+        vkWaitForFences(m_ctx.device(), 1, &prev.inFlight, VK_TRUE, UINT64_MAX);
+    }
     // that slot's submission (3 frames ago) is complete: harvest its marks
     accumulateProf(f, m_frameIdx);
     return fr;
