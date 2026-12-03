@@ -516,13 +516,27 @@ float worldShadow(vec3 ro, vec3 rd)
 // common_base.glsl forward-declares these; the micro backend supplies its own.
 // softShadow is the MICRO worlds' own march (self-shadow and micro-to-micro);
 // worldShadow is the coarse world. A micro surface multiplies both.
+// VF_MICRO_CHEAP_LIGHT (the raster mesh on a phone, see micro_mesh.frag): no
+// march through the micro worlds per pixel. One such march evaluates every
+// micro world at every step, and the mesh's tiny triangles run the lighting
+// several times per visible pixel - together over 100 ms a frame on an Adreno
+// 810 with two sheep in view. The sun is then occluded by the coarse world
+// only, occlusion is the vertex's baked value, and lamps and sky are not tested
+// against micro objects (they never were against anything else).
+#ifdef VF_MICRO_CHEAP_LIGHT
+float gMicroBakedAo = 1.0;
+#endif
 float softShadow(vec3 ro, vec3 rd)
 {
     return microVisibility(ro, rd, 24.0);
 }
 float lightVisibilitySvo(vec3 ro, vec3 rd, float maxDist)
 {
+#ifdef VF_MICRO_CHEAP_LIGHT
+    return 1.0;
+#else
     return microVisibility(ro, normalize(rd), maxDist);
+#endif
 }
 float skyVisibilitySvo(vec3 p, vec3 bent)
 {
@@ -595,15 +609,25 @@ vec3 shadeMicroLit(int w, vec3 p, vec3 occlP, vec3 n, vec3 rd, vec3 alb, vec2 rr
     // reads exactly as dark as the ground it stands on.
     float sh = 1.0;
     if ((gRenderFlags & 2) != 0)
+#ifdef VF_MICRO_CHEAP_LIGHT
+        sh = worldShadow(p + n * (1.0 * vs), kSunDir);
+#else
         sh = softShadow(occlP + n * (1.0 * vs), kSunDir) *
              worldShadow(p + n * (1.0 * vs), kSunDir);
+#endif
 
     float ao = 1.0;
     vec3 bent = n;
     if ((gRenderFlags & 1) != 0)
+#ifdef VF_MICRO_CHEAP_LIGHT
+        ao = gMicroBakedAo;
+
+    float enclosed = 0.0;
+#else
         microAO(occlP, n, ao, bent);
 
     float enclosed = 1.0 - ((gRenderFlags & 256) != 0 ? skyVisibilitySvo(p, bent) : 1.0);
+#endif
     enclosed = max(enclosed, aoShEnclosure(ao, sh));
     float skyAmb = mix(1.0, 0.16, enclosed);
     float skyIbl = mix(1.0, 0.04, enclosed);
@@ -614,7 +638,7 @@ vec3 shadeMicroLit(int w, vec3 p, vec3 occlP, vec3 n, vec3 rd, vec3 alb, vec2 rr
     vec3 irr = irradianceVolume(p);
     float fold = clamp(-n.y, 0.0, 1.0);
     // daylight takes the lamps' share of the bounce too, back to the stand-in
-    vec3 standIn = (alb * 0.65 + vec3(0.10, 0.09, 0.07)) * fold;
+    vec3 standIn = (alb * 0.65 + vec3(0.10, 0.09, 0.07)) * fold * groundBounceLight();
     vec3 bounce = (any(greaterThan(irr, vec3(0.0)))
                        ? mix(standIn, alb * irr, lampGain(enclosed))
                        : standIn) * (0.3 + 0.7 * ao) * skyAmb;

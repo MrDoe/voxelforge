@@ -1,5 +1,6 @@
 // fur_pass.cpp - upload and draw the fur cards over the micro objects.
 #include "render/fur_pass.hpp"
+#include <core/paths.hpp>
 
 #include <algorithm>
 #include <cstring>
@@ -547,7 +548,7 @@ bool FurPass::init(const Context& ctx)
         return false;
 
     auto makeModule = [&](const char* file, VkShaderModule* out) {
-        auto spirv = loadSpirv(std::string(VOXELFORGE_SHADER_DIR) + "/" + file);
+        auto spirv = loadSpirv(std::string(vf::shaderDir()) + "/" + file);
         if (spirv.empty())
             return false;
         VkShaderModuleCreateInfo mci { VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
@@ -1002,7 +1003,11 @@ void FurPass::record(VkCommandBuffer cmd, const RaymarchPush& push)
             const float z = glm::dot(d, glm::vec3(push.camFwd));
             if (z < -radius)
                 continue; // fully behind
+#ifdef VF_MOBILE
+            if (z > 15.0f + radius)
+#else
             if (z > 60.0f + radius)
+#endif
                 continue; // too far (sub-pixel fur)
             const float x = glm::dot(d, glm::vec3(push.camRight));
             const float y = glm::dot(d, glm::vec3(push.camUp));

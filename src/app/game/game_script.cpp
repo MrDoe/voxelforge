@@ -305,6 +305,32 @@ GameKeys App::gameScriptKeys(float dt)
             is >> arg;
             ok = arg == "some" ? m_exactFaceSurfels > 0
                                : arg == "none" && m_exactFaceSurfels == 0;
+        } else if (what == "resolution") {
+            // both the stored choice and the size the engine draws at
+            float want = 0.f;
+            is >> want;
+            const vf::game::RenderSize size = vf::game::renderSize(
+                m_swapchain.extent().width, m_swapchain.extent().height, want);
+            ok = bool(is) && std::abs(g.settings.resolutionScale - want) < 0.005f &&
+                 m_offscreen.extent.width == size.width &&
+                 m_offscreen.extent.height == size.height;
+            if (!ok)
+                spdlog::info("game script: drawing at {}x{}", m_offscreen.extent.width,
+                             m_offscreen.extent.height);
+        } else if (what == "grass") {
+            // the switch and what is drawn: "off" must leave no cards behind
+            is >> arg;
+            const bool on = arg == "on";
+            ok = (on || arg == "off") && g.settings.grass == on &&
+                 m_furPass.hasGrass() == on;
+        } else if (what == "timeofday") {
+            // the choice, and the sun it gives ("story" = the story's clock)
+            is >> arg;
+            float want = -1.0f, elev = 0.f, azim = 0.f;
+            ok = arg == "story" || parseSunTime(arg.c_str(), want);
+            sunAnglesForTime(want >= 0.f ? want : g.state.clock, elev, azim);
+            ok = ok && std::abs(g.settings.timeOfDay - want) < 0.01f &&
+                 std::abs(m_sunDir.y - std::sin(glm::radians(elev))) < 0.01f;
         } else if (what == "splatsize") {
             float want = 0.f;
             is >> want;

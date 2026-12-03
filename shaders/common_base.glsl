@@ -17,109 +17,22 @@ const vec3 kHorizon = vec3(0.72, 0.80, 0.90);
 // indexes kPalette/kMatRefl, so an out-of-range value can only fall back, never
 // read past the end. Change all three together (0..21 is the shipped set).
 const int kPaletteN = 57;
-const vec3 kPalette[57] = vec3[57](
-    vec3(0.07,0.52,0.06), vec3(0.16,0.68,0.10), vec3(0.62,0.36,0.14),
-    vec3(0.84,0.72,0.38), vec3(0.48,0.42,0.38), vec3(0.66,0.64,0.60),
-    vec3(0.62,0.33,0.10), vec3(0.42,0.22,0.10), vec3(0.04,0.52,0.03),
-    vec3(1.00,0.35,0.06), vec3(0.95,0.20,0.05), vec3(0.10,0.55,0.95),
-    vec3(0.15,0.85,0.25), vec3(0.55,0.10,0.85), vec3(0.10,0.35,0.95), vec3(0.95,0.90,0.85),
-    vec3(0.92,0.95,0.99),
-    vec3(0.36,0.22,0.10), // 17 bark
-    vec3(0.20,0.38,0.12), // 18 moss
-    vec3(0.62,0.50,0.20), // 19 thatch
-    vec3(0.80,0.76,0.70), // 20 plaster
-    vec3(0.93,0.89,0.81), // 21 fleece
-    vec3(0.24,0.14,0.07),  // 22 wet soil - dark saturated earth
-    vec3(0.50,0.50,0.50),  // 23 slot
-    vec3(0.50,0.50,0.50),  // 24 slot
-    vec3(0.50,0.50,0.50),  // 25 slot
-    vec3(0.50,0.50,0.50),  // 26 slot
-    vec3(0.50,0.50,0.50),  // 27 slot
-    vec3(0.50,0.50,0.50),  // 28 slot
-    vec3(0.50,0.50,0.50),  // 29 slot
-    vec3(0.50,0.50,0.50),  // 30 slot
-    vec3(0.50,0.50,0.50),  // 31 slot
-    vec3(0.50,0.50,0.50),  // 32 slot
-    vec3(0.50,0.50,0.50),  // 33 slot
-    vec3(0.50,0.50,0.50),  // 34 slot
-    vec3(0.50,0.50,0.50),  // 35 slot
-    vec3(0.50,0.50,0.50),  // 36 slot
-    vec3(0.50,0.50,0.50),  // 37 slot
-    vec3(0.50,0.50,0.50),  // 38 slot
-    vec3(0.50,0.50,0.50),  // 39 slot
-    vec3(0.50,0.50,0.50),  // 40 slot
-    vec3(0.50,0.50,0.50),  // 41 slot
-    vec3(0.50,0.50,0.50),  // 42 slot
-    vec3(0.50,0.50,0.50),  // 43 slot
-    vec3(0.50,0.50,0.50),  // 44 slot
-    vec3(0.50,0.50,0.50),  // 45 slot
-    vec3(0.50,0.50,0.50),  // 46 slot
-    vec3(0.50,0.50,0.50),  // 47 slot
-    vec3(0.50,0.50,0.50),  // 48 slot
-    vec3(0.50,0.50,0.50),  // 49 slot
-    vec3(0.50,0.50,0.50),  // 50 slot
-    vec3(0.50,0.50,0.50),  // 51 slot
-    vec3(0.50,0.50,0.50),  // 52 slot
-    vec3(0.50,0.50,0.50),  // 53 slot
-    vec3(0.50,0.50,0.50),  // 54 slot
-    vec3(0.50,0.50,0.50),  // 55 slot
-    vec3(0.50,0.50,0.50)   // 56 slot
-);
-const vec2 kMatRefl[57] = vec2[57](
-    vec2(35,235)/255.0, vec2(40,230)/255.0, vec2(55,225)/255.0,
-    vec2(130,190)/255.0, vec2(95,150)/255.0, vec2(115,135)/255.0,
-    vec2(70,160)/255.0, vec2(60,170)/255.0, vec2(30,235)/255.0,
-    vec2(45,205)/255.0, vec2(45,205)/255.0, vec2(40,200)/255.0,
-    vec2(40,200)/255.0, vec2(40,200)/255.0, vec2(40,200)/255.0, vec2(40,200)/255.0,
-    vec2(50,200)/255.0,
-    vec2(70,160)/255.0,  // 17 bark
-    vec2(35,235)/255.0,  // 18 moss
-    vec2(60,170)/255.0,  // 19 thatch
-    vec2(115,135)/255.0, // 20 plaster
-    vec2(20,245)/255.0,  // 21 fleece - matte, almost no specular
-    vec2(150,55)/255.0,  // 22 wet soil - glossy: raised refl, low roughness,
-    vec2(90,160)/255.0,   // 23 slot,
-    vec2(90,160)/255.0,   // 24 slot,
-    vec2(90,160)/255.0,   // 25 slot,
-    vec2(90,160)/255.0,   // 26 slot,
-    vec2(90,160)/255.0,   // 27 slot,
-    vec2(90,160)/255.0,   // 28 slot,
-    vec2(90,160)/255.0,   // 29 slot,
-    vec2(90,160)/255.0,   // 30 slot,
-    vec2(90,160)/255.0,   // 31 slot,
-    vec2(90,160)/255.0,   // 32 slot,
-    vec2(90,160)/255.0,   // 33 slot,
-    vec2(90,160)/255.0,   // 34 slot,
-    vec2(90,160)/255.0,   // 35 slot,
-    vec2(90,160)/255.0,   // 36 slot,
-    vec2(90,160)/255.0,   // 37 slot,
-    vec2(90,160)/255.0,   // 38 slot,
-    vec2(90,160)/255.0,   // 39 slot,
-    vec2(90,160)/255.0,   // 40 slot,
-    vec2(90,160)/255.0,   // 41 slot,
-    vec2(90,160)/255.0,   // 42 slot,
-    vec2(90,160)/255.0,   // 43 slot,
-    vec2(90,160)/255.0,   // 44 slot,
-    vec2(90,160)/255.0,   // 45 slot,
-    vec2(90,160)/255.0,   // 46 slot,
-    vec2(90,160)/255.0,   // 47 slot,
-    vec2(90,160)/255.0,   // 48 slot,
-    vec2(90,160)/255.0,   // 49 slot,
-    vec2(90,160)/255.0,   // 50 slot,
-    vec2(90,160)/255.0,   // 51 slot,
-    vec2(90,160)/255.0,   // 52 slot,
-    vec2(90,160)/255.0,   // 53 slot,
-    vec2(90,160)/255.0,   // 54 slot,
-    vec2(90,160)/255.0,   // 55 slot,
-    vec2(90,160)/255.0    // 56 slot
-);
-// emissive (self-illuminating) term per material id; 0-8 are inert, 9-15 glow.
-const vec3 kEmissive[16] = vec3[16](
-    vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0),
-    vec3(0.0), vec3(0.0), vec3(0.0),
-    vec3(3.0,0.9,0.18), vec3(2.4,0.5,0.10), vec3(0.2,1.6,2.8),
-    vec3(0.3,2.4,0.6), vec3(1.6,0.3,2.6), vec3(0.3,0.9,3.2), vec3(3.2,3.0,2.8)
-);
+
+// The material tables (albedo, reflectance and roughness, emission) arrive in
+// the texture table's uniform buffer, filled from src/voxel/common.hpp
+// (render/texture_atlas.cpp). Do NOT turn them back into constant arrays: every
+// run-time lookup in one makes a phone GPU compiler (Adreno 810) copy the whole
+// table into per-pixel memory, which cost the terrain pass 60 ms a frame.
+layout(std140, set = 0, binding = 23) uniform TexTable {
+    vec4 matTex[62];   // x = layer index (-1 = none, palette), y = m/tile,
+                       // z = emissive scale (0 = this texture does not emit)
+    vec3 palette[57];  // albedo per material id
+    vec2 matRefl[57];  // reflectance, roughness (0..1)
+    vec3 emissive[16]; // self-illumination; materials 9-15 glow
+} uTex;
+#define kPalette uTex.palette
+#define kMatRefl uTex.matRefl
+#define kEmissive uTex.emissive
 
 // bilinear height sample from the records-derived terrain texture (.r = top Y)
 float heightAt(vec2 xz)
@@ -277,10 +190,6 @@ vec2 breakers(vec2 xz, float depth)
 // of (p, n) => bit-exact across rebuilds, identical in both backends.
 // gTexOv (phase 2) overrides the material slot per surfel: > 0 = atlas layer.
 layout(set = 0, binding = 22) uniform sampler2DArray uTexAtlas;
-layout(std140, set = 0, binding = 23) uniform TexTable {
-    vec4 matTex[62]; // x = layer index (-1 = none, palette), y = m/tile,
-                     // z = emissive scale (0 = this texture does not emit)
-} uTex;
 float gTexOv = 0.0;
 
 vec3 texTriplanar(vec3 p, vec3 n, float scale, float slot)
@@ -812,6 +721,14 @@ float sunDaylight()
     return mix(0.36, 1.0, smoothstep(-0.14, 0.35, kSunDir.y));
 }
 
+// How much sunlight the ground throws back up onto down-facing surfaces. It
+// was a constant, so eaves, canopies and bellies glowed at night as if lit from
+// the floor. Exactly 1 while the sun is well up (the day look is unchanged).
+float groundBounceLight()
+{
+    return mix(0.04, 1.0, smoothstep(-0.10, 0.25, kSunDir.y));
+}
+
 // Roughly anti-solar, lifted so it clears the horizon exactly as the sun goes
 // under it (moon rises when the sun sets). Shared by the sky disc and the
 // surface term, so the lit faces match the disc.
@@ -1280,8 +1197,18 @@ float mistFactor(vec3 ro, vec3 p, float t)
 // ---- IBL infrastructure (environment cubemap + BRDF LUT) ----------
 
 // IBL: pre-filtered environment cubemap + BRDF LUT
+//
+// NOT in the micro shaders. The micro set uses binding 11 for the mesh
+// vertices (a storage buffer) and 12 for uOutHdr (a storage image), so a
+// sampler declared there reads the wrong descriptor type. In the raster mesh
+// pipeline the vertex stage then sees binding 11 as a buffer and the fragment
+// stage as a cubemap, and Adreno's compiler (libllvm-qgl) segfaults in
+// vkCreateGraphicsPipelines. The environment is black in this renderer (the
+// fur pass binds a 1x1 black cubemap/LUT), so the micro IBL term is zero.
+#ifndef VOXELFORGE_MICRO_BACKEND
 layout(set = 0, binding = 11) uniform samplerCube uEnvCubemap;
 layout(set = 0, binding = 12) uniform sampler2D uBRDFLUT;
+#endif
 const float kIBLIntensity = 1.0;
 
 // Grazing-reflectance ceiling (the Schlick "F90" endpoint).
@@ -1299,6 +1226,11 @@ const float kIblF90 = 0.32;
 // Pre-filtered mip levels for IBL (0 = rough, 5 = smooth)
 const float kEnvMipLevels = 5.0;
 
+#ifdef VOXELFORGE_MICRO_BACKEND
+vec3 sampleEnv(vec3 d) { return vec3(0.0); }
+vec3 iblIrradiance(vec3 n) { return vec3(0.0); }
+vec3 iblContribution(vec3 n, vec3 V, vec3 f0, float rough) { return vec3(0.0); }
+#else
 vec3 sampleEnv(vec3 d)
 {
     return textureLod(uEnvCubemap, d, 0.0).rgb * kIBLIntensity;
@@ -1323,6 +1255,7 @@ vec3 iblContribution(vec3 n, vec3 V, vec3 f0, float rough)
     vec3 specular = prefiltered * (kS * envRough + (1.0 - envRough) * vec3(brdf, 0.0));
     return kD * diffuse + specular;
 }
+#endif // VOXELFORGE_MICRO_BACKEND
 
 // terrain-only shadow: same march but occluders are the records-derived
 // heightfield only (no object volume). Used for the submerged lake bed so its
@@ -1398,6 +1331,15 @@ void applyFlora(vec3 p, vec3 rd, vec3 ro, uint mId, bool useBaked, float shBaked
     bool photoOn = false;
     float cardLayer = groundCardLayer(p.xz); // authored binding, -1 = no card
     bool cardGround = cardLayer >= 0.0;
+    // The virtual blade cards and tufts trace rays for every grass and leaf
+    // pixel: about 45 ms a frame on a phone (Adreno 810). There they follow the
+    // "Grass and leaves" switch (render flag bit 13); the blade streaks, which
+    // cost nothing measurable, stay.
+#ifdef VF_MOBILE
+    const bool tufts = (gRenderFlags & 8192) != 0;
+#else
+    const bool tufts = true;
+#endif
     if ((gRenderFlags & 4) != 0 &&
         ((mId <= 1u) || (mId == 8u) || (photoOn && cardGround))) {
         float lod = 1.0 - smoothstep(12.0, 40.0, length(p - ro));
@@ -1420,7 +1362,7 @@ void applyFlora(vec3 p, vec3 rd, vec3 ro, uint mId, bool useBaked, float shBaked
                 // silhouette cards (ray-space crossed alpha sprites) -- the
                 // procedural escape hatch. Also the fallback when bit 13 is on
                 // but this ground material has no foliage-card binding.
-                if (!photoOn || !cardGround) {
+                if (tufts && (!photoOn || !cardGround)) {
                     Card cd = grassCard(ro, rd, length(p - ro), ghS, 57.0, false);
                     if (cd.hit) {
                         float m = cd.alpha * lod;
@@ -1454,6 +1396,8 @@ void applyFlora(vec3 p, vec3 rd, vec3 ro, uint mId, bool useBaked, float shBaked
                     ao *= mix(0.50, 1.05, tg);
                 }
             }
+            if (!tufts)
+                return;
             float gh = (mId == 8u) ? p.y - 0.12 : heightAt(p.xz);
             FloraInfo fi = floraField(p, gh, (mId == 8u) ? 1u : 0u);
             // Photo cards own a bound ground material when enabled; keep

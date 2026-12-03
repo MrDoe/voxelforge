@@ -181,6 +181,11 @@ bool Context::createDevice()
     qci.queueCount = 1;
     qci.pQueuePriorities = &prio;
 
+    VkPhysicalDeviceVulkan13Features have13 { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
+    VkPhysicalDeviceFeatures2 have { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+    have.pNext = &have13;
+    vkGetPhysicalDeviceFeatures2(m_physical, &have);
+
     VkPhysicalDeviceVulkan12Features f12 { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
     f12.timelineSemaphore = VK_TRUE;
 
@@ -191,6 +196,30 @@ bool Context::createDevice()
     VkPhysicalDeviceFeatures2 f2 { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
     f2.pNext = &f12;
     f2.features.samplerAnisotropy = VK_TRUE;
+
+    // Everything else the renderer relies on has to be asked for too.
+    const auto want = [this](VkBool32 offered, VkBool32& enable, const char* name) {
+        enable = offered;
+        if (!offered)
+            spdlog::warn("'{}' lacks {}: parts of the picture may be wrong",
+                         m_gpuName, name);
+    };
+    // the surfels: one indirect call per pass, each draw at its own offset
+    want(have.features.multiDrawIndirect, f2.features.multiDrawIndirect,
+         "multiDrawIndirect");
+    want(have.features.drawIndirectFirstInstance,
+         f2.features.drawIndirectFirstInstance, "drawIndirectFirstInstance");
+    // blending the colour attachment but not the G-buffer beside it
+    want(have.features.independentBlend, f2.features.independentBlend,
+         "independentBlend");
+    // the micro-mesh fragment shader writes storage images
+    want(have.features.fragmentStoresAndAtomics,
+         f2.features.fragmentStoresAndAtomics, "fragmentStoresAndAtomics");
+    want(have.features.shaderStorageImageExtendedFormats,
+         f2.features.shaderStorageImageExtendedFormats,
+         "shaderStorageImageExtendedFormats");
+    // vkCmdPipelineBarrier2 and vkCmdWriteTimestamp2
+    want(have13.synchronization2, f13.synchronization2, "synchronization2");
 
     const char* exts[] = { "VK_KHR_swapchain" };
 

@@ -2,6 +2,7 @@
 // The player's display settings: fullscreen and the live rendering options of
 // the Options menu. Kept next to the saves (never in the scenery's manifest),
 // so starting a new game keeps them.
+#include <cstdint>
 #include <string>
 
 namespace vf::game {
@@ -14,8 +15,29 @@ enum class Preset { Low, Medium, High };
 enum class Renderer { Surfels, Voxels, Gaussians, Hybrid };
 // The name in settings.json and scripts: "surfels", "voxels", "3dgs", "hybrid".
 const char* rendererName(Renderer r);
+// The 3D view is drawn at this share of the screen's width and height and
+// scaled up to it; the HUD keeps the full resolution.
+inline constexpr float kDefaultResolutionScale = 1.0f;
+inline constexpr float kMinResolutionScale = 0.2f, kMaxResolutionScale = 1.0f;
+// The steps the Options menu offers.
+inline constexpr float kResolutionSteps[] = { 0.2f, 0.25f, 0.35f, 0.5f, 0.75f, 1.0f };
+
+struct RenderSize {
+    uint32_t width = 1, height = 1;
+};
+// The 3D view's size on a screen: the scale kept in range, never below a pixel.
+RenderSize renderSize(uint32_t screenWidth, uint32_t screenHeight, float scale);
 
 struct Settings {
+    float resolutionScale = kDefaultResolutionScale;
+    // A time of day (hours) the player picked for the look of the island;
+    // negative = follow the story's clock, which runs on underneath either way.
+    static constexpr float kLastTimeOfDay = 24.0f - 1.0f / 60.0f; // 23:59
+    float timeOfDay = -1.0f;
+    float shownTime(float storyClock) const
+    {
+        return timeOfDay >= 0.0f ? timeOfDay : storyClock;
+    }
     Renderer renderer = Renderer::Surfels;
     // size of the surfel disks (surfels, 3DGS and hybrid), the editor's "Splat radius"
     static constexpr float kMinSplatSize = 0.5f, kMaxSplatSize = 2.0f;

@@ -36,15 +36,24 @@
 //
 // Usage:
 //   ./build/vf_micro_mesh_export <layer.vxw> [--out file.stl]
+//                                [--simplify RATIO] [--max-error CELLS]
+//
+// Marching cubes spends many triangles on flat and gently curved patches.
+// `--simplify 0.5` collapses towards half of them, never moving the surface
+// further than `--max-error` cells (default 0.2), so the result still
+// voxelizes back to the layer's cells (check with vf_micro_mesh_check).
 //
 // The .vxw is NEVER modified. This tool only reads it.
 
+#include "voxel/mesh_lod.hpp"
 #include "voxel/micro_field.hpp"
 #include "voxel/worldfile.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -326,12 +335,19 @@ int main(int argc, char** argv)
 {
     std::string layerPath;
     std::string outPath;
+    float ratio = 1.0f;    // share of the triangles to keep
+    float maxCells = 0.2f; // how far simplification may move the surface
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--out" && i + 1 < argc)
             outPath = argv[++i];
+        else if (a == "--simplify" && i + 1 < argc)
+            ratio = std::strtof(argv[++i], nullptr);
+        else if (a == "--max-error" && i + 1 < argc)
+            maxCells = std::strtof(argv[++i], nullptr);
         else if (a == "--help" || a == "-h") {
-            std::printf("usage: vf_micro_mesh_export <layer.vxw> [--out file.stl]\n"
+            std::printf("usage: vf_micro_mesh_export <layer.vxw> [--out file.stl]"
+                        " [--simplify RATIO] [--max-error CELLS]\n"
                         "  Extracts a closed STL from the layer's SDF (marching\n"
                         "  cubes, table-free) in the object's own Y-up frame.\n");
             return 0;
@@ -393,7 +409,26 @@ int main(int argc, char** argv)
             }
 
     // ---- write + report --------------------------------------------------
-    const Mesh welded = weld(mesh, f.voxel);
+    Mesh welded = weld(mesh, f.voxel);
+    if (ratio < 1.0f) {
+        const size_t before = welded.tris.size() / 3;
+        const SimplifiedMesh s =
+            simplifyMesh(welded.verts, welded.tris, ratio, maxCells * f.voxel);
+        welded.tris = s.indices;
+        // keep only the vertices the remaining triangles use
+        std::vector<uint32_t> remap(welded.verts.size(), UINT32_MAX);
+        std::vector<glm::vec3> used;
+        for (uint32_t& t : welded.tris) {
+            if (remap[t] == UINT32_MAX) {
+                remap[t] = uint32_t(used.size());
+                used.push_back(welded.verts[t]);
+            }
+            t = remap[t];
+        }
+        welded.verts = std::move(used);
+        std::printf("  simplified %zu -> %zu tris, surface moved <= %.1f mm\n", before,
+                    welded.tris.size() / 3, double(s.error) * 1000.0);
+    }
     if (!writeAsciiStl(outPath, welded)) {
         std::printf("FAIL cannot write %s\n", outPath.c_str());
         return 1;

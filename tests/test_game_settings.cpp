@@ -247,3 +247,58 @@ TEST_CASE("present watch: not watching and new frames both start the wait again"
     for (int i = 0; i < 150; ++i)
         CHECK_FALSE(w.stuck(1, 6.5 + i * 0.01, true));
 }
+
+TEST_CASE("game settings: the resolution scale is saved, bounded and kept by presets")
+{
+    Settings s;
+    CHECK(s.resolutionScale == vf::game::kDefaultResolutionScale);
+    s.resolutionScale = 0.5f;
+    Settings back;
+    REQUIRE(back.fromJson(s.toJson()));
+    CHECK(back.resolutionScale == doctest::Approx(0.5f));
+    // presets are about quality: they leave the resolution alone
+    back.apply(Preset::Low);
+    back.apply(Preset::High);
+    CHECK(back.resolutionScale == doctest::Approx(0.5f));
+    REQUIRE(back.fromJson("{ \"shadows\": false }"));
+    CHECK(back.resolutionScale == doctest::Approx(0.5f));
+    REQUIRE(back.fromJson("{ \"resolutionScale\": 9 }"));
+    CHECK(back.resolutionScale == doctest::Approx(1.0f));
+    REQUIRE(back.fromJson("{ \"resolutionScale\": -1 }"));
+    CHECK(back.resolutionScale == doctest::Approx(0.2f));
+}
+
+TEST_CASE("game settings: the 3D view's size is the screen's times the resolution scale")
+{
+    // a quarter of a wide phone panel
+    const auto phone = vf::game::renderSize(2772, 1280, 0.25f);
+    CHECK(phone.width == 693);
+    CHECK(phone.height == 320);
+    const auto native = vf::game::renderSize(1920, 1080, 1.0f);
+    CHECK(native.width == 1920);
+    CHECK(native.height == 1080);
+    // out-of-range values and tiny windows still give a drawable size
+    CHECK(vf::game::renderSize(1920, 1080, 7.0f).width == 1920);
+    CHECK(vf::game::renderSize(1000, 500, 0.0f).width == 200);
+    CHECK(vf::game::renderSize(1, 1, 0.2f).width == 1);
+    CHECK(vf::game::renderSize(1, 1, 0.2f).height == 1);
+}
+
+TEST_CASE("game settings: the time of day follows the story unless one is picked")
+{
+    Settings s;
+    CHECK(s.timeOfDay < 0.0f); // follow the story's clock
+    CHECK(s.shownTime(18.5f) == doctest::Approx(18.5f));
+    s.timeOfDay = 12.25f;
+    CHECK(s.shownTime(18.5f) == doctest::Approx(12.25f));
+    Settings back;
+    REQUIRE(back.fromJson(s.toJson()));
+    CHECK(back.timeOfDay == doctest::Approx(12.25f));
+    back.apply(Preset::Low);
+    CHECK(back.timeOfDay == doctest::Approx(12.25f));
+    REQUIRE(back.fromJson("{ \"timeOfDay\": 99 }"));
+    CHECK(back.timeOfDay < 24.0f);
+    CHECK(back.timeOfDay > 23.0f);
+    REQUIRE(back.fromJson("{ \"timeOfDay\": -7 }"));
+    CHECK(back.shownTime(18.5f) == doctest::Approx(18.5f));
+}

@@ -1,5 +1,6 @@
 // The game's mixer (audio/mixer.hpp), checked by rendering into buffers. No
 // sound device is involved.
+#include <core/camera.hpp>
 #include <doctest/doctest.h>
 
 #include <audio/mixer.hpp>
@@ -58,13 +59,28 @@ TEST_CASE("mixer: distance fades from full to nothing")
     CHECK(distanceGain(10.f, 2.f, 30.f) > distanceGain(20.f, 2.f, 30.f));
 }
 
+TEST_CASE("mixer: what is on the right of the screen sounds on the right")
+{
+    for (const float yaw : { 0.0f, 1.5707963f, 3.0f, -2.2f }) {
+        CAPTURE(yaw);
+        vf::Camera eye; // what the renderer draws with
+        eye.yaw = yaw;
+        eye.pitch = 0.0f;
+        Listener l;
+        l.yaw = yaw;
+        // azimuth is positive to the left
+        CHECK(directionOf(l, eye.right() * 5.0f).x == doctest::Approx(-90.0f));
+        CHECK(directionOf(l, eye.right() * -5.0f).x == doctest::Approx(90.0f));
+    }
+}
+
 TEST_CASE("mixer: directions are measured from where the listener looks")
 {
     Listener l;
     l.yaw = kNorth; // facing +z
     CHECK(directionOf(l, { 0, 0, 5 }).x == doctest::Approx(0.f).epsilon(0.01));
-    CHECK(directionOf(l, { -5, 0, 0 }).x == doctest::Approx(90.f));  // west is left
-    CHECK(directionOf(l, { 5, 0, 0 }).x == doctest::Approx(-90.f));  // east is right
+    CHECK(directionOf(l, { 5, 0, 0 }).x == doctest::Approx(90.f));   // +x is on screen left
+    CHECK(directionOf(l, { -5, 0, 0 }).x == doctest::Approx(-90.f)); // -x on screen right
     CHECK(std::abs(directionOf(l, { 0, 0, -5 }).x) == doctest::Approx(180.f));
     CHECK(directionOf(l, { 0, 5, 5 }).y == doctest::Approx(45.f));
     l.pitch = 0.7853982f; // looking up at it
@@ -95,16 +111,16 @@ TEST_CASE("mixer: placed sounds come from their side and fade with distance")
     Listener l;
     l.yaw = kNorth;
     m.setListener(l);
-    m.playAt("beep", { { -3.f, 0.f, 0.f }, 2.f, 30.f }); // west = left
+    m.playAt("beep", { { 3.f, 0.f, 0.f }, 2.f, 30.f }); // facing +z, +x is left
     const Level left = rms(m, 0.2f);
     CHECK(left.left > 5.f * left.right);
     rms(m, 1.0f);
-    m.playAt("beep", { { 12.f, 0.f, 0.f }, 2.f, 30.f }); // far to the right
+    m.playAt("beep", { { -12.f, 0.f, 0.f }, 2.f, 30.f }); // far to the right
     const Level right = rms(m, 0.2f);
     CHECK(right.right > 5.f * right.left);
     CHECK(right.right < left.left);
     rms(m, 1.0f);
-    m.playAt("beep", { { 90.f, 0.f, 0.f }, 2.f, 30.f }); // out of earshot
+    m.playAt("beep", { { -90.f, 0.f, 0.f }, 2.f, 30.f }); // out of earshot
     CHECK(m.soundCount() == 0);
 }
 
@@ -265,8 +281,8 @@ TEST_CASE("mixer: the binaural spatialiser, when built, places a source on its s
         rms(m, 1.0f);
         return v;
     };
-    const Level left = at({ -1.5f, 0.f, 0.f });
-    const Level right = at({ 1.5f, 0.f, 0.f });
+    const Level left = at({ 1.5f, 0.f, 0.f });
+    const Level right = at({ -1.5f, 0.f, 0.f });
     const Level ahead = at({ 0.f, 0.f, 1.5f });
     CHECK(left.left > 2.f * left.right);
     CHECK(right.right > 2.f * right.left);

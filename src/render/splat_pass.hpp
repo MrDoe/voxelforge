@@ -78,7 +78,7 @@ public:
     // segment split. Returns the total copied count.
     uint32_t readChunkSurfels(uint32_t chunk, std::vector<uint8_t>& out,
                               uint32_t* edgeCount = nullptr);
-    // Depth target follows the offscreen extent (D24_UNORM_S8_UINT; the
+    // Depth target follows the offscreen extent (m_depthFormat; the
     // stencil aspect is unused, kept from the removed core/stencil pipes).
     bool recreateDepth(uint32_t w, uint32_t h);
     void updateDescriptors(VkImageView hdrView, VkImageView gposView,
@@ -202,6 +202,7 @@ private:
     bool createCullPipeline();
     bool initTileResources(const Context& ctx);
     bool createBlackEnv(const Context& ctx);
+    void bindBlackEnv(VkDescriptorSet set) const; // bindings 11/12
     bool createDepthResources(uint32_t w, uint32_t h);
     void recordTile(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D extent,
                     uint32_t nDraws);
@@ -295,6 +296,9 @@ private:
     VkBuffer m_surfelBuf = VK_NULL_HANDLE;
     VmaAllocation m_surfelAlloc = VK_NULL_HANDLE;
     Image3D m_depth {};
+    VkImageView m_depthSampleView = VK_NULL_HANDLE; // depth aspect only
+    VkFormat m_depthFormat = VK_FORMAT_UNDEFINED; // chosen per GPU in init()
+    bool floatDepth() const { return m_depthFormat == VK_FORMAT_D32_SFLOAT_S8_UINT; }
     Buffer m_paramsBuf {}; // persistently mapped 2xvec4 kernel-tuning UBO
     // Brush hover preview: persistently mapped 4xvec4 UBO (bind 13). The
     // metadata lane optionally restricts tint/debug to one owning layer.
@@ -326,7 +330,10 @@ private:
     // Hi-Z build pipeline (own layout/set — splat_hiz.comp has different bindings)
     VkDescriptorSetLayout m_hizSetLayout = VK_NULL_HANDLE;
     VkDescriptorPool m_hizPool = VK_NULL_HANDLE;
-    VkDescriptorSet m_hizSet = VK_NULL_HANDLE;
+    // One set per mip, written once in createDepthResources: binding 8 is that
+    // mip's storage view, 9 the previous mip's. Never rewritten while a
+    // command buffer is recording (every dispatch would see the last write).
+    VkDescriptorSet m_hizSets[kMaxHiZMips] = {};
     VkPipelineLayout m_hizLayout = VK_NULL_HANDLE;
     VkPipeline m_hizPipe = VK_NULL_HANDLE;
     // ---- end occlusion culling ----

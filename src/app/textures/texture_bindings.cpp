@@ -138,7 +138,8 @@ bool App::rebuildGrassCards()
 {
     const auto wind = vf::voxel::worldfile::loadWindTuning(m_manifestPath);
     m_furPass.setWind(wind.strength, wind.headingDeg);
-    if ((m_renderFlags & (1 << 13)) == 0) {
+    m_grassCardsOn = (m_renderFlags & (1 << 13)) != 0;
+    if (!m_grassCardsOn) {
         m_grassCardsCache.clear();
         m_furPass.setGrassCards({});
         return true;

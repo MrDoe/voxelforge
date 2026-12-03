@@ -90,8 +90,20 @@ layout(std140, set = 0, binding = 7) readonly uniform WorldTable {
 } wt;
 
 // ---- shared-model resources (same texture views the other passes use) ------
+// A VERTEX stage that includes this file defines VF_MICRO_VERTEX first and so
+// does NOT declare these two images. Adreno 810's shader compiler
+// (libllvm-qgl, driver V@0800.46) segfaults in vkCreateGraphicsPipelines when
+// the fragment stage uses a storage image at a binding the vertex stage of the
+// same pipeline also declares - even when the vertex stage never touches it.
+// micro_mesh.vert never reads either image, so the declarations were pure
+// poison there. (Found on the device: a bare imageLoad in the fragment stage
+// crashed at bindings 8 and 42 and passed at 41, the one binding the vertex
+// shader did not declare; dropping the vertex-stage declarations made the
+// unmodified fragment shader compile.)
+#ifndef VF_MICRO_VERTEX
 layout(set = 0, binding = 8, rg32f) uniform readonly highp image2D uHeight;
 layout(set = 0, binding = 9, r8_snorm) uniform readonly highp image3D uObjVol;
+#endif
 
 layout(push_constant) uniform PC {
     vec4 camPos;

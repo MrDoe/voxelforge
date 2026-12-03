@@ -1,5 +1,12 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#ifdef VF_MOBILE
+// Textures are sampled with screen-space derivatives after discards. A plain
+// discard also ends the helper pixels those derivatives need, which shows as
+// dark speckle on AMD and may on phone GPUs; demote keeps them alive.
+#extension GL_EXT_demote_to_helper_invocation : require
+#define discard demote
+#endif
 // Raster mesh for a micro-voxel object (micro_mesh.frag).
 //
 // Writes the SAME G-buffer the traced path writes (hdr / gpos / gnorm, hit type
@@ -15,6 +22,10 @@
 // never open a hole, cut a notch or leave a ghost behind a bone - the failure
 // class the traced path had.
 
+#ifdef VF_MOBILE
+// no ray march per mesh pixel on a phone (see micro_shade.glsl)
+#define VF_MICRO_CHEAP_LIGHT 1
+#endif
 #include "micro_shade.glsl"
 
 // EARLY DEPTH TESTS - declared, and INERT on this driver. Recorded here because
@@ -56,10 +67,12 @@ layout(location = 1) in vec3 vWorld; // the posed world point (m)
 // The packed appearance lane, verbatim from the vertex record
 // (`meshVertexWord`, src/voxel/micro_mesh.hpp). FLAT, because a material is an
 // ID: interpolating it would blend two palettes across a material seam. Only
-// byte 1 is read here; vAo (byte 2) is deliberately not consumed yet - the AO
-// the lighting uses is still the shader's own microAO march, and switching to
-// the per-vertex value is a separate measurement, not a free win.
+// byte 1 is read here. vAo (byte 2) replaces the shader's own microAO march
+// where VF_MICRO_CHEAP_LIGHT is set.
 layout(location = 2) flat in uint vWord;
+#ifdef VF_MICRO_CHEAP_LIGHT
+layout(location = 3) in float vAo; // baked occlusion, 1 = open
+#endif
 
 void main()
 {
@@ -67,6 +80,9 @@ void main()
     kSunDir = normalize(pc.sunDir.xyz);
     gRenderFlags = int(pc.misc.x + 0.5);
     gTexOv = 0.0;
+#ifdef VF_MICRO_CHEAP_LIGHT
+    gMicroBakedAo = vAo;
+#endif
 
     const ivec2 pix = ivec2(gl_FragCoord.xy);
     const vec3 ro = pc.camPos.xyz;

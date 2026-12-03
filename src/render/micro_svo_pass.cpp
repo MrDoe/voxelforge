@@ -1,5 +1,6 @@
 // micro_svo_pass.cpp - upload and draw the SEPARATE micro-voxel SVO worlds.
 #include "render/micro_svo_pass.hpp"
+#include <core/paths.hpp>
 #include "render/svo_pass.hpp"
 #include "voxel/world.hpp"
 
@@ -104,14 +105,15 @@ static_assert(sizeof(MicroWorldRow) == 1392, "std140 slot size");
 
 } // namespace
 
-bool MicroSvoPass::uploadSsbo(Ssbo& s, const void* data, size_t bytes)
+bool MicroSvoPass::uploadSsbo(Ssbo& s, const void* data, size_t bytes,
+                              VkBufferUsageFlags usage)
 {
     destroySsbo(s);
     if (!data || bytes == 0)
         return true;
     VkBufferCreateInfo bi { VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
     bi.size = bytes;
-    bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | usage;
     VmaAllocationCreateInfo ai {};
     ai.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
     if (vmaCreateBuffer(m_ctx->allocator(), &bi, &ai, &s.buf, &s.alloc, nullptr) !=
@@ -165,7 +167,7 @@ bool MicroSvoPass::setMicroWorlds(const std::vector<voxel::MicroWorld>& worlds)
     // app uploads the meshes again after this call, and a world that no longer
     // has one must go back to the tracer rather than draw a stale buffer.
     m_meshWorldCount = 0;
-    m_meshVerts.clear();
+    m_meshWorlds.clear();
     if (worlds.empty()) {
         destroySsbo(m_grid);
         destroySsbo(m_childBase);
@@ -411,25 +413,33 @@ void MicroSvoPass::setWorldAnimation(size_t worldIndex, glm::vec3 offset, glm::m
 size_t MicroSvoPass::gpuBytes() const
 {
     return m_grid.bytes + m_childBase.bytes + m_payload.bytes + m_handles.bytes +
-           m_bricks.bytes + m_chunkInfo.bytes + m_field.bytes + m_meshVertsBuf.bytes;
+           m_bricks.bytes + m_chunkInfo.bytes + m_field.bytes + m_meshVertsBuf.bytes +
+           m_meshIndexBuf.bytes;
 }
 
 bool MicroSvoPass::setMesh(size_t worldIndex, const std::vector<glm::vec4>& verts)
 {
     if (!m_ctx || !m_set || worldIndex >= size_t(m_worldCount) || verts.empty())
         return false;
-    if (m_meshVerts.size() <= worldIndex)
-        m_meshVerts.resize(worldIndex + 1);
-    m_meshVerts[worldIndex] = verts;
+    if (m_meshWorlds.size() <= worldIndex)
+        m_meshWorlds.resize(worldIndex + 1);
+    m_meshWorlds[worldIndex].lods = voxel::buildMeshLods(verts);
 
     // Concatenate and re-upload. This runs at LOAD time only (a reload re-runs
     // the whole thing), so copying a few MB is cheaper than the bookkeeping a
     // per-slice upload would need to relocate on growth.
     std::vector<glm::vec4> flat;
-    for (const auto& v : m_meshVerts)
-        flat.insert(flat.end(), v.begin(), v.end());
-    if (!uploadSsbo(m_meshVertsBuf, flat.data(), flat.size() * sizeof(glm::vec4))) {
-        spdlog::error("micro: failed to upload the mesh vertices for world {}", worldIndex);
+    std::vector<uint32_t> indices;
+    for (MeshWorld& m : m_meshWorlds) {
+        m.vertexBase = uint32_t(flat.size());
+        m.indexBase = uint32_t(indices.size());
+        flat.insert(flat.end(), m.lods.verts.begin(), m.lods.verts.end());
+        indices.insert(indices.end(), m.lods.indices.begin(), m.lods.indices.end());
+    }
+    if (!uploadSsbo(m_meshVertsBuf, flat.data(), flat.size() * sizeof(glm::vec4)) ||
+        !uploadSsbo(m_meshIndexBuf, indices.data(), indices.size() * sizeof(uint32_t),
+                    VK_BUFFER_USAGE_INDEX_BUFFER_BIT)) {
+        spdlog::error("micro: failed to upload the mesh of world {}", worldIndex);
         return false;
     }
     VkDescriptorBufferInfo info { m_meshVertsBuf.buf, 0, VK_WHOLE_SIZE };
@@ -449,14 +459,25 @@ bool MicroSvoPass::setMesh(size_t worldIndex, const std::vector<glm::vec4>& vert
             m_meshWorldCount += rows[i].hi[3] > 0.5f ? 1 : 0;
         vmaFlushAllocation(m_ctx->allocator(), m_worldTable.alloc, 0, VK_WHOLE_SIZE);
     }
-    spdlog::info("micro: world {} raster-owned, {} vertices, {} mesh world(s)", worldIndex,
-                 flat.size(), m_meshWorldCount);
+    std::string levels;
+    for (const voxel::MeshLevel& l : m_meshWorlds[worldIndex].lods.levels)
+        levels += fmt::format(" {}@{:.1f}mm", l.count / 3, l.error * 1000.0f);
+    spdlog::info("micro: world {} raster-owned, {} corners -> {} vertices, triangles by "
+                 "level:{}, {} mesh world(s)",
+                 worldIndex, verts.size(), m_meshWorlds[worldIndex].lods.verts.size(), levels,
+                 m_meshWorldCount);
     return true;
 }
 
 bool MicroSvoPass::init(const Context& ctx)
 {
     m_ctx = &ctx;
+#ifdef VF_MOBILE
+    // half a pixel: at one, a close animal's coat visibly coarsens
+    m_lodPixels = 0.5f;
+#endif
+    if (const char* px = std::getenv("VF_MESH_LOD_PX"))
+        m_lodPixels = std::max(0.0f, float(std::atof(px)));
     VkDevice dev = ctx.device();
 
     // Binding 0 is intentionally absent (an unwritten binding invalidates the
@@ -484,8 +505,9 @@ bool MicroSvoPass::init(const Context& ctx)
     // objects concatenated (the vertex shader indexes it with gl_VertexIndex,
     // so a world's slice is just the draw's firstVertex).
     b[n++] = { 11, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, gfx, nullptr };
-    // 8/9: terrain height texture + coarse object volume (declared by the micro
-    // shader itself; shared_model includes reference them by name).
+    // 8/9: terrain height texture + coarse object volume (declared by the
+    // fragment/compute shaders themselves, NOT by the vertex stage - see
+    // micro_rig.glsl; shared_model includes reference them by name).
     b[n++] = { 8, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, gfx, nullptr };
     b[n++] = { 9, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, gfx, nullptr };
     // 12/13/14: the main backend's hdr/gpos/gnorm, read-modify-write. gpos is
@@ -522,7 +544,7 @@ bool MicroSvoPass::init(const Context& ctx)
     if (vkCreatePipelineLayout(dev, &pli, nullptr, &m_layout) != VK_SUCCESS)
         return false;
 
-    auto spirv = loadSpirv(std::string(VOXELFORGE_SHADER_DIR) + "/micro_overlay.comp.spv");
+    auto spirv = loadSpirv(std::string(vf::shaderDir()) + "/micro_overlay.comp.spv");
     if (spirv.empty())
         return false;
     VkShaderModuleCreateInfo mci { VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
@@ -556,9 +578,14 @@ bool MicroSvoPass::init(const Context& ctx)
     // never touched. Linear depth (zc / 200 m) in the vertex shader keeps the
     // two trivially in step, and the depth test is what orders two overlapping
     // objects' gpos writes.
+    // Runs on mobile too. It used to be compiled out because Adreno's compiler
+    // (libllvm-qgl) segfaulted here; the cause was the vertex stage declaring
+    // storage images the fragment stage uses (see micro_rig.glsl). VF_MESH=0
+    // is the opt-out, and a pipeline the driver still refuses falls back to
+    // the traced field (meshAvailable()).
     {
         auto makeModule = [&](const char* file, VkShaderModule* out) {
-            auto spirv = loadSpirv(std::string(VOXELFORGE_SHADER_DIR) + "/" + file);
+            auto spirv = loadSpirv(std::string(vf::shaderDir()) + "/" + file);
             if (spirv.empty())
                 return false;
             VkShaderModuleCreateInfo smci { VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
@@ -687,6 +714,7 @@ bool MicroSvoPass::init(const Context& ctx)
         gpi.pDepthStencilState = &ds;
         gpi.pDynamicState = &dy;
         gpi.layout = m_layout;
+        spdlog::info("micro: creating the mesh pipeline (shaded)");
         const VkResult mr =
             vkCreateGraphicsPipelines(dev, m_ctx->pipelineCache(), 1, &gpi, nullptr, &m_meshPipeline);
 
@@ -706,21 +734,30 @@ bool MicroSvoPass::init(const Context& ctx)
         VkGraphicsPipelineCreateInfo gpd = gpi;
         gpd.stageCount = 1; // vertex only - no fragment stage at all
         gpd.pDepthStencilState = &dsd;
+        spdlog::info("micro: creating the mesh pipeline (depth prepass)");
         const VkResult dr = vkCreateGraphicsPipelines(
             dev, m_ctx->pipelineCache(), 1, &gpd, nullptr, &m_meshDepthPipeline);
         vkDestroyShaderModule(dev, vs, nullptr);
         vkDestroyShaderModule(dev, fs, nullptr);
         if (mr != VK_SUCCESS || dr != VK_SUCCESS) {
-            spdlog::critical("micro: mesh pipeline failed (shaded {}, prepass {})",
-                             int(mr), int(dr));
-            return false;
+            // Not fatal: without the raster path every micro world is drawn
+            // from its traced field (meshAvailable() reports it).
+            spdlog::error("micro: mesh pipeline failed (shaded {}, prepass {}) - "
+                          "mesh layers fall back to the traced field",
+                          int(mr), int(dr));
+            if (m_meshPipeline)
+                vkDestroyPipeline(dev, m_meshPipeline, nullptr);
+            if (m_meshDepthPipeline)
+                vkDestroyPipeline(dev, m_meshDepthPipeline, nullptr);
+            m_meshPipeline = VK_NULL_HANDLE;
+            m_meshDepthPipeline = VK_NULL_HANDLE;
         }
     }
 
-    // Pool sizes cover every binding above: STORAGE_IMAGE 8/9/12/13/14 (5),
+    // Pool sizes cover every binding above: STORAGE_IMAGE 8/9/12/13/14/41 (6),
     // STORAGE_BUFFER 1-6 + 10 + 11 (8), UNIFORM_BUFFER 7/23/25 (3),
     // COMBINED_IMAGE_SAMPLER 22/26 (2).
-    VkDescriptorPoolSize sizes[4] = { { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 5 },
+    VkDescriptorPoolSize sizes[4] = { { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 6 },
                                        { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 9 },
                                        { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3 },
                                        { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 } };
@@ -982,6 +1019,12 @@ void MicroSvoPass::record(VkCommandBuffer cmd, const RaymarchPush& push,
     int rectMinX = (int)push.a.z, rectMinY = (int)push.a.w;
     int rectMaxX = 0, rectMaxY = 0;
     bool anyVisible = false;
+    // the mesh worlds in view, each with the level it is drawn at
+    struct MeshDraw {
+        uint32_t world;
+        voxel::MeshLevel level;
+    };
+    std::vector<MeshDraw> meshDraws;
     {
         const float tanHalf = push.a.x;
         const float aspect = push.a.y;
@@ -1037,7 +1080,30 @@ void MicroSvoPass::record(VkCommandBuffer cmd, const RaymarchPush& push,
             const float radius = 0.5f * glm::length(mx - mn) + 0.30f;
             if (zc < -radius)
                 continue; // fully behind the camera
+            // A mesh world whose bounding sphere meets the view is submitted,
+            // with the level its distance calls for. Whether it shows is still
+            // decided below: the pass runs only if some micro world is within
+            // the horizon below, and draws inside the rectangle of those worlds.
+            if (size_t(i) < m_meshWorlds.size() &&
+                !m_meshWorlds[size_t(i)].lods.levels.empty()) {
+                const float sx = tanHalf * aspect, sy = tanHalf;
+                const float x = std::fabs(glm::dot(d, glm::vec3(push.camRight)));
+                const float y = std::fabs(glm::dot(d, glm::vec3(push.camUp)));
+                if (x - sx * zc <= radius * std::sqrt(1.0f + sx * sx) &&
+                    y - sy * zc <= radius * std::sqrt(1.0f + sy * sy)) {
+                    const auto& levels = m_meshWorlds[size_t(i)].lods.levels;
+                    const float nearest = glm::length(d) - 0.5f * glm::length(mx - mn);
+                    const float pixelAngle = 2.0f * tanHalf / float(H);
+                    meshDraws.push_back(
+                        { uint32_t(i), levels[voxel::selectMeshLevel(
+                                           levels, nearest, pixelAngle * m_lodPixels)] });
+                }
+            }
+#ifdef VF_MOBILE
+            if (zc > 15.0f + radius)
+#else
             if (zc > 60.0f + radius)
+#endif
                 continue; // too far (sub-pixel)
             const float xc = glm::dot(d, glm::vec3(push.camRight));
             const float yc = glm::dot(d, glm::vec3(push.camUp));
@@ -1145,7 +1211,8 @@ void MicroSvoPass::record(VkCommandBuffer cmd, const RaymarchPush& push,
     // frame clears cannot be single-buffered while frames overlap.
     const uint32_t meshSlot = frameSlot % kMeshSlots;
     Image3D& meshDepth = m_meshDepth[meshSlot];
-    if (m_meshWorldCount > 0 && m_meshPipeline != VK_NULL_HANDLE &&
+    if (!meshDraws.empty() && m_meshPipeline != VK_NULL_HANDLE &&
+        m_meshIndexBuf.buf != VK_NULL_HANDLE &&
         ensureMeshDepth(meshSlot, uint32_t(push.a.z), uint32_t(push.a.w)) &&
         ensureMeshScene(uint32_t(push.a.z), uint32_t(push.a.w)) &&
         meshDepth.img && m_meshScene.img &&
@@ -1249,30 +1316,36 @@ void MicroSvoPass::record(VkCommandBuffer cmd, const RaymarchPush& push,
         const VkViewport gvp { 0.0f, 0.0f, float(push.a.z), float(push.a.w), 0.0f, 1.0f };
         vkCmdSetViewport(cmd, 0, 1, &gvp);
         vkCmdSetScissor(cmd, 0, 1, &rect);
-        // One draw per world: `firstVertex` is the world's slice of the shared
-        // vertex buffer and b.z names the world (the fragment stage needs it
-        // for the field lookups). The depth attachment orders the objects, so
-        // the order they are drawn in does not change the result.
+        // One draw per world in view: the indices pick the level of detail,
+        // `vertexOffset` the world's slice of the shared vertex buffer, and b.z
+        // names the world (the fragment stage needs it for the field lookups).
+        // The depth attachment orders the objects, so the order they are drawn
+        // in does not change the result.
+        vkCmdBindIndexBuffer(cmd, m_meshIndexBuf.buf, 0, VK_INDEX_TYPE_UINT32);
         auto drawMeshWorlds = [&](VkPipeline pipe) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout,
                                     0, 1, &m_set, 0, nullptr);
-            uint32_t meshBase = 0;
-            for (size_t i = 0; i < m_worldCount; ++i) {
-                const size_t nv =
-                    i < m_meshVerts.size() ? m_meshVerts[i].size() : size_t(0);
-                if (nv == 0)
-                    continue;
+            for (const MeshDraw& md : meshDraws) {
+                const MeshWorld& m = m_meshWorlds[md.world];
                 RaymarchPush mp = push;
-                mp.b.z = float(i);
+                mp.b.z = float(md.world);
                 vkCmdPushConstants(cmd, m_layout,
                                    VkShaderStageFlags(VK_SHADER_STAGE_VERTEX_BIT |
                                                       VK_SHADER_STAGE_FRAGMENT_BIT),
                                    0, sizeof(mp), &mp);
-                vkCmdDraw(cmd, uint32_t(nv), 1, meshBase, 0);
-                meshBase += uint32_t(nv);
+                vkCmdDrawIndexed(cmd, md.level.count, 1, m.indexBase + md.level.first,
+                                 int32_t(m.vertexBase), 0);
             }
         };
+        static uint32_t traceFrame = 0;
+        if (std::getenv("VF_TRACE") && traceFrame++ % 120 == 0) {
+            size_t tris = 0;
+            for (const MeshDraw& md : meshDraws)
+                tris += md.level.count / 3;
+            spdlog::info("micro mesh: {} of {} in view, {} triangles", meshDraws.size(),
+                         m_meshWorldCount, tris);
+        }
 
         // PREPASS. Depth only - it has no fragment stage, so it cannot write a
         // G-buffer texel even if two fragments cover the same pixel. Its
@@ -1331,6 +1404,7 @@ void MicroSvoPass::destroy()
     destroySsbo(m_chunkInfo);
     destroySsbo(m_field);
     destroySsbo(m_meshVertsBuf);
+    destroySsbo(m_meshIndexBuf);
     if (m_irrSampler)
         vkDestroySampler(dev, m_irrSampler, nullptr);
     if (m_pipeline)
@@ -1346,7 +1420,7 @@ void MicroSvoPass::destroy()
     destroyImage3D(*m_ctx, m_meshScene);
     m_meshSceneExtent = { 0, 0 };
     m_gposImage = VK_NULL_HANDLE;
-    m_meshVerts.clear();
+    m_meshWorlds.clear();
     m_meshWorldCount = 0;
     m_meshPipeline = VK_NULL_HANDLE;
     m_meshDepthPipeline = VK_NULL_HANDLE;

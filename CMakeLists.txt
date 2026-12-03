@@ -55,6 +55,11 @@ if(NOT glm_POPULATED)
     target_include_directories(vf_glm INTERFACE ${glm_SOURCE_DIR})
 endif()
 
+# ---- meshoptimizer (micro mesh welding, simplification and LOD) -----------
+FetchContent_Declare(meshoptimizer GIT_REPOSITORY https://github.com/zeux/meshoptimizer.git
+                     GIT_TAG v1.3 GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(meshoptimizer)
+
 FetchContent_Declare(miniaudio GIT_REPOSITORY https://github.com/mackron/miniaudio.git
                      GIT_TAG 0.11.21 GIT_SHALLOW TRUE)
 FetchContent_GetProperties(miniaudio)
@@ -120,6 +125,7 @@ add_library(vf_core STATIC src/core/camera.cpp
                           src/voxel/micro_behaviour.cpp src/voxel/micro_rig.cpp
                           src/voxel/micro_clip.cpp
                           src/voxel/micro_mesh.cpp
+                          src/voxel/mesh_lod.cpp
                           src/voxel/fur_cards.cpp
                           src/voxel/grass_cards.cpp
                           src/voxel/heightmap.cpp src/voxel/worldfile.cpp
@@ -131,6 +137,7 @@ target_include_directories(vf_core PUBLIC src PRIVATE ${CMAKE_CURRENT_SOURCE_DIR
 target_compile_definitions(vf_core PUBLIC
     VOXELFORGE_ASSET_DIR="${VF_ASSET_PATH}")
 target_link_libraries(vf_core PUBLIC vf_glm spdlog::spdlog vf_platform)
+target_link_libraries(vf_core PRIVATE meshoptimizer)
 
 # ---- game logic (pure: no Vulkan, no window; unit-tested directly) -------------
 add_library(vf_game STATIC src/game/json.cpp
@@ -343,6 +350,7 @@ add_executable(voxelforge
     src/app/ui/bone_gizmo.cpp
     src/app/ui/scene_overlays.cpp
     src/app/frame/run.cpp
+    src/app/frame/loading.cpp
     src/app/frame/run_startup.cpp
     src/app/frame/run_poll.cpp
     src/app/frame/run_input.cpp
@@ -382,6 +390,7 @@ add_executable(vf_tests tests/main.cpp tests/test_camera.cpp
                         tests/test_game_state.cpp tests/test_game_dig.cpp
                         tests/test_game_audio.cpp tests/test_game_settings.cpp
                         tests/test_game_mixer.cpp
+                        tests/test_mesh_lod.cpp tests/test_shader_rules.cpp
                         # The app's pure leaf logic, compiled in directly: before
                         # the src/app split these lived in the same translation
                         # unit as main() and could not be reached from a test.
@@ -392,7 +401,8 @@ add_executable(vf_tests tests/main.cpp tests/test_camera.cpp
                         src/ai/ollama_client.cpp
                         tests/test_app_opencode.cpp)
 target_link_libraries(vf_tests PRIVATE vf_game vf_core vf_doctest imgui_core)
-target_compile_definitions(vf_tests PRIVATE DOCTEST_CONFIG_NO_MULTITHREADING)
+target_compile_definitions(vf_tests PRIVATE DOCTEST_CONFIG_NO_MULTITHREADING
+                                            VF_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 set(GROUP_GATE ${CMAKE_CURRENT_SOURCE_DIR}/tests/group_gate.py)
 add_test(NAME unit_tests

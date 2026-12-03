@@ -24,6 +24,8 @@
 // (rest.xyz, packed lane) records, and the draw selects the world with
 // `firstVertex` + the push constant. A 54 k-vertex animal is 0.9 MB.
 
+// Vertex stage: keep the fragment-only storage images out (see micro_rig.glsl).
+#define VF_MICRO_VERTEX 1
 #include "micro_rig.glsl"
 
 // The mesh's vertices, all objects concatenated. w is the PACKED vertex lane

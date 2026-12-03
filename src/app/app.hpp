@@ -130,6 +130,24 @@ private:
     bool ensureOitTargets();
     void ensureAcquireSemaphores();
     void handleResize();
+    // The 3D view's size: the swapchain's times the player's resolution scale
+    // (VF_RENDER_SCALE overrides it for benches and tests).
+    VkExtent2D offscreenExtent() const;
+    // Rebuild the view's targets if the wanted size changed; between frames only.
+    void applyResolutionScale();
+    // The loading screen (frame/loading.cpp), shown during initVulkan. All three
+    // do nothing for runs nobody watches.
+    void beginLoadingScreen();
+    void showLoading(const char* what, float done); // one frame of it
+    // Run `work` (no Vulkan) on a worker thread, redrawing until it is done.
+    bool loadInBackground(const char* what, float from, float to,
+                          const std::function<bool()>& work);
+    void endLoadingScreen();
+    void shutdownImGui();
+    VkFence m_loadingFence = VK_NULL_HANDLE; // set while the screen is up
+    std::string m_loadingStep;
+    float m_resolutionScale = vf::game::kDefaultResolutionScale;
+    float m_appliedResolutionScale = vf::game::kDefaultResolutionScale;
     void drawHud();
     // The single editor panel: one docked left sidebar (icon rail + content
     // pane + status footer). Each section is its own method so the sidebar
@@ -541,6 +559,10 @@ private:
     glm::vec4 m_foliageRegion = glm::vec4(1e30f, 1e30f, -1e30f, -1e30f);
     // The last uploaded card set. Kept so a stroke can splice just its region.
     std::vector<vf::voxel::GrassCard> m_grassCardsCache;
+    // Whether the cards were last built with the grass switch (render flag
+    // bit 13) on. The frame loop rebuilds when the two disagree: the fur pass
+    // draws whatever cards it holds.
+    bool m_grassCardsOn = false;
     // The materials that grow a coat. 21 is `fleece`.
     std::vector<uint8_t> m_furMaterials { 21 };
     // Grow the cards with the current parameters and upload them. The cards

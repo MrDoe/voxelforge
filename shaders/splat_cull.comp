@@ -59,9 +59,9 @@ layout(std140, set = 0, binding = 14) uniform RotUBO {
     vec4 uMove;    // xyz = optional world translation for Move mode
 } rp;
 
-// Hi-Z pyramid (binding 10) + occlusion parameters (binding 11)
+// Hi-Z pyramid (binding 10) + occlusion parameters (binding 15)
 layout(set = 0, binding = 10) uniform sampler2D uHiz;
-layout(set = 0, binding = 11) uniform OcclParams {
+layout(set = 0, binding = 15) uniform OcclParams {
     int occlEnabled;
     int hizNumMips;
 } oc;

@@ -29,12 +29,20 @@ in fullscreen.
 | `Esc` | pause menu: resume, options, main menu, return to the start, new game, quit |
 | `F11` | fullscreen on or off |
 
-**Options** has two pages. Changes apply at once and are remembered.
+**Options** has three pages. Changes apply at once and are remembered.
 
 | Page | Contents |
 |---|---|
-| Picture | fullscreen, renderer, surfel size, quality (low, medium, high), single rendering switches (shadows, ambient occlusion, contact shading, reflections, surface detail, grass and leaves, grass shadows, smooth edges, mist, motion blur, depth of field, animal fur) and brightness. The collapsed "Fur coat" section adds density, strand length and opacity (defaults: 5 / cell, 40 mm, 0.9) |
+| Picture | fullscreen, renderer, resolution, surfel size, quality (low, medium, high), single rendering switches (shadows, ambient occlusion, contact shading, reflections, surface detail, grass and leaves, grass shadows, smooth edges, mist, motion blur, depth of field, animal fur) and brightness. The collapsed "Fur coat" section adds density, strand length and opacity (defaults: 5 / cell, 40 mm, 0.9) |
+| Time | the time of day: follow the story (default) or pick any time. It changes the look only; the story's evening goes on as before |
 | Sound | music, effects and voice volume, the music track, and 3D audio for headphones ([Sound](#sound)) |
+
+**Resolution** is how many pixels the 3D view is drawn with, as a share of the
+screen's width and height: 0.2, 0.25, 0.35, 0.5, 0.75 or 1 (the slider shows the
+resulting size). The picture is scaled to the screen; menus and text stay at full
+resolution. Lower is faster and blurrier. The default is 1. It takes effect when
+you let go of the slider, and the quality presets leave it alone.
+`VF_RENDER_SCALE` (0.2 to 1) overrides it for one run.
 
 **Surfel size** (0.5 to 2) grows or shrinks the surfel disks of the *Surfels*,
 *3DGS* and *Hybrid* renderers: small is crisper but can leave gaps, large is

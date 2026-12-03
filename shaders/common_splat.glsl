@@ -256,7 +256,7 @@ vec3 shadeSurfel(vec3 p, vec3 rd, vec3 alb, vec2 rr, vec3 ro, vec3 n,
     // replace", not "turn the gain down".
     vec3 irr = irradianceVolume(p);
     // daylight takes the lamps' share of the bounce too, back to the stand-in
-    vec3 standIn = (alb * 0.65 + vec3(0.10, 0.09, 0.07)) * fold;
+    vec3 standIn = (alb * 0.65 + vec3(0.10, 0.09, 0.07)) * fold * groundBounceLight();
     vec3 bounce = (any(greaterThan(irr, vec3(0.0)))
                        ? mix(standIn, alb * irr, lampGain(enclosed))
                        : standIn) * (0.3 + 0.7 * ao) * skyAmb;

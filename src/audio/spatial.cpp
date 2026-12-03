@@ -12,7 +12,9 @@ glm::vec2 directionOf(const Listener& l, glm::vec3 pos)
     const float cp = std::cos(l.pitch), sp = std::sin(l.pitch);
     const glm::vec3 ahead(cp * cy, sp, cp * sy);
     const glm::vec3 up(-sp * cy, cp, -sp * sy);
-    const glm::vec3 right(sy, 0.f, -cy); // facing north, east is on the right
+    // The camera's right (core/camera.cpp): what is drawn on the right of the
+    // screen is heard on the right.
+    const glm::vec3 right(-sy, 0.f, cy);
     const glm::vec3 rel = pos - l.pos;
     if (glm::dot(rel, rel) < 1e-8f)
         return { 0.f, 0.f };

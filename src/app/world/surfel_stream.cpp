@@ -355,7 +355,11 @@ void App::rebuildSurfels()
     // Remember what this bake's shadows were marched against: a later live
     // re-derive must reproduce them, not today's clock sun.
     m_surfelBakeSun = glm::normalize(sp.sunDir);
-    vf::voxel::SurfelSet set = vf::voxel::buildSurfels(m_layers.field(), sp);
+    vf::voxel::SurfelSet set;
+    loadInBackground("Building the landscape", 0.64f, 0.97f, [&] {
+        set = vf::voxel::buildSurfels(m_layers.field(), sp);
+        return true;
+    });
     m_bakedStickStyle = stickStyleWanted();
     m_exactFaceSurfels = size_t(std::count_if(
         set.surfels.begin(), set.surfels.end(), [](const vf::voxel::Surfel& s) {

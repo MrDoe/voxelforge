@@ -906,12 +906,22 @@ animal's legs — it must be a mesh. A layer that also carries
 unrotated.
 
 **Geometry.** There is no vertex buffer. One storage buffer holds
-`(rest.xyz, packed lane)` per vertex and the vertex stage pulls its record
-with `gl_VertexIndex`; a world's slice is the draw's `firstVertex`. The packed
+`(rest.xyz, packed lane)` per welded vertex and the vertex stage pulls its
+record with `gl_VertexIndex`; draws are indexed and a world's slice is the
+draw's `vertexOffset`. Worlds whose bounding sphere misses the view are
+skipped. The packed
 lane (`meshVertexWord`) carries bone + 1, the material, AO and a reserved
 shadow byte. Skinning is smooth linear-blend with weights recomputed from the
 ONE kernel (`micro_weights.glsl`), so the mesh and the fur cards cannot bind
 the same surface point to different bones.
+
+**Levels of detail** (`src/voxel/mesh_lod.hpp`, meshoptimizer). Level 0 is
+the asset with its triangle and corner order kept. Coarser levels (about 40 %,
+15 % and 5 % of the triangles) are simplified on the mesh joined by position,
+because corners that differ only in baked AO would otherwise be seams that
+cannot collapse. Each frame a world takes the coarsest level whose error stays
+under a screen-space threshold. The threshold is 0 (always full detail) on
+desktop; `VF_MESH_LOD_PX` overrides it, in rendered pixels.
 
 **The material is per VERTEX, and `flat`.** An STL carries no material, and
 the mesh surface differs from the field's by up to a cell, so a PER-FRAGMENT

@@ -1,5 +1,12 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#ifdef VF_MOBILE
+// Textures are sampled with screen-space derivatives after discards. A plain
+// discard also ends the helper pixels those derivatives need, which shows as
+// dark speckle on AMD and may on phone GPUs; demote keeps them alive.
+#extension GL_EXT_demote_to_helper_invocation : require
+#define discard demote
+#endif
 #define SPLAT_BACKEND 1
 #include "common_surfel.glsl"
 // Voxelforge Gaussian-surfel rasterizer (fragment stage).
@@ -287,7 +294,10 @@ void main()
     if ((PASS_MODE == 1 || PASS_MODE == 5) && sp.uSplat.w < 0.5 && alpha < 0.004)
         discard;
 
-    bool isWater = surfelIsWater(vMat.w);
+    // Only the water and OIT pipelines are ever given water surfels. PASS_MODE
+    // is a specialization constant, so the solid pipelines compile without the
+    // water path, which a phone GPU pays for on every pixel even when unused.
+    bool isWater = (PASS_MODE == 0 || PASS_MODE == 5) && surfelIsWater(vMat.w);
     float aoBaked = surfelBakedAo(vMat.w);
     vec3 col;
     // Guidance lane payloads, filled in the branch that knows them. Defaults

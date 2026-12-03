@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <iterator>
 #include <string>
 
 namespace vf {
@@ -69,7 +71,7 @@ void App::drawGameHud()
     if (g.data.clock.enabled &&
         (g.screen == GameScreen::Playing || g.screen == GameScreen::Win)) {
         char at[8] = "";
-        formatSunTime(g.state.clock, at, sizeof(at));
+        formatSunTime(g.settings.shownTime(g.state.clock), at, sizeof(at));
         plate(dl, ImVec2(screen.x - margin, margin), ImVec2(1.f, 0.f), at, fs * 1.2f, kInk);
     }
 
@@ -288,7 +290,7 @@ void App::drawGameOptions()
                         ImVec2(style.FramePadding.x, style.FramePadding.y * 0.4f));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
                         ImVec2(style.ItemSpacing.x, style.ItemSpacing.y * 0.6f));
-    // two pages: the menu must fit a 720p screen
+    // pages: the menu must fit a 720p screen
     if (!ImGui::BeginTabBar("##options-pages")) {
         ImGui::PopStyleVar(2);
         return;
@@ -310,6 +312,36 @@ void App::drawGameOptions()
             if (ImGui::RadioButton(c.label, g.settings.renderer == c.renderer)) {
                 g.audio.play("click");
                 gameMenu(std::string("renderer ") + vf::game::rendererName(c.renderer));
+            }
+        }
+        // Resolution of the 3D view, in fixed steps. Applied on release: every
+        // change rebuilds the view's images.
+        {
+            constexpr int kSteps = int(std::size(vf::game::kResolutionSteps));
+            int step = 0;
+            for (int i = 1; i < kSteps; ++i)
+                if (std::abs(vf::game::kResolutionSteps[i] - g.settings.resolutionScale) <
+                    std::abs(vf::game::kResolutionSteps[step] - g.settings.resolutionScale))
+                    step = i;
+            const vf::game::RenderSize size = vf::game::renderSize(
+                m_swapchain.extent().width, m_swapchain.extent().height,
+                g.settings.resolutionScale);
+            char text[48];
+            std::snprintf(text, sizeof(text), "%.2fx  %u x %u", g.settings.resolutionScale,
+                          size.width, size.height);
+            const float column =
+                ImGui::CalcTextSize("Brightness").x + 2.f * ImGui::GetStyle().ItemSpacing.x;
+            const float left = ImGui::GetCursorPosX();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("Resolution");
+            ImGui::SameLine(left + column);
+            ImGui::SetNextItemWidth(-1.f);
+            if (ImGui::SliderInt("##resolution", &step, 0, kSteps - 1, text,
+                                 ImGuiSliderFlags_NoInput))
+                g.settings.resolutionScale = vf::game::kResolutionSteps[step];
+            if (ImGui::IsItemDeactivatedAfterEdit()) {
+                gameApplySettings();
+                vf::game::saveSettings(g.settingsFile, g.settings);
             }
         }
         // the voxel raymarcher draws no splats
@@ -379,6 +411,38 @@ void App::drawGameOptions()
             if (ImGui::IsItemDeactivatedAfterEdit())
                 rebuildFurCards(); // alpha is baked into each card record
         }
+        ImGui::Spacing();
+        ImGui::EndTabItem();
+    }
+    if (ImGui::BeginTabItem("Time", nullptr,
+                            g.showPage == "time" ? ImGuiTabItemFlags_SetSelected : 0)) {
+        ImGui::BeginDisabled(!g.data.clock.enabled);
+        bool story = g.settings.timeOfDay < 0.f;
+        if (ImGui::Checkbox("Follow the story", &story)) {
+            g.audio.play("click");
+            // switching it off starts from the time on screen
+            g.settings.timeOfDay =
+                story ? -1.f : std::min(g.state.clock, vf::game::Settings::kLastTimeOfDay);
+            gameApplySettings();
+            vf::game::saveSettings(g.settingsFile, g.settings);
+        }
+        // moving the slider picks a time, also while the box is ticked
+        float hours = g.settings.shownTime(g.state.clock);
+        char at[8] = "";
+        formatSunTime(hours, at, sizeof(at));
+        ImGui::TextUnformatted("Time of day");
+        ImGui::SetNextItemWidth(-1.f);
+        if (ImGui::SliderFloat("##time-of-day", &hours, 0.f,
+                               vf::game::Settings::kLastTimeOfDay, at,
+                               ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput)) {
+            g.settings.timeOfDay = hours;
+            gameApplySettings();
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit())
+            vf::game::saveSettings(g.settingsFile, g.settings);
+        ImGui::TextWrapped("Changes how the island looks. The story's own evening "
+                           "goes on as before.");
+        ImGui::EndDisabled();
         ImGui::Spacing();
         ImGui::EndTabItem();
     }

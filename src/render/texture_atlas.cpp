@@ -1,4 +1,5 @@
 #include "render/texture_atlas.hpp"
+#include "voxel/common.hpp"
 #include "voxel/heightmap.hpp"
 #include "voxel/scenery.hpp"
 #include "voxel/worldfile.hpp"
@@ -7,6 +8,32 @@
 #include <cmath>
 
 namespace vf {
+
+namespace {
+
+// The shader's TexTable (shaders/common_base.glsl), std140: matTex, then the
+// material albedo, reflectance and emission tables, one vec4 per element.
+constexpr size_t kEmissiveRows = 16;
+constexpr size_t kTableFloats =
+    4 * (TexAtlas::kLayers + 2 * size_t(voxel::kPaletteN) + kEmissiveRows);
+
+void fillMaterialTables(float* out)
+{
+    float* colour = out;
+    float* surface = colour + 4 * voxel::kPaletteN;
+    float* glow = surface + 4 * voxel::kPaletteN;
+    for (int m = 0; m < voxel::kPaletteN; ++m) {
+        for (int c = 0; c < 3; ++c)
+            colour[4 * m + c] = voxel::kPalette[size_t(m)][c];
+        for (int c = 0; c < 2; ++c)
+            surface[4 * m + c] = voxel::kMaterialReflection[size_t(m)][c] / 255.0f;
+    }
+    for (size_t m = 0; m < kEmissiveRows; ++m)
+        for (int c = 0; c < 3; ++c)
+            glow[4 * m + size_t(c)] = voxel::kEmissive[m][c];
+}
+
+} // namespace
 
 TexAtlas::~TexAtlas() { destroy(); }
 
@@ -288,7 +315,7 @@ bool TexAtlas::load(const Context& ctx, const std::string& manifestPath)
             return false;
         }
 
-        m_tableBuf = makeBuffer(ctx, sizeof(float) * 4 * kLayers,
+        m_tableBuf = makeBuffer(ctx, sizeof(float) * kTableFloats,
                                 VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                                 VMA_MEMORY_USAGE_CPU_TO_GPU, true);
         if (!m_tableBuf.buf) {
@@ -362,8 +389,9 @@ bool TexAtlas::load(const Context& ctx, const std::string& manifestPath)
 
     // refresh the UBO table
     if (m_tableBuf.mapped) {
-        float tab[kLayers * 4] = {};
+        float tab[kTableFloats] = {};
         fillTable(tab);
+        fillMaterialTables(tab + kLayers * 4);
         std::memcpy(m_tableBuf.mapped, tab, sizeof(tab));
     }
     m_tableDirty = false;

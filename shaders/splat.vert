@@ -63,6 +63,7 @@ layout(location = 8) out vec4 vShade; // xyz = baked bent normal, w = baked shad
 layout(location = 9) out float vTex;  // per-surfel texture override (0 = material slot)
 layout(location = 10) flat out float vSoft; // how far this lone disk fades, 0..1
 layout(constant_id = 1) const int PASS_MODE = 0; // see splat.frag
+layout(constant_id = 2) const int FLOAT_DEPTH = 0; // the depth buffer is a float one
 const float kLoneReach = 0.8; // the same constant as splat.frag
 
 layout(constant_id = 0) const int SKY_MODE = 0;
@@ -199,5 +200,10 @@ void main()
     // have pulled the water plane toward the camera and let it occlude the
     // shore it should be behind. The plane depth is the water's true depth.
     float dep = 1.0 - exp(-max(vz, 0.0) * 0.02);
+    // The band passes sit uSplat2.z / 2 in front of the prepass depth. With
+    // 24-bit depth the rasterizer's depth bias does that; a float buffer scales
+    // that bias with the depth value, so there the offset is applied here.
+    if (FLOAT_DEPTH == 1 && (PASS_MODE == 1 || PASS_MODE == 6))
+        dep = max(dep - 0.5 * sp.uSplat2.z, 0.0);
     gl_Position = vec4(ndc * w, dep * w, w);
 }

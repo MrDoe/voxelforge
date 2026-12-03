@@ -678,13 +678,16 @@ void App::loadMicroObjects()
     // separates "the raster mesh pass flickers" from "the micro pass flickers".
     // A run with it set is NOT the shipping configuration — label it.
     const char* meshEnv = std::getenv("VF_MESH");
-    const bool meshOn = !(meshEnv && meshEnv[0] == '0');
+    // A pass without its mesh pipelines (creation failed) cannot draw a
+    // raster-owned world, so it stays on the traced field.
+    const bool meshOn = !(meshEnv && meshEnv[0] == '0') && m_microSvoPass.meshAvailable();
     if (meshOn) {
         for (const auto& pm : pendingMeshes)
             m_microSvoPass.setMesh(pm.first, pm.second);
-    } else {
-        spdlog::warn("micro: VF_MESH=0 — {} mesh layer(s) fall back to the "
-                     "traced field (diagnostic, not the shipping path)",
+    } else if (!pendingMeshes.empty()) {
+        spdlog::warn("micro: {} — {} mesh layer(s) fall back to the traced field "
+                     "(not the shipping path)",
+                     m_microSvoPass.meshAvailable() ? "VF_MESH=0" : "no mesh pipeline",
                      pendingMeshes.size());
     }
     m_microMeshes = std::move(meshes);
