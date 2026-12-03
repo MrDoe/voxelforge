@@ -70,7 +70,10 @@ layout(push_constant) uniform PC {
     vec4 limits;   // x=max stops
 } pc;
 
-shared uint s_hist[BINS];
+// One element longer than the buffer's array on purpose: with the same type the
+// compiler gives this one the buffer's layout decorations, which shared memory
+// may not have.
+shared uint s_hist[BINS + 1];
 
 int binOf(float luma)
 {

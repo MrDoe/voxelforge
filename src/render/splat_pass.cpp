@@ -76,7 +76,7 @@ bool SplatPass::init(const Context& ctx)
 
     VkDescriptorSetLayoutBinding b[18] = {};
     b[0] = { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
-             VK_SHADER_STAGE_VERTEX_BIT, nullptr };
+             VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
     b[1] = { 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1,
              VK_SHADER_STAGE_FRAGMENT_BIT, nullptr };
     b[2] = { 2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1,
@@ -86,7 +86,8 @@ bool SplatPass::init(const Context& ctx)
                                 VK_SHADER_STAGE_COMPUTE_BIT),
              nullptr };
     b[4] = { 4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
-             VK_SHADER_STAGE_VERTEX_BIT, nullptr }; // compact indirection
+             VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_COMPUTE_BIT,
+             nullptr }; // compact indirection
     // (5 and 6, the cull's per-frame buffers, live in its own set 1)
     b[7] = { 7, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
              VK_SHADER_STAGE_COMPUTE_BIT, nullptr }; // frustum planes
@@ -232,8 +233,10 @@ bool SplatPass::init(const Context& ctx)
     // chunk would be ~12k API calls/frame; indirect collapses each opaque
     // pass to a single call)
     for (auto& c : m_drawCmds) {
+        // the cull writes these too, as a storage buffer
         c = makeBuffer(ctx, kMaxChunkDraws * sizeof(VkDrawIndirectCommand),
-                       VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
+                       VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+                           VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                        VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
         if (!c.buf || !c.mapped)
             return false;
@@ -1063,7 +1066,8 @@ void SplatPass::setSurfels(const void* data, size_t bytes, size_t count,
         spdlog::info("splat: surfel buffer {} MiB", up >> 20);
     VkBufferCreateInfo bi { VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
     bi.size = up;
-    bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+               VK_BUFFER_USAGE_TRANSFER_SRC_BIT; // read back to seed live edits
     VmaAllocationCreateInfo ai {};
     ai.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
     bool ok = vmaCreateBuffer(m_ctx->allocator(), &bi, &ai, &m_surfelBuf, &m_surfelAlloc,
@@ -1438,7 +1442,7 @@ bool SplatPass::createBlackEnv(const Context& ctx)
                                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                 VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
                                 VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-                                VK_ACCESS_2_TRANSFER_WRITE_BIT);
+                                VK_ACCESS_2_TRANSFER_WRITE_BIT, 6);
             VkClearColorValue zv {};
             VkImageSubresourceRange range { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 6 };
             vkCmdClearColorImage(cmd, m_blackCube.img,
@@ -1450,7 +1454,7 @@ bool SplatPass::createBlackEnv(const Context& ctx)
                                 VK_ACCESS_2_TRANSFER_WRITE_BIT,
                                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
                                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                                VK_ACCESS_2_SHADER_READ_BIT);
+                                VK_ACCESS_2_SHADER_READ_BIT, 6);
         }))
         return false;
     VkSamplerCreateInfo sci { VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
@@ -1578,9 +1582,7 @@ void SplatPass::recordTile(VkCommandBuffer cmd, const RaymarchPush& push,
         vkCmdSetScissor(cmd, 0, 1, &sc);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0, 1,
                                 &m_set, 0, nullptr);
-        vkCmdPushConstants(cmd, m_layout,
-                           VkShaderStageFlags(VK_SHADER_STAGE_VERTEX_BIT |
-                                              VK_SHADER_STAGE_FRAGMENT_BIT),
+        vkCmdPushConstants(cmd, m_layout, kSharedPushStages,
                            0, sizeof(push), &push);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_skyPipe);
         vkCmdDraw(cmd, 3, 1, 0, 0);
@@ -2354,7 +2356,7 @@ void SplatPass::record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D
                                  VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
                                  VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
                                  VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                                 VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+                                 VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, 1, m_hizNumMips);
         }
         // === STENCIL COVERAGE COUNT (opt-in) ===
         // Same depth-only shader as the prepass, but depth ALWAYS with no depth
@@ -2399,9 +2401,7 @@ void SplatPass::record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D
             vkCmdSetScissor(cmd, 0, 1, &csc);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0, 1,
                                     &m_set, 0, nullptr);
-            vkCmdPushConstants(cmd, m_layout,
-                               VkShaderStageFlags(VK_SHADER_STAGE_VERTEX_BIT |
-                                                  VK_SHADER_STAGE_FRAGMENT_BIT),
+            vkCmdPushConstants(cmd, m_layout, kSharedPushStages,
                                0, sizeof(push), &push);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_coveragePipe);
             if (direct) {
@@ -2449,9 +2449,7 @@ void SplatPass::record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D
             vkCmdSetScissor(cmd, 0, 1, &sc);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0, 1,
                                     &m_set, 0, nullptr);
-            vkCmdPushConstants(cmd, m_layout,
-                               VkShaderStageFlags(VK_SHADER_STAGE_VERTEX_BIT |
-                                                  VK_SHADER_STAGE_FRAGMENT_BIT),
+            vkCmdPushConstants(cmd, m_layout, kSharedPushStages,
                                0, sizeof(push), &push);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_prepassPipe);
             if (direct) {
@@ -2529,7 +2527,7 @@ void SplatPass::record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D
                              VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                              VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                              VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                             VK_ACCESS_2_SHADER_READ_BIT);
+                             VK_ACCESS_2_SHADER_READ_BIT, 1, m_hizNumMips);
         } // if (doOccl)
     } // if (needPrepass)
 
@@ -2567,10 +2565,7 @@ void SplatPass::record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D
         const VkDescriptorSet cullSets[2] = { m_set, m_cullSets[m_cmdSlot] };
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_cullLayout, 0, 2,
                                 cullSets, 0, nullptr);
-        vkCmdPushConstants(cmd, m_cullLayout,
-                           VkShaderStageFlags(VK_SHADER_STAGE_VERTEX_BIT |
-                                              VK_SHADER_STAGE_FRAGMENT_BIT |
-                                              VK_SHADER_STAGE_COMPUTE_BIT),
+        vkCmdPushConstants(cmd, m_cullLayout, kSharedPushStages,
                            0, sizeof(push), &push);
         vkCmdDispatch(cmd, nDraws, 1, 1);
         // cull writes (command stream + compaction) -> indirect + VS reads
@@ -2618,9 +2613,7 @@ void SplatPass::record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D
     vkCmdSetScissor(cmd, 0, 1, &sc);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0, 1, &m_set,
                             0, nullptr);
-    vkCmdPushConstants(cmd, m_layout,
-                       VkShaderStageFlags(VK_SHADER_STAGE_VERTEX_BIT |
-                                          VK_SHADER_STAGE_FRAGMENT_BIT),
+    vkCmdPushConstants(cmd, m_layout, kSharedPushStages,
                        0, sizeof(push), &push);
 
     // sky first (no depth): every pixel gets sky + hitType 0
@@ -2748,9 +2741,7 @@ void SplatPass::recordOit(VkCommandBuffer cmd, const RaymarchPush& push, VkExten
     vkCmdSetScissor(cmd, 0, 1, &sc);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0, 1, &m_set,
                             0, nullptr);
-    vkCmdPushConstants(cmd, m_layout,
-                       VkShaderStageFlags(VK_SHADER_STAGE_VERTEX_BIT |
-                                          VK_SHADER_STAGE_FRAGMENT_BIT),
+    vkCmdPushConstants(cmd, m_layout, kSharedPushStages,
                        0, sizeof(push), &push);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_oitSkyPipe);
     vkCmdDraw(cmd, 3, 1, 0, 0);
@@ -2779,9 +2770,7 @@ void SplatPass::recordOit(VkCommandBuffer cmd, const RaymarchPush& push, VkExten
     vkCmdSetScissor(cmd, 0, 1, &sc);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0, 1, &m_set,
                             0, nullptr);
-    vkCmdPushConstants(cmd, m_layout,
-                       VkShaderStageFlags(VK_SHADER_STAGE_VERTEX_BIT |
-                                          VK_SHADER_STAGE_FRAGMENT_BIT),
+    vkCmdPushConstants(cmd, m_layout, kSharedPushStages,
                        0, sizeof(push), &push);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_oitPipe);
     for (const auto& d : m_cpuDraws)

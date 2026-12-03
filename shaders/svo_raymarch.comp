@@ -64,6 +64,9 @@ const uint kSolid = 0xFFFFFFFEu;
 const int BRICK_N = 8;
 const int BRICK_WORDS = BRICK_N * BRICK_N * BRICK_N * 2; // rgb+sdf | a+refl+rough+mat
 const float kWaterLevel = -0.9;
+// Bindings 11 and 12 are this shader's chunk table and normal target, so the
+// environment textures common_base would declare there must not exist.
+#define VOXELFORGE_NO_ENV 1
 #include "common_base.glsl"
 #include "common_svo.glsl"
 #include "common_surfel.glsl"

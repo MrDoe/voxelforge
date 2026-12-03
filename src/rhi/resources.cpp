@@ -171,7 +171,7 @@ void transitionImage(VkCommandBuffer cmd, VkImage img, VkImageAspectFlags aspect
                      VkImageLayout from, VkImageLayout to,
                      VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
                      VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess,
-                     uint32_t layerCount)
+                     uint32_t layerCount, uint32_t levelCount, uint32_t baseLevel)
 {
     VkImageMemoryBarrier2 b { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2 };
     b.srcStageMask = srcStage;
@@ -181,7 +181,7 @@ void transitionImage(VkCommandBuffer cmd, VkImage img, VkImageAspectFlags aspect
     b.oldLayout = from;
     b.newLayout = to;
     b.image = img;
-    b.subresourceRange = { aspect, 0, 1, 0, layerCount };
+    b.subresourceRange = { aspect, baseLevel, levelCount, 0, layerCount };
 
     VkDependencyInfo dep { VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
     dep.imageMemoryBarrierCount = 1;

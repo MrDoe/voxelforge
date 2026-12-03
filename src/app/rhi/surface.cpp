@@ -109,20 +109,20 @@ bool App::createOffscreen(uint32_t w, uint32_t h)
         ImGui_ImplVulkan_RemoveTexture((VkDescriptorSet)m_sceneTexId);
         m_sceneTexId = 0;
     }
-    m_offscreen = vf::makeImage3D(
-        m_ctx, w, h, 1, VK_FORMAT_R8G8B8A8_UNORM,
+    m_offscreen = vf::makeImage2D(
+        m_ctx, w, h, VK_FORMAT_R8G8B8A8_UNORM,
         VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
             VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
-    m_taaHistory[0] = vf::makeImage3D(
-        m_ctx, w, h, 1, VK_FORMAT_R8G8B8A8_UNORM,
+    m_taaHistory[0] = vf::makeImage2D(
+        m_ctx, w, h, VK_FORMAT_R8G8B8A8_UNORM,
         VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
             VK_IMAGE_USAGE_TRANSFER_DST_BIT);
-    m_taaHistory[1] = vf::makeImage3D(
-        m_ctx, w, h, 1, VK_FORMAT_R8G8B8A8_UNORM,
+    m_taaHistory[1] = vf::makeImage2D(
+        m_ctx, w, h, VK_FORMAT_R8G8B8A8_UNORM,
         VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
             VK_IMAGE_USAGE_TRANSFER_DST_BIT);
-    m_taaResolved = vf::makeImage3D(
-        m_ctx, w, h, 1, VK_FORMAT_R8G8B8A8_UNORM,
+    m_taaResolved = vf::makeImage2D(
+        m_ctx, w, h, VK_FORMAT_R8G8B8A8_UNORM,
         VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
             VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     vf::destroyImage3D(m_ctx, m_hdr);
@@ -154,6 +154,18 @@ bool App::createOffscreen(uint32_t w, uint32_t h)
         m_ctx, w, h, VK_FORMAT_R16G16B16A16_SFLOAT,
         VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+    // These are used as GENERAL before anything has moved them there (the
+    // history is read on the first anti-aliased frame), so they start there.
+    if (m_galb.img && m_gmat.img && m_taaHistory[0].img && m_taaHistory[1].img)
+        m_ctx.immediateSubmit([&](VkCommandBuffer cmd) {
+            for (VkImage img : { m_galb.img, m_gmat.img, m_taaHistory[0].img,
+                                 m_taaHistory[1].img })
+                vf::transitionImage(cmd, img, VK_IMAGE_ASPECT_COLOR_BIT,
+                                    VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+                                    VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+                                    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                                    VK_ACCESS_2_MEMORY_WRITE_BIT);
+        });
     // --mode 3dgs OIT targets. All are colour-attachment + storage images:
     // the splat pass renders into them, the composite pass reads them as
     // storage. LAZY: the 3dgs mode is opt-in, so these four full-res RGBA16F
@@ -451,10 +463,11 @@ bool App::initVulkan()
     } else {
         // Studio: create 1x1 neutral textures so the micro pass has valid views.
         const glm::vec2 neutralH { 0.f, 0.f }; // y=0, mat=0
-        m_heightImg = vf::makeImage3D(m_ctx, 1, 1, 1,
+        m_heightImg = vf::makeImage2D(m_ctx, 1, 1,
                                       VK_FORMAT_R32G32_SFLOAT,
                                       VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-                                          VK_IMAGE_USAGE_STORAGE_BIT);
+                                          VK_IMAGE_USAGE_STORAGE_BIT |
+                                          VK_IMAGE_USAGE_SAMPLED_BIT);
         vf::uploadToImage3D(m_ctx, m_heightImg, &neutralH, sizeof(neutralH));
         m_ctx.immediateSubmit([&](VkCommandBuffer cmd) {
             vf::transitionImage(cmd, m_heightImg.img, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -472,7 +485,8 @@ bool App::initVulkan()
         m_objVolImg = vf::makeImage3D(m_ctx, 1, 1, 1,
                                       VK_FORMAT_R8_SNORM,
                                       VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-                                          VK_IMAGE_USAGE_STORAGE_BIT);
+                                          VK_IMAGE_USAGE_STORAGE_BIT |
+                                          VK_IMAGE_USAGE_SAMPLED_BIT);
         vf::uploadToImage3D(m_ctx, m_objVolImg, neutralOv.data(), neutralOv.size());
         m_ctx.immediateSubmit([&](VkCommandBuffer cmd) {
             vf::transitionImage(cmd, m_objVolImg.img, VK_IMAGE_ASPECT_COLOR_BIT,

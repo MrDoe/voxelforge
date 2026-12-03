@@ -106,7 +106,9 @@ void ExposurePass::updateDescriptors(VkImageView hdrView)
              VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ii, nullptr, nullptr };
     w[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 1, 0, 1,
              VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bi, nullptr };
-    vkUpdateDescriptorSets(m_ctx->device(), 2, w, 0, nullptr);
+    // before the targets exist there is only the buffer to bind
+    const uint32_t first = hdrView ? 0 : 1;
+    vkUpdateDescriptorSets(m_ctx->device(), 2 - first, w + first, 0, nullptr);
 }
 
 void ExposurePass::record(VkCommandBuffer cmd, uint32_t width, uint32_t height,

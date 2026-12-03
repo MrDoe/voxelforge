@@ -25,6 +25,12 @@ struct alignas(16) RaymarchPush {
 static_assert(sizeof(RaymarchPush) == 128);
 
 // Compute pass rendering the chunked-SVO world (svo_raymarch.comp).
+// The splat, micro-object and fur layouts declare this block for all three
+// stages, and vkCmdPushConstants has to name every one of them.
+inline constexpr VkShaderStageFlags kSharedPushStages = VK_SHADER_STAGE_VERTEX_BIT |
+                                                        VK_SHADER_STAGE_FRAGMENT_BIT |
+                                                        VK_SHADER_STAGE_COMPUTE_BIT;
+
 class SvoPass {
 public:
     bool init(const Context& ctx);

@@ -16,10 +16,11 @@ bool App::uploadTerrainTexture()
     // VkImageView bound by the (once-written) descriptor set, causing the
     // whole scene to read freed memory and crash on repeated toggles.
     if (m_heightImg.img == VK_NULL_HANDLE) {
-        m_heightImg = vf::makeImage3D(m_ctx, lat, lat, 1,
+        m_heightImg = vf::makeImage2D(m_ctx, lat, lat,
                                       VK_FORMAT_R32G32_SFLOAT,
                                       VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-                                          VK_IMAGE_USAGE_STORAGE_BIT);
+                                          VK_IMAGE_USAGE_STORAGE_BIT |
+                                          VK_IMAGE_USAGE_SAMPLED_BIT);
         if (!m_heightImg.img)
             return false;
     }
@@ -55,7 +56,8 @@ bool App::uploadObjVolTexture()
         m_objVolImg = vf::makeImage3D(m_ctx, uint32_t(n), uint32_t(n), uint32_t(n),
                                       VK_FORMAT_R8_SNORM,
                                       VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-                                          VK_IMAGE_USAGE_STORAGE_BIT);
+                                          VK_IMAGE_USAGE_STORAGE_BIT |
+                                          VK_IMAGE_USAGE_SAMPLED_BIT);
         if (!m_objVolImg.img)
             return false;
     }

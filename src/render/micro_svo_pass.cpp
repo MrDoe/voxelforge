@@ -853,7 +853,14 @@ void MicroSvoPass::updateDescriptors(const Image3D& hdrImage, const Image3D& gpo
                                VK_IMAGE_LAYOUT_GENERAL };
     w[5] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 41, 0, 1,
              VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &si, nullptr, nullptr };
-    vkUpdateDescriptorSets(m_ctx->device(), 6, w, 0, nullptr);
+    // early in the start-up some of these images do not exist yet; a null view
+    // may not be written
+    uint32_t have = 0;
+    for (const VkWriteDescriptorSet& one : w)
+        if (one.pImageInfo->imageView != VK_NULL_HANDLE)
+            w[have++] = one;
+    if (have)
+        vkUpdateDescriptorSets(m_ctx->device(), have, w, 0, nullptr);
 }
 
 bool MicroSvoPass::ensureMeshDepth(uint32_t slot, uint32_t w, uint32_t h)
@@ -1169,7 +1176,7 @@ void MicroSvoPass::record(VkCommandBuffer cmd, const RaymarchPush& push,
     RaymarchPush pushData = push;
     pushData.b.z = (float)rectMinX;
     pushData.b.w = (float)rectMinY;
-    vkCmdPushConstants(cmd, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pushData), &pushData);
+    vkCmdPushConstants(cmd, m_layout, kSharedPushStages, 0, sizeof(pushData), &pushData);
     vkCmdDispatch(cmd, uint32_t(rectMaxX - rectMinX + 7) / 8,
                   uint32_t(rectMaxY - rectMinY + 7) / 8, 1);
 
@@ -1334,9 +1341,7 @@ void MicroSvoPass::record(VkCommandBuffer cmd, const RaymarchPush& push,
                 const MeshWorld& m = m_meshWorlds[md.world];
                 RaymarchPush mp = push;
                 mp.b.z = float(md.world);
-                vkCmdPushConstants(cmd, m_layout,
-                                   VkShaderStageFlags(VK_SHADER_STAGE_VERTEX_BIT |
-                                                      VK_SHADER_STAGE_FRAGMENT_BIT),
+                vkCmdPushConstants(cmd, m_layout, kSharedPushStages,
                                    0, sizeof(mp), &mp);
                 vkCmdDrawIndexed(cmd, md.level.count, 1, m.indexBase + md.level.first,
                                  int32_t(m.vertexBase), 0);

@@ -457,7 +457,7 @@ bool FurPass::createBlackEnv(const Context& ctx)
                                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                 VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
                                 VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-                                VK_ACCESS_2_TRANSFER_WRITE_BIT);
+                                VK_ACCESS_2_TRANSFER_WRITE_BIT, 6);
             VkClearColorValue zv {};
             VkImageSubresourceRange range { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 6 };
             vkCmdClearColorImage(cmd, m_blackCube.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -469,7 +469,7 @@ bool FurPass::createBlackEnv(const Context& ctx)
                                 VK_ACCESS_2_TRANSFER_WRITE_BIT,
                                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
                                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                                VK_ACCESS_2_SHADER_READ_BIT);
+                                VK_ACCESS_2_SHADER_READ_BIT, 6);
         }))
         return false;
     VkSamplerCreateInfo sci { VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
@@ -1110,9 +1110,7 @@ void FurPass::record(VkCommandBuffer cmd, const RaymarchPush& push)
         vkCmdSetScissor(cmd, 0, 1, &rect);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0, 1,
                                 &m_set, 0, nullptr);
-        vkCmdPushConstants(cmd, m_layout,
-                           VkShaderStageFlags(VK_SHADER_STAGE_VERTEX_BIT |
-                                              VK_SHADER_STAGE_FRAGMENT_BIT),
+        vkCmdPushConstants(cmd, m_layout, kSharedPushStages,
                            0, sizeof(RaymarchPush), &push);
         // 4 vertices (a strip) per card, one instance per card, EVERY object
         // in one draw: the vertex shader recovers the owner from the card
@@ -1131,9 +1129,7 @@ void FurPass::record(VkCommandBuffer cmd, const RaymarchPush& push)
             RaymarchPush gp = push;
             gp.misc.z = m_foliageOpacity;
             gp.b = m_wind; // neither grass stage reads b
-            vkCmdPushConstants(cmd, m_layout,
-                               VkShaderStageFlags(VK_SHADER_STAGE_VERTEX_BIT |
-                                                  VK_SHADER_STAGE_FRAGMENT_BIT),
+            vkCmdPushConstants(cmd, m_layout, kSharedPushStages,
                                0, sizeof(gp), &gp);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_grassDrawPipe);
             vkCmdDraw(cmd, 4, uint32_t(m_grassCount), 0, 0);
@@ -1165,7 +1161,7 @@ void FurPass::record(VkCommandBuffer cmd, const RaymarchPush& push)
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_compPipe);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_layout, 0, 1, &m_set,
                             0, nullptr);
-    vkCmdPushConstants(cmd, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(cp), &cp);
+    vkCmdPushConstants(cmd, m_layout, kSharedPushStages, 0, sizeof(cp), &cp);
     vkCmdDispatch(cmd, uint32_t(rectMaxX - rectMinX + 7) / 8,
                   uint32_t(rectMaxY - rectMinY + 7) / 8, 1);
 }

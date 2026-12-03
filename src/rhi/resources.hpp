@@ -67,6 +67,7 @@ void transitionImage(VkCommandBuffer cmd, VkImage img, VkImageAspectFlags aspect
                      VkImageLayout from, VkImageLayout to,
                      VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
                      VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess,
-                     uint32_t layerCount = 1);
+                     uint32_t layerCount = 1, uint32_t levelCount = 1,
+                     uint32_t baseLevel = 0);
 
 } // namespace vf

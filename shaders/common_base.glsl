@@ -1205,7 +1205,7 @@ float mistFactor(vec3 ro, vec3 p, float t)
 // stage as a cubemap, and Adreno's compiler (libllvm-qgl) segfaults in
 // vkCreateGraphicsPipelines. The environment is black in this renderer (the
 // fur pass binds a 1x1 black cubemap/LUT), so the micro IBL term is zero.
-#ifndef VOXELFORGE_MICRO_BACKEND
+#if !defined(VOXELFORGE_MICRO_BACKEND) && !defined(VOXELFORGE_NO_ENV)
 layout(set = 0, binding = 11) uniform samplerCube uEnvCubemap;
 layout(set = 0, binding = 12) uniform sampler2D uBRDFLUT;
 #endif
@@ -1226,7 +1226,7 @@ const float kIblF90 = 0.32;
 // Pre-filtered mip levels for IBL (0 = rough, 5 = smooth)
 const float kEnvMipLevels = 5.0;
 
-#ifdef VOXELFORGE_MICRO_BACKEND
+#if defined(VOXELFORGE_MICRO_BACKEND) || defined(VOXELFORGE_NO_ENV)
 vec3 sampleEnv(vec3 d) { return vec3(0.0); }
 vec3 iblIrradiance(vec3 n) { return vec3(0.0); }
 vec3 iblContribution(vec3 n, vec3 V, vec3 f0, float rough) { return vec3(0.0); }
