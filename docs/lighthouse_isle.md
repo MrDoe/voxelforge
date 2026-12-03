@@ -137,7 +137,7 @@ through leaves, and the glowing lantern.
 For the best-looking render:
 
 ```sh
-VF_RENDER_FLAGS=2559 VF_AUTOEXPOSE=1 VF_LINEAR_FX=1 \
+VF_RENDER_FLAGS=10751 VF_AUTOEXPOSE=1 VF_LINEAR_FX=1 \
   ./build/voxelforge --scenery LighthouseIsle
 ```
 

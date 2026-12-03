@@ -15,7 +15,7 @@ Config: scenery/<name>/check.json
 
     {
       "width": 640, "height": 360,
-      "renderFlags": "31",
+      "renderFlags": "8223",
       "cameras": [
         {"name": "hero",   "pos": [49.5, 53.4, 27.6], "target": [78.2, 57.0, 43.6]},
         {"name": "ground", "pos": [ ... ],            "target": [ ... ]}
@@ -349,7 +349,7 @@ def main():
             sys.exit("unknown hour label(s): %s" % ", ".join(sorted(unknown)))
     width = args.width or int(cfg.get("width", 640))
     height = args.height or int(cfg.get("height", 360))
-    flags = cfg.get("renderFlags", "31")
+    flags = cfg.get("renderFlags", "8223")
     refs_root = os.path.join(ROOT, "scenery", scenery, cfg.get("refs", "refs"))
 
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")

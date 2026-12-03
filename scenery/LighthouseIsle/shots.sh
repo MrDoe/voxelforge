@@ -28,11 +28,11 @@ cat > "$OUT/list_splat.txt" <<'LST'
 /tmp/opencode/isle_shots/interior.ppm -12 3.9 -10.8 -12 3.3 -5.5
 LST
 
-VF_RENDER_FLAGS=2559 VF_AUTOEXPOSE=1 VF_LINEAR_FX=1 \
+VF_RENDER_FLAGS=10751 VF_AUTOEXPOSE=1 VF_LINEAR_FX=1 \
   ./build/voxelforge --shotlist "$OUT/list_splat.txt" --width 1280 --height 720
 
 # dusk: low sun, lantern + cottage/jetty lamps lit, fog on for sea depth
-VF_RENDER_FLAGS=2559 VF_AUTOEXPOSE=1 VF_LINEAR_FX=1 VF_VOLFOG=1 \
+VF_RENDER_FLAGS=10751 VF_AUTOEXPOSE=1 VF_LINEAR_FX=1 VF_VOLFOG=1 \
   ./build/voxelforge --shot "$OUT/dusk.ppm" --width 1280 --height 720 \
   --cam 16,6,-58 -2,3,0 --sun 3 250
 
@@ -40,7 +40,7 @@ VF_RENDER_FLAGS=2559 VF_AUTOEXPOSE=1 VF_LINEAR_FX=1 VF_VOLFOG=1 \
 # where the binary supports it — not part of the committed CLI on every build)
 ./build/voxelforge --mode svo  --shot "$OUT/wide_svo.ppm"  --width 1280 --height 720 \
   --cam 14,7.5,-62 -4,2.5,-2
-VF_RENDER_FLAGS=2559 ./build/voxelforge --mode 3dgs --shot "$OUT/wide_3dgs.ppm" \
+VF_RENDER_FLAGS=10751 ./build/voxelforge --mode 3dgs --shot "$OUT/wide_3dgs.ppm" \
   --width 1280 --height 720 --cam 14,7.5,-62 -4,2.5,-2 || echo "3dgs mode unavailable on this binary — skipped"
 
 python3 - <<'PY'
