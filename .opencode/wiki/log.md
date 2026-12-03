@@ -7872,3 +7872,5 @@ failures with near-identical numbers (23 vs 25 px, 709 vs 697 px, 15.57 vs
 The collision gate's own remaining failures (hamlet alpaca authored
 `behaviour: "stop"`; isle crabs blocked by water) are pre-existing data
 issues, documented in [[concepts/collision]].
+
+## [2026-12-03] ingest | frame-in-flight render state
