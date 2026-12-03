@@ -43,6 +43,7 @@
 #include "render/motion_blur_pass.hpp"
 #include "render/post_pass.hpp"
 #include "render/splat_pass.hpp"
+#include "render/set_ring.hpp"
 #include "render/ssr_pass.hpp"
 #include "render/ssao_pass.hpp"
 #include "render/svo_pass.hpp"
@@ -85,6 +86,8 @@ namespace vf {
 namespace app {
 
 constexpr uint32_t kMaxFramesInFlight = 3;
+// per-frame descriptor sets (render/set_ring.hpp) must outlast that
+static_assert(kMaxFramesInFlight <= vf::SetRing::kSize);
 
 struct FrameSync {
     VkSemaphore imageAvailable = VK_NULL_HANDLE;

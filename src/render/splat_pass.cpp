@@ -74,7 +74,7 @@ bool SplatPass::init(const Context& ctx)
         return false;
     }
 
-    VkDescriptorSetLayoutBinding b[20] = {};
+    VkDescriptorSetLayoutBinding b[18] = {};
     b[0] = { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
              VK_SHADER_STAGE_VERTEX_BIT, nullptr };
     b[1] = { 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1,
@@ -87,10 +87,7 @@ bool SplatPass::init(const Context& ctx)
              nullptr };
     b[4] = { 4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
              VK_SHADER_STAGE_VERTEX_BIT, nullptr }; // compact indirection
-    b[5] = { 5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
-             VK_SHADER_STAGE_COMPUTE_BIT, nullptr }; // selection entries
-    b[6] = { 6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
-             VK_SHADER_STAGE_COMPUTE_BIT, nullptr }; // draw command stream
+    // (5 and 6, the cull's per-frame buffers, live in its own set 1)
     b[7] = { 7, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
              VK_SHADER_STAGE_COMPUTE_BIT, nullptr }; // frustum planes
     b[8] = { 8, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1,
@@ -127,14 +124,14 @@ bool SplatPass::init(const Context& ctx)
     // mask mirrors binding 25 because the same shared header declares it and
     // both consumers (shadeSurfel in the fragment stage, shadeTerrain in the
     // SVO/tile compute stages) live behind it
-    b[18] = { 26, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
+    b[5] = { 26, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
               VkShaderStageFlags(VK_SHADER_STAGE_FRAGMENT_BIT |
                                  VK_SHADER_STAGE_COMPUTE_BIT),
               nullptr };
-    b[19] = { 15, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
+    b[6] = { 15, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
               VK_SHADER_STAGE_COMPUTE_BIT, nullptr }; // OcclParams
     VkDescriptorSetLayoutCreateInfo li { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-    li.bindingCount = 20;
+    li.bindingCount = 18;
     li.pBindings = b;
     if (vkCreateDescriptorSetLayout(dev, &li, nullptr, &m_setLayout) != VK_SUCCESS)
         return false;
@@ -154,7 +151,7 @@ bool SplatPass::init(const Context& ctx)
     if (!createPipelines(VK_FORMAT_R16G16B16A16_SFLOAT))
         return false;
 
-    VkDescriptorPoolSize sizes[4] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 5 },
+    VkDescriptorPoolSize sizes[4] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 },
                                           { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4 },
                                           { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 7 },
                                           // 10 (Hi-Z sampled) + 11/12
@@ -258,6 +255,35 @@ bool SplatPass::init(const Context& ctx)
                        VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
         if (!s.buf || !s.mapped)
             return false;
+    }
+    {
+        const VkDescriptorPoolSize size { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 6 };
+        VkDescriptorPoolCreateInfo cpool { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
+        cpool.maxSets = 3;
+        cpool.poolSizeCount = 1;
+        cpool.pPoolSizes = &size;
+        if (vkCreateDescriptorPool(dev, &cpool, nullptr, &m_cullSetPool) != VK_SUCCESS)
+            return false;
+        const VkDescriptorSetLayout layouts[3] = { m_cullSetLayout, m_cullSetLayout,
+                                                   m_cullSetLayout };
+        VkDescriptorSetAllocateInfo cai { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+        cai.descriptorPool = m_cullSetPool;
+        cai.descriptorSetCount = 3;
+        cai.pSetLayouts = layouts;
+        if (vkAllocateDescriptorSets(dev, &cai, m_cullSets) != VK_SUCCESS)
+            return false;
+        for (uint32_t i = 0; i < 3; ++i) {
+            const VkDescriptorBufferInfo bufs[2] = {
+                { m_selBufs[i].buf, 0, VK_WHOLE_SIZE },
+                { m_drawCmds[i].buf, 0, VK_WHOLE_SIZE }
+            };
+            VkWriteDescriptorSet cw[2] = {};
+            for (uint32_t k = 0; k < 2; ++k)
+                cw[k] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_cullSets[i],
+                          k, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bufs[k],
+                          nullptr };
+            vkUpdateDescriptorSets(dev, 2, cw, 0, nullptr);
+        }
     }
     m_planesBuf = makeBuffer(ctx, 6 * sizeof(glm::vec4),
                              VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
@@ -1086,23 +1112,15 @@ void SplatPass::setSurfels(const void* data, size_t bytes, size_t count,
     VkWriteDescriptorSet wc { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 4, 0, 1,
                               VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &ci0, nullptr };
     vkUpdateDescriptorSets(m_ctx->device(), 1, &wc, 0, nullptr);
-    // cull-only bindings: selection entries (slot 5, set at record time),
-    // command stream (slot 6 = the indirect buffers), frustum planes (slot 7),
-    // occlusion parameters (slot 11)
-    VkDescriptorBufferInfo selInfo { m_selBufs[0].buf, 0, VK_WHOLE_SIZE };
-    VkDescriptorBufferInfo cmdInfo { m_drawCmds[0].buf, 0, VK_WHOLE_SIZE };
+    // cull-only bindings: frustum planes (7) and occlusion parameters (15)
     VkDescriptorBufferInfo plInfo { m_planesBuf.buf, 0, VK_WHOLE_SIZE };
     VkDescriptorBufferInfo ocInfo { m_occlBuf.buf, 0, VK_WHOLE_SIZE };
-    VkWriteDescriptorSet wcc[4] = {};
-    wcc[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 5, 0, 1,
-                 VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &selInfo, nullptr };
-    wcc[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 6, 0, 1,
-                 VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &cmdInfo, nullptr };
-    wcc[2] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 7, 0, 1,
+    VkWriteDescriptorSet wcc[2] = {};
+    wcc[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 7, 0, 1,
                  VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &plInfo, nullptr };
-    wcc[3] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 15, 0, 1,
+    wcc[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 15, 0, 1,
                  VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &ocInfo, nullptr };
-    vkUpdateDescriptorSets(m_ctx->device(), 4, wcc, 0, nullptr);
+    vkUpdateDescriptorSets(m_ctx->device(), 2, wcc, 0, nullptr);
 }
 
 uint32_t SplatPass::readChunkSurfels(uint32_t chunk, std::vector<uint8_t>& out,
@@ -1322,8 +1340,30 @@ bool SplatPass::createCullPipeline()
     VkShaderModule mod = makeModule(dev, spirv);
     if (!mod)
         return false;
+    // set 0 as everywhere else, set 1 = this frame's selection and commands
+    const VkDescriptorSetLayoutBinding own[2] = {
+        { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+        { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr }
+    };
+    VkDescriptorSetLayoutCreateInfo sli { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
+    sli.bindingCount = 2;
+    sli.pBindings = own;
+    if (vkCreateDescriptorSetLayout(dev, &sli, nullptr, &m_cullSetLayout) != VK_SUCCESS)
+        return false;
+    const VkDescriptorSetLayout sets[2] = { m_setLayout, m_cullSetLayout };
+    const VkPushConstantRange pc { VkShaderStageFlags(VK_SHADER_STAGE_VERTEX_BIT |
+                                                      VK_SHADER_STAGE_FRAGMENT_BIT |
+                                                      VK_SHADER_STAGE_COMPUTE_BIT),
+                                   0, sizeof(RaymarchPush) };
+    VkPipelineLayoutCreateInfo pli { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+    pli.setLayoutCount = 2;
+    pli.pSetLayouts = sets;
+    pli.pushConstantRangeCount = 1;
+    pli.pPushConstantRanges = &pc;
+    if (vkCreatePipelineLayout(dev, &pli, nullptr, &m_cullLayout) != VK_SUCCESS)
+        return false;
     VkComputePipelineCreateInfo cpi { VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
-    cpi.layout = m_layout;
+    cpi.layout = m_cullLayout;
     cpi.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO };
     cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
     cpi.stage.module = mod;
@@ -1653,6 +1693,17 @@ bool SplatPass::createDepthResources(uint32_t w, uint32_t h)
     sci.maxLod = float(nm);
     if (vkCreateSampler(m_ctx->device(), &sci, nullptr, &m_hizSampler) != VK_SUCCESS)
         return false;
+    {
+        // the cull samples the pyramid (binding 10); view and sampler only
+        // change here
+        const VkDescriptorImageInfo hizDi { m_hizSampler, m_hizSampledView,
+                                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        const VkWriteDescriptorSet wHiz { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr,
+                                          m_set, 10, 0, 1,
+                                          VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                          &hizDi, nullptr, nullptr };
+        vkUpdateDescriptorSets(m_ctx->device(), 1, &wHiz, 0, nullptr);
+    }
     // A view for sampling may name the depth OR the stencil aspect, never both
     // like the attachment's view.
     VkImageViewCreateInfo dvi { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
@@ -2483,15 +2534,6 @@ void SplatPass::record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D
     } // if (needPrepass)
 
     if (gpuCull) {
-        // active triple-buffer slot into the descriptor set
-        VkDescriptorBufferInfo selInfo { m_selBufs[m_cmdSlot].buf, 0, VK_WHOLE_SIZE };
-        VkDescriptorBufferInfo cmdInfo { m_drawCmds[m_cmdSlot].buf, 0, VK_WHOLE_SIZE };
-        VkWriteDescriptorSet wcc[2] = {};
-        wcc[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 5, 0, 1,
-                   VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &selInfo, nullptr };
-        wcc[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 6, 0, 1,
-                   VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &cmdInfo, nullptr };
-        vkUpdateDescriptorSets(m_ctx->device(), 2, wcc, 0, nullptr);
         auto* sel = static_cast<uint32_t*>(m_selBufs[m_cmdSlot].mapped);
         if (sel) {
             for (uint32_t i = 0; i < nDraws; ++i) {
@@ -2521,18 +2563,11 @@ void SplatPass::record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D
         hdi.memoryBarrierCount = 1;
         hdi.pMemoryBarriers = &hb;
         vkCmdPipelineBarrier2(cmd, &hdi);
-        // bind Hi-Z sampled (binding 10)
-        if (m_hizSampledView && m_hizSampler) {
-            VkDescriptorImageInfo hizDi { m_hizSampler, m_hizSampledView,
-                                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-            VkWriteDescriptorSet wHiz { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 10, 0, 1,
-                                        VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &hizDi, nullptr };
-            vkUpdateDescriptorSets(m_ctx->device(), 1, &wHiz, 0, nullptr);
-        }
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_cullPipe);
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_layout, 0, 1,
-                                &m_set, 0, nullptr);
-        vkCmdPushConstants(cmd, m_layout,
+        const VkDescriptorSet cullSets[2] = { m_set, m_cullSets[m_cmdSlot] };
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_cullLayout, 0, 2,
+                                cullSets, 0, nullptr);
+        vkCmdPushConstants(cmd, m_cullLayout,
                            VkShaderStageFlags(VK_SHADER_STAGE_VERTEX_BIT |
                                               VK_SHADER_STAGE_FRAGMENT_BIT |
                                               VK_SHADER_STAGE_COMPUTE_BIT),
@@ -2782,6 +2817,12 @@ void SplatPass::destroy()
     destroyImage3D(*m_ctx, m_depth);
     if (m_pool)
         vkDestroyDescriptorPool(dev, m_pool, nullptr);
+    if (m_cullSetPool)
+        vkDestroyDescriptorPool(dev, m_cullSetPool, nullptr);
+    if (m_cullSetLayout)
+        vkDestroyDescriptorSetLayout(dev, m_cullSetLayout, nullptr);
+    if (m_cullLayout)
+        vkDestroyPipelineLayout(dev, m_cullLayout, nullptr);
     if (m_setLayout)
         vkDestroyDescriptorSetLayout(dev, m_setLayout, nullptr);
     if (m_layout)

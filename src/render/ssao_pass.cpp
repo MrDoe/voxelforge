@@ -54,13 +54,14 @@ bool SSAOPass::init(const Context& ctx)
     if (!makePipeline("ssao.comp.spv", &m_pipeline)) return false;
     if (!makePipeline("ssao_apply.comp.spv", &m_applyPipeline)) return false;
 
-    VkDescriptorPoolSize sizes[1] = { { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 5 } };
+    VkDescriptorPoolSize sizes[1] = { { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 5 * SetRing::kSize } };
     VkDescriptorPoolCreateInfo pi{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
-    pi.maxSets=1; pi.poolSizeCount=1; pi.pPoolSizes=sizes;
+    pi.maxSets = SetRing::kSize; pi.poolSizeCount=1; pi.pPoolSizes=sizes;
     if (vkCreateDescriptorPool(dev, &pi, nullptr, &m_pool) != VK_SUCCESS) return false;
-    VkDescriptorSetAllocateInfo ai{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
-    ai.descriptorPool=m_pool; ai.descriptorSetCount=1; ai.pSetLayouts=&m_setLayout;
-    return vkAllocateDescriptorSets(dev, &ai, &m_set) == VK_SUCCESS;
+    if (!m_ring.allocate(dev, m_pool, m_setLayout))
+        return false;
+    m_set = m_ring.current();
+    return true;
 }
 
 void SSAOPass::destroy()
@@ -79,6 +80,7 @@ void SSAOPass::updateDescriptors(VkImageView gposView, VkImageView gnormView,
                                  VkImageView outView)
 {
     if (!m_set || !m_ctx) return;
+    m_set = m_ring.next();
     VkDescriptorImageInfo i0{ VK_NULL_HANDLE, aoView, VK_IMAGE_LAYOUT_GENERAL };
     VkDescriptorImageInfo i1{ VK_NULL_HANDLE, gposView, VK_IMAGE_LAYOUT_GENERAL };
     VkDescriptorImageInfo i2{ VK_NULL_HANDLE, gnormView, VK_IMAGE_LAYOUT_GENERAL };

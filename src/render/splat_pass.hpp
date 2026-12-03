@@ -349,6 +349,13 @@ private:
     // bytes and already ~130 MB at 1080p.
     static constexpr uint32_t kMaxChunkDraws = 16 * 16 * 16;
     Buffer m_drawCmds[3] {};
+    // The cull reads this frame's selection and writes this frame's draw
+    // commands: set 1 of its own layout, one per m_cmdSlot, never rewritten.
+    // (Rewriting them in m_set while recording invalidated the command buffer.)
+    VkDescriptorSetLayout m_cullSetLayout = VK_NULL_HANDLE;
+    VkDescriptorPool m_cullSetPool = VK_NULL_HANDLE;
+    VkDescriptorSet m_cullSets[3] {};
+    VkPipelineLayout m_cullLayout = VK_NULL_HANDLE;
     uint32_t m_cmdSlot = 0;
     // Water indirect commands (same triple-buffering); filled alongside the
     // opaque commands so off-screen lake chunks are never rasterized.

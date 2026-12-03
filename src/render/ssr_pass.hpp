@@ -4,6 +4,7 @@
 #include "render/svo_pass.hpp"
 #include <cstdint>
 #include <vulkan/vulkan.h>
+#include "render/set_ring.hpp"
 
 namespace vf {
 
@@ -22,7 +23,8 @@ private:
     VkPipelineLayout m_layout = VK_NULL_HANDLE;
     VkDescriptorSetLayout m_setLayout = VK_NULL_HANDLE;
     VkDescriptorPool m_pool = VK_NULL_HANDLE;
-    VkDescriptorSet m_set = VK_NULL_HANDLE;
+    SetRing m_ring; // updateDescriptors runs every frame
+    VkDescriptorSet m_set = VK_NULL_HANDLE; // the ring\'s current set
 };
 
 } // namespace vf

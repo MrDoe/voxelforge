@@ -823,9 +823,13 @@ void MicroSvoPass::updateDescriptors(const Image3D& hdrImage, const Image3D& gpo
     if (!m_set || !m_ctx)
         return;
     // The mesh depth attachment is created lazily in record() from the render
-    // extent (m_hdr is not sized yet during init), so nothing to do here.
-    // The SNAPSHOT is created there too, but the copy source is this image.
+    // extent (m_hdr is not sized yet during init). The SNAPSHOT of the G-buffer
+    // is made here instead, while the device is idle: it needs a descriptor, and
+    // record() must not rewrite one of a set that frames are using.
     m_gposImage = gposImage.img;
+    const uint32_t sw = hdrImage.extent.width, sh = hdrImage.extent.height;
+    const bool haveScene = m_meshPipeline != VK_NULL_HANDLE && sw > 0 && sh > 0 &&
+                           ensureMeshScene(sw, sh);
     VkDescriptorImageInfo ii { VK_NULL_HANDLE, hdrImage.view, VK_IMAGE_LAYOUT_GENERAL };
     VkDescriptorImageInfo gi { VK_NULL_HANDLE, gposImage.view, VK_IMAGE_LAYOUT_GENERAL };
     VkDescriptorImageInfo ni { VK_NULL_HANDLE, gnormImage.view, VK_IMAGE_LAYOUT_GENERAL };
@@ -842,12 +846,13 @@ void MicroSvoPass::updateDescriptors(const Image3D& hdrImage, const Image3D& gpo
              VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &gi, nullptr, nullptr };
     w[4] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 14, 0, 1,
              VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ni, nullptr, nullptr };
-    // 41 starts out naming the LIVE gpos: an unwritten binding in a declared
-    // layout invalidates the whole set on this driver, and a frame with no mesh
-    // world never copies a snapshot. ensureMeshScene() rebinds it to the
-    // snapshot the moment one exists.
+    // 41 names the snapshot; without one (no mesh pipeline, or no size yet) the
+    // live gpos, since an unwritten binding in a declared layout invalidates
+    // the whole set on this driver.
+    VkDescriptorImageInfo si { VK_NULL_HANDLE, haveScene ? m_meshScene.view : gposImage.view,
+                               VK_IMAGE_LAYOUT_GENERAL };
     w[5] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 41, 0, 1,
-             VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &gi, nullptr, nullptr };
+             VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &si, nullptr, nullptr };
     vkUpdateDescriptorSets(m_ctx->device(), 6, w, 0, nullptr);
 }
 
@@ -921,16 +926,7 @@ bool MicroSvoPass::ensureMeshScene(uint32_t w, uint32_t h)
         spdlog::critical("micro: mesh scene snapshot transition failed");
         return false;
     }
-    // The view changed, so the read-only binding must name the new image.
-    VkDescriptorImageInfo si { VK_NULL_HANDLE, m_meshScene.view,
-                               VK_IMAGE_LAYOUT_GENERAL };
-    VkWriteDescriptorSet w41 { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr,
-                               m_set, 41, 0, 1,
-                               VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &si, nullptr,
-                               nullptr };
-    vkUpdateDescriptorSets(m_ctx->device(), 1, &w41, 0, nullptr);
-    spdlog::info("micro: mesh scene snapshot {}x{} created, binding 41 rebound",
-                 w, h);
+    spdlog::info("micro: mesh scene snapshot {}x{} created", w, h);
     return true;
 }
 
@@ -1211,10 +1207,18 @@ void MicroSvoPass::record(VkCommandBuffer cmd, const RaymarchPush& push,
     // frame clears cannot be single-buffered while frames overlap.
     const uint32_t meshSlot = frameSlot % kMeshSlots;
     Image3D& meshDepth = m_meshDepth[meshSlot];
+    static bool warnedSceneSize = false;
+    if (!meshDraws.empty() && m_meshPipeline != VK_NULL_HANDLE && !warnedSceneSize &&
+        (m_meshSceneExtent.width != uint32_t(push.a.z) ||
+         m_meshSceneExtent.height != uint32_t(push.a.w))) {
+        warnedSceneSize = true;
+        spdlog::warn("micro: mesh snapshot is {}x{} but the view {}x{} - meshes not drawn",
+                     m_meshSceneExtent.width, m_meshSceneExtent.height,
+                     uint32_t(push.a.z), uint32_t(push.a.w));
+    }
     if (!meshDraws.empty() && m_meshPipeline != VK_NULL_HANDLE &&
         m_meshIndexBuf.buf != VK_NULL_HANDLE &&
         ensureMeshDepth(meshSlot, uint32_t(push.a.z), uint32_t(push.a.w)) &&
-        ensureMeshScene(uint32_t(push.a.z), uint32_t(push.a.w)) &&
         meshDepth.img && m_meshScene.img &&
         m_meshDepthExtent[meshSlot].width == uint32_t(push.a.z) &&
         m_meshDepthExtent[meshSlot].height == uint32_t(push.a.w) &&

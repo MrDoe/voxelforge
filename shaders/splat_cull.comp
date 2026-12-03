@@ -24,10 +24,12 @@ layout(set = 0, binding = 0) readonly buffer Surfels { Surfel uSurfels[]; };
 // compaction slots: surviving surfel index per draw slot (written by this
 // dispatch; the VS reads it for indirection)
 layout(set = 0, binding = 4) buffer Compact { uint uCompact[]; };
+// Set 1 holds this frame's own buffers: one set per frame in flight, written
+// once (SplatPass::m_cullSets).
 // per-entry selection: x = firstInstance (surfel index), y = count
-layout(set = 0, binding = 5) readonly buffer Sel { uvec4 uSel[]; };
+layout(set = 1, binding = 0) readonly buffer Sel { uvec4 uSel[]; };
 // draw command stream: 4 x uint32 per entry (same order as uSel)
-layout(set = 0, binding = 6) buffer Cmds { uint uCmds[]; };
+layout(set = 1, binding = 1) buffer Cmds { uint uCmds[]; };
 // per-frame frustum planes (inward normals, d already folded) + camera
 layout(std140, set = 0, binding = 7) readonly uniform FrameP {
     vec4 uPlanes[6];
