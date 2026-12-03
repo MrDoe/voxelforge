@@ -172,6 +172,11 @@ void main()
     const float autoMul = ((gRenderFlags & 1024) != 0)
         ? exp2(clamp(uExpo.state.x, -8.0, 6.0))
         : 1.0;
+    // HDR-only look-match: the reference photo's sky is roughly twice the
+    // scene radiance of the shipped sky relative to the lit barn. Boost
+    // BACKGROUND HDR before the tone map; solid/water hits (hitType 1/2) are
+    // untouched, so wood and ground keep their shipped AgX response.
+    if (hitType < 0.5) hdr *= 2.8;
     vec3 col = tonemapAgX(hdr * pc.misc.w * autoMul, int(pc.misc.z + 0.5));
 
     // ---- brush DEPTH indicator (screen space) ----
