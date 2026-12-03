@@ -46,12 +46,18 @@ struct Player {
     bool landed = false;      // set for the one step() that touched down
     bool jumped = false;      // set for the one step() that left the ground
     float walked = 0.f;       // horizontal metres on the ground (footsteps)
+    // The view trails the body over steps: how far the eye is from its place
+    // (metres, below it while climbing) and how fast that is changing. The body
+    // moves a whole step at once; the eye glides after it.
+    float lift = 0.f;
+    float liftSpeed = 0.f;
+    void settleView() { lift = liftSpeed = 0.f; } // after a teleport
 
     void step(const vf::voxel::SolidTest& solid, const PlayerInput& in,
               const PlayerParams& p, float dt);
     glm::vec3 eyePos(const PlayerParams& p) const
     {
-        return pos + glm::vec3(0.f, p.eye, 0.f);
+        return pos + glm::vec3(0.f, p.eye + lift, 0.f);
     }
     // Lift a body that starts inside geometry straight up until it is free.
     // False when no free spot exists within `maxRise` metres.

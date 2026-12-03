@@ -9,7 +9,8 @@
 Each speaker clones the voice of a short reference clip; its .txt holds the
 words spoken in the clip. Neither the clips nor the model belong to the
 repository, so every path is given on the command line. The "radio" speaker is
-filtered to a narrow, noisy transmission. Needs ffmpeg.
+filtered to a narrow, noisy transmission, the "tape" speaker to an old cassette.
+Needs ffmpeg.
 """
 import argparse
 import json
@@ -48,6 +49,19 @@ def radio_filter(src, dst):
         "anoisesrc=color=pink:amplitude=0.5:sample_rate=24000:seed=7,"
         "highpass=f=700,lowpass=f=3600,"
         "volume='if(lt(t,0.55),0.30,0.045+0.03*sin(7*t)*sin(2.3*t))':eval=frame[n];"
+        "[v][n]amix=inputs=2:duration=first:normalize=0,%s[out]" % (TRIM, LOUD))
+    run(["ffmpeg", "-y", "-loglevel", "error", "-i", src, "-filter_complex", graph,
+         "-map", "[out]", "-ac", "1", "-ar", "24000", "-b:a", "64k", dst])
+
+
+def tape_filter(src, dst):
+    """An old cassette: dull, a little wow, hiss under it and before it starts."""
+    graph = (
+        "[0:a]%s,highpass=f=140,lowpass=f=5200,vibrato=f=1.3:d=0.018,"
+        "acompressor=threshold=-20dB:ratio=3:attack=10:release=150,"
+        "asoftclip=type=tanh,adelay=600,apad=pad_dur=0.8[v];"
+        "anoisesrc=color=pink:amplitude=0.5:sample_rate=24000:seed=11,"
+        "highpass=f=900,lowpass=f=7000,volume=0.028[n];"
         "[v][n]amix=inputs=2:duration=first:normalize=0,%s[out]" % (TRIM, LOUD))
     run(["ffmpeg", "-y", "-loglevel", "error", "-i", src, "-filter_complex", graph,
          "-map", "[out]", "-ac", "1", "-ar", "24000", "-b:a", "64k", dst])
@@ -103,7 +117,8 @@ def main():
                         prompts[line["speaker"]], "--text", line["text"],
                         "--seed", str(args.seed), "--output", raw], env)
             final = os.path.join(out, line["id"] + ".mp3")
-            (radio_filter if line["speaker"] == "radio" else plain)(raw, final)
+            {"radio": radio_filter, "tape": tape_filter}.get(line["speaker"], plain)(
+                raw, final)
             print("spoke", line["id"], "(%s)" % line["speaker"])
 
 

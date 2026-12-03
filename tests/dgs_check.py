@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Gate for --mode 3dgs (soft splat edges).
+"""Gate for the soft splat edges, run on --mode hybrid (the splat bake plus the
+soft rims; --mode 3dgs bakes sticks differently, so it cannot be compared with
+the splat frame pixel for pixel).
 
 By default (VF_DGS_EDGE=support) 3dgs is the splat frame in which disks with few
 neighbours facing the same way fade out as a Gaussian (arm F). The optional
@@ -157,7 +159,7 @@ def main():
     failures = []
 
     base_paths, _ = render(binary, tmp, "splat", mode="splat")
-    dgs_paths, dgs_log = render(binary, tmp, "dgs", mode="3dgs",
+    dgs_paths, dgs_log = render(binary, tmp, "dgs", mode="hybrid",
                                 dump=os.path.join(tmp, "dump"))
     if base_paths is None or dgs_paths is None:
         print("FAIL: renders did not complete")
@@ -197,7 +199,7 @@ def main():
     # the night hero frame had ~3,300 green-bright pixels vs splat at
     # 960x540 (scaled here to 480x270, ~800). Post-fix is zero.
     ns = render_night(binary, tmp, "splat", "splat")
-    nd = render_night(binary, tmp, "dgs", "3dgs")
+    nd = render_night(binary, tmp, "dgs", "hybrid")
     if ns and nd:
         green, pct = count_green_halo(ns, nd)
         print(f"  night halo: {green} green-bright px ({pct:.3f}%)")
@@ -210,7 +212,7 @@ def main():
     # Arm E: the new edge-opacity option. At 0 the composite must return the
     # opaque base everywhere, so the 3dgs night frame matches splat (within
     # the scene's run-to-run noise) and has no green fringe.
-    nz = render_night(binary, tmp, "op0", "3dgs", edge_opacity=0.0)
+    nz = render_night(binary, tmp, "op0", "hybrid", edge_opacity=0.0)
     if nz and ns:
         green, pct = count_green_halo(ns, nz)
         mean, over = diff(ns, nz)
@@ -225,9 +227,9 @@ def main():
 
     # Arm F: the default rule. It must do something, stay moderate, and give
     # the splat frame back at softness 0.
-    soft_paths, _ = render(binary, tmp, "soft", mode="3dgs",
+    soft_paths, _ = render(binary, tmp, "soft", mode="hybrid",
                            extra_env={"VF_DGS_EDGE": "support"})
-    flat_paths, _ = render(binary, tmp, "flat", mode="3dgs",
+    flat_paths, _ = render(binary, tmp, "flat", mode="hybrid",
                            extra_env={"VF_DGS_EDGE": "support",
                                       "VF_OIT_EDGE_OPACITY": "0"})
     if soft_paths and flat_paths:

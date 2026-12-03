@@ -153,7 +153,7 @@ bool App::createOffscreen(uint32_t w, uint32_t h)
         m_expoPass.updateDescriptors(m_hdr.view);
     // A resize during an active 3DGS session must bring the lazy targets back
     // at the new extent before the next frame renders.
-    if (m_renderMode == RenderMode::Dgs && !ensureOitTargets())
+    if (softRimMode(m_renderMode) && !ensureOitTargets())
         return false;
     m_taaFirstFrame = true;
     m_taaHistoryIdx = 0;
@@ -533,15 +533,34 @@ bool App::initVulkan()
         m_renderMode = RenderMode::Svo;
     else if (m_args.mode == "3dgs" || m_args.mode == "dgs")
         m_renderMode = RenderMode::Dgs;
+    else if (m_args.mode == "hybrid")
+        m_renderMode = RenderMode::Hybrid;
     else
         m_renderMode = RenderMode::Splats;
     if (m_args.mode != "splat" && m_args.mode != "svo" &&
-        m_args.mode != "3dgs" && m_args.mode != "dgs")
-        spdlog::warn("--mode '{}' unknown (use splat|svo|3dgs), defaulting to splat",
-                     m_args.mode);
+        m_args.mode != "3dgs" && m_args.mode != "dgs" && m_args.mode != "hybrid")
+        spdlog::warn("--mode '{}' unknown (use splat|svo|3dgs|hybrid), "
+                     "defaulting to splat", m_args.mode);
+    // The player's saved renderer decides which surfels the first bake makes
+    // (reading it later would bake the world twice).
+    if (m_game.active) {
+        vf::game::Settings saved;
+        saved.renderer = m_renderMode == RenderMode::Svo ? vf::game::Renderer::Voxels
+                         : m_renderMode == RenderMode::Dgs
+                             ? vf::game::Renderer::Gaussians
+                         : m_renderMode == RenderMode::Hybrid
+                             ? vf::game::Renderer::Hybrid
+                             : vf::game::Renderer::Surfels;
+        if (vf::game::loadSettings(m_game.settingsFile, saved))
+            m_renderMode =
+                saved.renderer == vf::game::Renderer::Voxels      ? RenderMode::Svo
+                : saved.renderer == vf::game::Renderer::Gaussians ? RenderMode::Dgs
+                : saved.renderer == vf::game::Renderer::Hybrid    ? RenderMode::Hybrid
+                                                                  : RenderMode::Splats;
+    }
     // createOffscreen() ran before the mode was parsed, so a startup --mode
     // 3dgs is the one path where the lazy targets must be created explicitly.
-    if (m_renderMode == RenderMode::Dgs && !ensureOitTargets())
+    if (softRimMode(m_renderMode) && !ensureOitTargets())
         return false;
     // A headless --mode svo run never rasterizes surfels, so the ~2 s bake is
     // skipped (interactive SVO still builds them: the F flip to splats needs

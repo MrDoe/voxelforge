@@ -109,13 +109,21 @@ struct MicroBehaviour {
     float clipTime = 0.f;
     float clipSpeed = 1.f;
     bool clipPlaying = true;
-    // The COSMETIC body pose a clip authors (a small bob/lean, `body` track).
-    // It is deliberately NOT `offset`/`heading`: those are the LOCOMOTION
-    // state the collision response owns and withdraws. The first version
-    // wrote the clip's body values into them, so an unpinned playing clip
-    // read bodyHdg = 0 every frame and snapped the object to +X.
+    // The COSMETIC body pose (a small bob/lean): authored by a clip OR the
+    // procedural gait. It is deliberately NOT `offset`/`heading`: those are
+    // the LOCOMOTION state the collision response owns and withdraws, and
+    // `offset.y` in particular carries the App's accumulated ground clamp.
+    // The first version wrote the clip's body values into them, so an
+    // unpinned playing clip read bodyHdg = 0 every frame and snapped the
+    // object to +X; writing the gait bob into `offset.y` erased the ground
+    // clamp's lift every frame and left walkers floating above the terrain.
     glm::vec3 bodyOffset { 0.f };
     glm::mat3 bodyRot { 1.f };
+    // The procedural walk's cosmetic bob, separate from `bodyOffset` (which
+    // belongs to clips and the animation studio) and from `offset.y` (which
+    // the App's ground clamp accumulates in). Mixing either pair used to wipe
+    // the clamp's lift every frame or seed a studio keyframe with a bob.
+    float gaitBob = 0.f;
     // Scratch for the clip sample, so playback does not allocate each frame.
     std::vector<glm::mat3> clipLocalRot;
 
@@ -181,10 +189,13 @@ struct MicroBehaviour {
     std::vector<glm::vec3> boneJoint;
 
     // The transform the renderer applies: locomotion (offset/rot) with the
-    // clip's cosmetic body pose folded in. The body pose lives in the
-    // object's own frame, so its translation is rotated by the heading:
+    // cosmetic body pose and the gait bob folded in. The body pose lives in
+    // the object's own frame, so its translation is rotated by the heading:
     //   world = pivot + renderRot() * (p - pivot) + renderOffset()
-    glm::vec3 renderOffset() const { return offset + rot * bodyOffset; }
+    glm::vec3 renderOffset() const
+    {
+        return offset + glm::vec3(0.f, gaitBob, 0.f) + rot * bodyOffset;
+    }
     glm::mat3 renderRot() const { return rot * bodyRot; }
 
     // Start (or clear, with nullptr) a clip. Resets the clip clock and picks

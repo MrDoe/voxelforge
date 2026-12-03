@@ -1,0 +1,21 @@
+# Reference credits
+
+Reference photos from Wikimedia Commons, used to look at only (light, colour, proportion). They are never shipped
+in the build. Titles and authors are copied from Commons as plain text.
+
+| File | Title | Author | License | Source | Search |
+|---|---|---|---|---|---|
+| away-sunset/01-sunset-at-coal-oil-point.jpg | Sunset at Coal Oil Point.jpg | Glenn Beltz | CC BY 4.0 | https://commons.wikimedia.org/wiki/File:Sunset_at_Coal_Oil_Point.jpg | beach at sunset |
+| away-sunset/02-kitesurfer-at-sunset-workum-may-2017.jpg | Kitesurfer at sunset, Workum, may 2017.jpg | Villy Fink Isaksen | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Kitesurfer_at_sunset,_Workum,_may_2017.jpg | beach at sunset |
+| ground-golden/01-driftwood-on-the-beach-north-of-kaikoura-canterb.jpg | Driftwood on the beach north of Kaikoura, Canterbury, New Zealand 02.jpg | Michal Klajban | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Driftwood_on_the_beach_north_of_Kaikoura,_Canterbury,_New_Zealand_02.jpg | driftwood on beach |
+| ground-golden/02-driftwood-sunlight-beach-whidbey-mar23-a7r-03955.jpg | Driftwood Sunlight Beach Whidbey Mar23 A7R 03955.jpg | This Photo was taken by Timothy A. Gonsalves . Feel free to use my photos, but please mention me as the author. I would much appreciate if y | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Driftwood_Sunlight_Beach_Whidbey_Mar23_A7R_03955.jpg | driftwood on beach |
+| hero-dusk/01-lismore-lighthouse-at-dusk-10342210206.jpg | Lismore Lighthouse at Dusk (10342210206).jpg | dun_deagh | CC BY-SA 2.0 | https://commons.wikimedia.org/wiki/File:Lismore_Lighthouse_at_Dusk_(10342210206).jpg | lighthouse at dusk sea |
+| hero-dusk/02-sopot-2023-10-lighthouse.jpg | Sopot 2023 10 Lighthouse.jpg | Scotch Mist | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Sopot_2023_10_Lighthouse.jpg | lighthouse at dusk sea |
+| hero-night/01-port-and-lighthouse-overnight-storm-with-lightni.jpg | Port and lighthouse overnight storm with lightning in Port-la-Nouvelle.jpg | Maxime Raynal from France | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Port_and_lighthouse_overnight_storm_with_lightning_in_Port-la-Nouvelle.jpg | lighthouse at night |
+| hero-night/02-la-martre-lighthouse-la-martre-qc-ca-16-06-2013.jpg | La Martre lighthouse - La Martre, QC, CA - 16-06-2013.jpg | Letartean | CC BY 3.0 | https://commons.wikimedia.org/wiki/File:La_Martre_lighthouse_-_La_Martre,_QC,_CA_-_16-06-2013.jpg | lighthouse at night |
+| motion-dusk/01-vilhelm-bille-marine-med-flere-sejlskibe-p-bent-.png | Vilhelm Bille - Marine med flere sejlskibe på åbent hav.png | Vilhelm Bille | Public domain | https://commons.wikimedia.org/wiki/File:Vilhelm_Bille_-_Marine_med_flere_sejlskibe_p%C3%A5_%C3%A5bent_hav.png | sailing ship at sea sunset |
+| motion-dusk/02-sailing-at-sunset-27116454129.jpg | Sailing at Sunset (27116454129).jpg | Thank You (23 Millions+) views from Los Angeles, USA | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Sailing_at_Sunset_(27116454129).jpg | sailing ship at sea sunset |
+| wide-dusk/01-silhouette-of-palm-trees-at-tropical-sunset-on-b.jpg | Silhouette of palm trees at tropical sunset on Bali island. (43539009010).jpg | Artem Beliaikin from Moscow, Russia | CC0 | https://commons.wikimedia.org/wiki/File:Silhouette_of_palm_trees_at_tropical_sunset_on_Bali_island._(43539009010).jpg | tropical island sunset silhouette |
+| wide-dusk/02-silhouette-of-palm-trees-at-tropical-sunset-on-b.jpg | Silhouette of palm trees at tropical sunset on Bali island. (44817340244).jpg | Artem Beliaikin from Moscow, Russia | CC0 | https://commons.wikimedia.org/wiki/File:Silhouette_of_palm_trees_at_tropical_sunset_on_Bali_island._(44817340244).jpg | tropical island sunset silhouette |
+| wide-golden/01-tropical-islands-luft.jpg | Tropical Islands Luft.JPG | TiiN | CC BY-SA 3.0 de | https://commons.wikimedia.org/wiki/File:Tropical_Islands_Luft.JPG | tropical island aerial |
+| wide-golden/02-fema-38822-aerial-of-galveston-island-and-reside.jpg | FEMA - 38822 - Aerial of Galveston Island and residents returning by car.jpg | Jocelyn Augustino | Public domain | https://commons.wikimedia.org/wiki/File:FEMA_-_38822_-_Aerial_of_Galveston_Island_and_residents_returning_by_car.jpg | tropical island aerial |

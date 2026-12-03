@@ -11,7 +11,8 @@
 //   dig N                  N spade strokes
 //   clock HH:MM            set the time of day (expect clock FROM TO)
 //   menu ACTION            press a menu button (expect setting NAME on|off,
-//                          expect renderer surfels|voxels|3dgs,
+//                          expect renderer surfels|voxels|3dgs|hybrid,
+//                          expect faces some|none, expect bounce current,
 //                          menu splatsize X, expect splatsize X, expect
 //                          fur on|off)
 //   torch                  press the torch key
@@ -291,11 +292,19 @@ GameKeys App::gameScriptKeys(float dt)
         } else if (what == "renderer") {
             // both the stored choice and what the engine actually draws with
             is >> arg;
-            const RenderMode drawn = arg == "voxels" ? RenderMode::Svo
-                                     : arg == "3dgs" ? RenderMode::Dgs
-                                                     : RenderMode::Splats;
+            const RenderMode drawn = arg == "voxels"   ? RenderMode::Svo
+                                     : arg == "3dgs"   ? RenderMode::Dgs
+                                     : arg == "hybrid" ? RenderMode::Hybrid
+                                                       : RenderMode::Splats;
             ok = arg == vf::game::rendererName(g.settings.renderer) &&
                  m_renderMode == drawn;
+        } else if (what == "bounce") { // indirect light of the current lamps
+            is >> arg;
+            ok = arg == "current" && m_bounceSerial == m_baseLightsSerial;
+        } else if (what == "faces") { // voxel-face squares in the surfel bake
+            is >> arg;
+            ok = arg == "some" ? m_exactFaceSurfels > 0
+                               : arg == "none" && m_exactFaceSurfels == 0;
         } else if (what == "splatsize") {
             float want = 0.f;
             is >> want;

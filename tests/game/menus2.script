@@ -10,6 +10,9 @@ expect setting reflections on
 expect renderer 3dgs
 expect splatsize 1.40
 expect fur on
+# the chosen music is back too, in play and after a new game
+wait 0.2
+expect music win
 newgame
 settle
 expect setting grass off

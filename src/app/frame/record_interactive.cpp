@@ -103,7 +103,7 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
     } else {
     // Dgs shares the splat raster's G-buffer + depth + culled draw list; it
     // then re-draws the surfels into the OIT targets and composites over HDR.
-    if (m_renderMode == RenderMode::Splats || m_renderMode == RenderMode::Dgs) {
+    if (m_renderMode != RenderMode::Svo) {
 
         vf::transitionImage(fr.cmd, m_hdr.img, VK_IMAGE_ASPECT_COLOR_BIT,
                             VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
@@ -128,7 +128,7 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
                             VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
                             VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT,
                             VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
-        m_splatPass.setSoftRims(m_renderMode == RenderMode::Dgs &&
+        m_splatPass.setSoftRims(softRimMode(m_renderMode) &&
                                          vf::dgsEdges().support
                                      ? m_oitEdgeOpacity
                                      : 0.0f);
@@ -156,7 +156,7 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
     // targets, then composite into m_hdr with transmittance. The standard
     // record() above already filled the G-buffer + depth, which the FX chain
     // and micro overlay still read.
-    if (m_renderMode == RenderMode::Dgs && vf::dgsEdges().oit) {
+    if (softRimMode(m_renderMode) && vf::dgsEdges().oit) {
         const VkExtent2D shotExtent { m_offscreen.extent.width, m_offscreen.extent.height };
         auto toAtt = [&](VkImage img) {
             vf::transitionImage(fr.cmd, img, VK_IMAGE_ASPECT_COLOR_BIT,

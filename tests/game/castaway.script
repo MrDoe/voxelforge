@@ -4,6 +4,8 @@ wait 0.5
 expect screen playing
 expect noflag item:backpack
 expect clock 17:00 17:01
+# a new game has switched every lamp off: no light may bounce from them still
+expect bounce current
 # sound (checked in the mixer; no sound card is used)
 expect music explore
 expect loop shore
@@ -36,13 +38,13 @@ expect prompt compass
 use
 expect flag item:compass
 
-# 3. the radio in the cottage is dead without power
+# 3. the cassette player in the cottage is silent without power
 walk -8.0 -11.0
 walk -11.7 -10.5
 walk -11.7 -8.5
 lookat -11.3 2.55 -7.6
 log
-expect prompt radio
+expect prompt cassette
 use
 expect noflag done:radio
 expect voice radio_dead
@@ -85,6 +87,25 @@ expect flag item:note
 expect voice note
 use
 expect screen playing
+
+# 5. the keeper hid the generator house key in the bedroom: not in sight from the
+# desk, found by looking round the far side of the room
+lookat -6.65 7.13 -3.55
+log
+expect noprompt
+walk -8.4 -2.2
+walk -7.75 -2.75
+log
+lookat -6.65 7.13 -3.55
+log
+expect prompt brass key
+use
+expect flag item:genkey
+expect voice genkey
+expect played key
+walk -8.4 -2.2
+walk -8.45 -1.0
+
 walk -8.1 -0.9
 walk -6.94 -0.65
 walk -6.97 -1.01
@@ -98,7 +119,7 @@ expect height 2.2 2.8
 walk -7.45 -6.0
 walk -8.4 -5.9
 
-# 5. the key to the generator house, by the driftwood on the south-east beach
+# down to the south-east beach: the key no longer lies by the driftwood
 walk -8.6 -5.0
 walk -8.6 -8.5
 walk -4.0 -13.5
@@ -110,11 +131,7 @@ walk 11.5 -25.4
 walk 13.4 -25.8
 lookat 13.4 -0.25 -24.95
 log
-expect prompt brass key
-use
-expect flag item:genkey
-expect voice genkey
-expect played key
+expect noprompt
 expect played step_sand
 
 # 6. the windmill will not turn without its cog, far to the north-east
@@ -169,6 +186,8 @@ expect flag done:windmill
 expect voice power
 expect played cog_fit
 expect played generator
+# the power is back: the lamps' bounced light comes with it
+expect bounce current
 wait 5
 # the turning wheel creaks
 expect played creak
@@ -179,7 +198,7 @@ expect light 13.15 4.8 -5.2 1.0
 walk 15.6 -5.2
 walk 17.0 -7.0
 
-# 8. the power is back: the radio works
+# 8. the power is back: the cassette player works
 walk 13.0 -10.0
 walk 13.0 -15.5
 walk 6.0 -19.5
@@ -190,12 +209,12 @@ walk -11.7 -10.5
 walk -11.7 -8.5
 lookat -11.3 2.55 -7.6
 log
-expect prompt radio
+expect prompt cassette
 use
 expect flag done:radio
 expect voice radio
 expect voice radio_reply
-expect played radio
+expect played click
 
 # 9. dig up the fuel can on the beach
 walk -11.7 -10.5

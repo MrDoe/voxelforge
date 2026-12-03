@@ -276,6 +276,24 @@ void App::describeSurfelsAt(const glm::ivec3& cell)
                  cell.x, cell.y, cell.z, atCell, floating, lone, all.size());
 }
 
+App::StickStyle App::stickStyleWanted() const
+{
+    if (const char* e = getenv("VF_THIN_FACES"))
+        return atoi(e) != 0 ? StickStyle::Faces : StickStyle::Disks;
+    return m_renderMode == RenderMode::Dgs ? StickStyle::Splats : StickStyle::Faces;
+}
+
+void App::setRenderMode(RenderMode m)
+{
+    if (m == m_renderMode)
+        return;
+    m_renderMode = m;
+    m_taaFirstFrame = true;
+    if (m != RenderMode::Svo && m_layers.loaded() &&
+        stickStyleWanted() != m_bakedStickStyle)
+        requestWorldReload();
+}
+
 // The ONE place SurfelParams are assembled. Every bake - the full world
 // bake, a live stamp, an undo, Clear, the overlay restore, the MCP intents and
 // the diagnostics - must agree on these, because a live re-derive splices its
@@ -304,9 +322,9 @@ vf::voxel::SurfelParams App::surfelParams(bool fullBake) const
     sp.anisotropy = true;
     if (const char* e = getenv("VF_ANISO"))
         sp.anisotropy = atoi(e) != 0;
-    // thin solid structures as their voxel faces (VF_THIN_FACES=0: disks)
-    if (const char* e = getenv("VF_THIN_FACES"))
-        sp.exactThinFaces = atoi(e) != 0;
+    // thin solid structures: voxel faces, or long splats in 3DGS
+    sp.exactThinFaces = stickStyleWanted() != StickStyle::Disks;
+    sp.gaussianSticks = stickStyleWanted() == StickStyle::Splats;
     // debug/experiment overrides for the surfel bake (default = tuned values)
     if (const char* e = getenv("VF_FLOAT_DROP"))
         sp.dropFloating = atoi(e) != 0;
@@ -338,6 +356,12 @@ void App::rebuildSurfels()
     // re-derive must reproduce them, not today's clock sun.
     m_surfelBakeSun = glm::normalize(sp.sunDir);
     vf::voxel::SurfelSet set = vf::voxel::buildSurfels(m_layers.field(), sp);
+    m_bakedStickStyle = stickStyleWanted();
+    m_exactFaceSurfels = size_t(std::count_if(
+        set.surfels.begin(), set.surfels.end(), [](const vf::voxel::Surfel& s) {
+            return vf::voxel::surfelIsExactFace(s.mat_ao.x);
+        }));
+    spdlog::info("surfels: {} voxel-face squares", m_exactFaceSurfels);
     // The water is ONE fixed-level plane subdivided into a world-wide 0.2 m
     // grid of coplanar surfels (coverage only - the shader intersects the
     // analytic plane per fragment). The depth test against the opaque prepass

@@ -164,3 +164,83 @@ TEST_CASE("game player: an embedded start is lifted free")
     Player stuck;
     CHECK_FALSE(stuck.unstick([](const glm::vec3&) { return true; }, {}, 1.f));
 }
+
+namespace {
+
+// Treads 0.22 m deep and 0.2 m high from x = 0.5 on, ten of them.
+SolidTest stairs()
+{
+    return ground([](const glm::vec3& p) {
+        if (p.x < 0.5f)
+            return false;
+        const float n = std::min(10.f, std::floor((p.x - 0.5f) / 0.22f) + 1.f);
+        return p.y < 0.2f * n;
+    });
+}
+
+struct Ride {
+    float worstJump = 0.f; // largest change of the eye height in one frame
+    float worstKink = 0.f; // largest change of that change
+};
+
+Ride rideEyes(Player& pl, const SolidTest& s, const PlayerInput& in, float seconds)
+{
+    const PlayerParams p;
+    Ride r;
+    float last = pl.eyePos(p).y, lastStep = 0.f;
+    for (float t = 0.f; t < seconds; t += kDt) {
+        pl.step(s, in, p, kDt);
+        const float y = pl.eyePos(p).y;
+        r.worstJump = std::max(r.worstJump, std::abs(y - last));
+        r.worstKink = std::max(r.worstKink, std::abs((y - last) - lastStep));
+        lastStep = y - last;
+        last = y;
+    }
+    return r;
+}
+
+} // namespace
+
+TEST_CASE("game player: the view climbs and descends stairs without jerks")
+{
+    const PlayerParams p;
+    Player pl;
+    run(pl, stairs(), {}, 0.2f);
+    const Ride up = rideEyes(pl, stairs(), forwardX(), 1.2f);
+    CAPTURE(up.worstJump);
+    CAPTURE(up.worstKink);
+    CHECK(pl.pos.y == doctest::Approx(2.0f).epsilon(0.02)); // it is at the top
+    // the body steps 0.2 m at a time; the view must not
+    CHECK(up.worstJump < 0.08f);
+    CHECK(up.worstKink < 0.045f);
+    run(pl, stairs(), {}, 0.6f); // standing still, the view settles on the body
+    CHECK(pl.eyePos(p).y - pl.pos.y == doctest::Approx(p.eye).epsilon(0.01));
+
+    PlayerInput back = forwardX();
+    back.yaw = 3.14159265f;
+    const Ride down = rideEyes(pl, stairs(), back, 1.2f);
+    CAPTURE(down.worstJump);
+    CAPTURE(down.worstKink);
+    CHECK(pl.pos.y < 0.05f);
+    CHECK(down.worstJump < 0.08f);
+    CHECK(down.worstKink < 0.045f);
+}
+
+TEST_CASE("game player: a jump and a rescue move the view with the body")
+{
+    const PlayerParams p;
+    Player pl;
+    run(pl, ground(), {}, 0.5f);
+    PlayerInput jump;
+    jump.jump = true;
+    pl.step(ground(), jump, p, kDt);
+    for (int i = 0; i < 60; ++i) {
+        pl.step(ground(), {}, p, kDt);
+        CHECK(pl.eyePos(p).y - pl.pos.y == doctest::Approx(p.eye).epsilon(0.001));
+    }
+    Player stuck;
+    run(stuck, stairs(), forwardX(), 0.5f); // mid-stair: the view still lags
+    stuck.pos = { 0.f, -0.5f, 0.f };
+    REQUIRE(stuck.unstick(ground(), p));
+    CHECK(stuck.eyePos(p).y - stuck.pos.y == doctest::Approx(p.eye).epsilon(0.001));
+}

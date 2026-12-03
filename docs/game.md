@@ -22,6 +22,7 @@ in fullscreen.
 | mouse | look |
 | `Shift` | run |
 | `Space` | jump; swim up in water |
+| (steps and stairs) | climbed by walking; the view glides after the body instead of jumping a step at a time |
 | `E` or `Enter` | use: pick up, operate |
 | left mouse button (held) | dig, once you have the tool for it |
 | `L` | torch, once you have one |
@@ -33,15 +34,18 @@ in fullscreen.
 | Page | Contents |
 |---|---|
 | Picture | fullscreen, renderer, surfel size, quality (low, medium, high), single rendering switches (shadows, ambient occlusion, contact shading, reflections, surface detail, grass and leaves, grass shadows, smooth edges, mist, motion blur, depth of field, animal fur) and brightness. The collapsed "Fur coat" section adds density, strand length and opacity (defaults: 5 / cell, 40 mm, 0.9) |
-| Sound | music, effects and voice volume, and 3D audio for headphones ([Sound](#sound)) |
+| Sound | music, effects and voice volume, the music track, and 3D audio for headphones ([Sound](#sound)) |
 
-**Surfel size** (0.5 to 2) grows or shrinks the surfel disks of the *Surfels* and
-*3DGS* renderers: small is crisper but can leave gaps, large is softer. **Animal
+**Surfel size** (0.5 to 2) grows or shrinks the surfel disks of the *Surfels*,
+*3DGS* and *Hybrid* renderers: small is crisper but can leave gaps, large is
+softer. **Animal
 fur** draws the coats of the animals; the low preset switches it off.
 
-**Renderer:** *Surfels* is the default. *3DGS* draws the same surfels with a
-transmittance composite and is slightly slower. *Voxels* raymarches the voxel
-world; it is about three times slower, and a lamp that should be dark can still
+**Renderer:** *Surfels* is the default. *3DGS* fades voxels with few neighbours
+into soft Gaussians and draws posts and rails as long splats along them; *Hybrid*
+has the same soft rims but keeps posts and rails as solid voxel faces. Both are
+slightly slower than *Surfels*, and changing to or from *3DGS* reloads the
+world. *Voxels* raymarches the voxel world; it is about three times slower, and a lamp that should be dark can still
 glow on one side there. The quality presets leave the renderer alone.
 
 If fullscreen shows no picture for two seconds (seen now and then on a
@@ -146,12 +150,14 @@ lighthouse and windmill by `tools/isle_nature.py`; the rucksack by
 
 Castaway plays recorded effects, quiet music and spoken lines: footsteps by
 surface, digging, doors and machines, waves, sheep, goats and gulls calling from
-where they stand, the creaking wind wheel, a radio transmission and the player's
+where they stand, the creaking wind wheel, the keeper's cassette and the player's
 remarks. Where each file comes from is listed in
 `scenery/LighthouseIsle/audio/CREDITS.md`.
 
-**Options > Sound:** music, effects and voice volume, and **3D audio
-(headphones)**. With 3D audio, sounds in the world are rendered binaurally with
+**Options > Sound:** music, effects and voice volume, the **music track** and
+**3D audio (headphones)**. *Automatic* plays the title theme in the menus, the
+exploring piece in play and the ending piece after the win; picking one of the
+three keeps it playing everywhere. With 3D audio, sounds in the world are rendered binaurally with
 measured head responses by the binauraliser of the
 [Spatial Audio Framework](https://github.com/leomccormack/Spatial_Audio_Framework)
 (the engine of the SPARTA binauraliser plug-in); switched off, they pan in

@@ -111,7 +111,7 @@
    "rot": 0.0,
    "rotX": 0.0,
    "rotZ": 0.0,
-   "enabled": true
+   "enabled": false
   },
   {
    "file": "isle_palms.vxw",
@@ -209,7 +209,7 @@
    "rot": 0.0,
    "rotX": 0.0,
    "rotZ": 0.0,
-   "enabled": true
+   "enabled": false
   },
   {
    "file": "isle_rowboat.vxw",

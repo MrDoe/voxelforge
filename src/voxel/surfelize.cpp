@@ -4,6 +4,7 @@
 #include <numeric>
 #include <core/log.hpp>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -594,6 +595,113 @@ inline void makeExactFace(Surfel& s, uint8_t mat, uint8_t tex)
     s.normal_rV.w = kSurfelExactFaceRadius;
     s.mat_ao.x = float(mat) + kSurfelExactFaceFlag;
     s.tan_aspect = glm::vec4(tangent, float(tex));
+}
+
+// The direction a stick runs in at this cell: the main axis of the thin object
+// cells joined to it within three steps. Zero where nothing is clearly longer
+// than the rest (a joint, a lone voxel).
+template <typename ObjectAt>
+glm::vec3 stickDirectionAt(ObjectAt objectAt, glm::vec3 cellCentre)
+{
+    constexpr int kReach = 3, kSide = 2 * kReach + 1;
+    std::array<uint8_t, kSide * kSide * kSide> seen {};
+    const auto at = [](glm::ivec3 c) {
+        return (c.x + kReach) + kSide * ((c.y + kReach) + kSide * (c.z + kReach));
+    };
+    std::vector<glm::ivec3> todo { glm::ivec3(0) }, cells;
+    seen[size_t(at(glm::ivec3(0)))] = 1;
+    while (!todo.empty()) {
+        const glm::ivec3 c = todo.back();
+        todo.pop_back();
+        cells.push_back(c);
+        for (int dz = -1; dz <= 1; ++dz)
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const glm::ivec3 q = c + glm::ivec3(dx, dy, dz);
+                    if (std::abs(q.x) > kReach || std::abs(q.y) > kReach ||
+                        std::abs(q.z) > kReach || seen[size_t(at(q))])
+                        continue;
+                    seen[size_t(at(q))] = 1;
+                    const glm::vec3 w = cellCentre + glm::vec3(q) * VOXEL;
+                    // only thin cells: a block the stick stands on must not
+                    // pull its direction sideways
+                    if (objectAt(w) && openPairsAt(objectAt, w) >= 1)
+                        todo.push_back(q);
+                }
+    }
+    glm::vec3 mean(0.0f);
+    for (const glm::ivec3& c : cells)
+        mean += glm::vec3(c);
+    mean /= float(cells.size());
+    glm::mat3 cov(0.0f);
+    for (const glm::ivec3& c : cells) {
+        const glm::vec3 d = glm::vec3(c) - mean;
+        cov += glm::outerProduct(d, d);
+    }
+    const float total = cov[0][0] + cov[1][1] + cov[2][2];
+    if (total < 1e-4f)
+        return glm::vec3(0.0f);
+    int widest = cov[1][1] > cov[0][0] ? 1 : 0;
+    if (cov[2][2] > cov[widest][widest])
+        widest = 2;
+    glm::vec3 v = cov[widest];
+    for (int i = 0; i < 16; ++i)
+        v = glm::normalize(cov * v);
+    const float main = glm::dot(v, cov * v);
+    return main > 2.0f * (total - main) ? v : glm::vec3(0.0f);
+}
+
+// Sizes of the long splats a 3DGS stick is made of (metres).
+// (widths chosen against the SVO reference: 0.056..0.084 were tried)
+constexpr float kStickAcross = 0.068f;    // half width: the face and a soft rim
+constexpr float kStickAlong = 0.12f;      // reaches into both neighbour cells
+constexpr float kStickAlongEnd = 0.09f;   // at a stick's end, shifted inward
+constexpr float kStickEndShift = 0.03f;
+constexpr float kStickCap = 0.072f;       // round: end faces and joints
+constexpr float kStickShared = 0.076f;    // half width where a face goes on
+
+// Turn a face entry into a splat lying along the stick: long where the stick
+// goes on, pulled back at its ends so it does not stick out into the air.
+template <typename ObjectAt>
+void makeStickSplat(Surfel& s, ObjectAt objectAt, glm::vec3 cellCentre, uint8_t tex)
+{
+    const glm::vec3 n(s.normal_rV);
+    const glm::vec3 dir = stickDirectionAt(objectAt, cellCentre);
+    const glm::vec3 flat = dir - n * glm::dot(dir, n);
+    glm::vec3 t = std::fabs(n.x) > 0.5f   ? glm::vec3(0.0f, 1.0f, 0.0f)
+                  : std::fabs(n.y) > 0.5f ? glm::vec3(0.0f, 0.0f, 1.0f)
+                                          : glm::vec3(1.0f, 0.0f, 0.0f);
+    float along = kStickCap, across = kStickCap, shift = 0.0f;
+    if (glm::length(flat) > 0.35f) {
+        t = glm::normalize(flat);
+        const glm::vec3 step = glm::round(t) * VOXEL;
+        const bool ahead = objectAt(cellCentre + step);
+        const bool behind = objectAt(cellCentre - step);
+        across = kStickAcross;
+        if (ahead && behind) {
+            along = kStickAlong;
+        } else if (ahead || behind) {
+            along = kStickAlongEnd;
+            shift = ahead ? kStickEndShift : -kStickEndShift;
+        } else {
+            along = kStickAcross;
+        }
+    }
+    // does the same face of the object go on sideways? (a two-wide post)
+    const glm::vec3 side = glm::round(glm::cross(n, t)) * VOXEL;
+    bool shared = false;
+    for (const float way : { -1.0f, 1.0f }) {
+        const glm::vec3 q = cellCentre + side * way;
+        shared = shared || (glm::dot(side, side) > 0.0f && objectAt(q) &&
+                            !objectAt(q + n * VOXEL));
+    }
+    if (shared)
+        across = std::max(across, kStickShared);
+    s.pos_rU = glm::vec4(glm::vec3(s.pos_rU) + t * shift, std::max(along, across));
+    s.normal_rV.w = across;
+    // a free edge gets one lone level (solid middle, soft rim); a shared one
+    // stays opaque so no seam opens between the two splats
+    s.tan_aspect = glm::vec4(t, float(tex) + (shared ? 0.0f : kSurfelLoneStep));
 }
 
 template <typename SolidAt>
@@ -1504,7 +1612,15 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
                         x, y, z, n);
                     sl.tan_aspect =
                         glm::vec4(tanOut, float(s.tex) + surfelLoneFraction(near));
-                    if (exact)
+                    if (exact && params.gaussianSticks)
+                        makeStickSplat(
+                            sl,
+                            [&](glm::vec3 q) {
+                                const auto c = field.sampleWorld(q);
+                                return c.obj && c.d <= 0.0f;
+                            },
+                            cellCentre, s.tex);
+                    else if (exact)
                         makeExactFace(sl, mat, s.tex);
                     surfels[i] = sl;
                     isObj[i] = s.obj ? 1 : 0;
@@ -2774,7 +2890,11 @@ void shadeCandidates(const ChunkStore& store, const std::vector<SurfelCand>& can
             cz, cd.n);
         sl.tan_aspect =
             glm::vec4(tanOut, float(cd.cell.tags) + surfelLoneFraction(near));
-        if (cd.exact)
+        if (cd.exact && params.gaussianSticks)
+            makeStickSplat(
+                sl, [&](glm::vec3 q) { return storeObjectAt(store, q); }, cd.pos,
+                cd.cell.tags);
+        else if (cd.exact)
             makeExactFace(sl, mat, cd.cell.tags);
         out[i] = sl;
     }

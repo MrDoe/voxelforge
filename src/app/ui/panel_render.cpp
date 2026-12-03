@@ -25,16 +25,27 @@ void App::drawPanelRender()
 
     if (groupHeader("render.backend", "BACKEND")) {
         if (ImGui::BeginTable("RendererButtons", 2, ImGuiTableFlags_SizingStretchSame)) {
-            const bool splats = m_renderMode == RenderMode::Splats;
-            if (actionButton("Gaussian surfels", splats, ImVec2(-1.0f, kUiRowH + 2.0f)))
-                m_renderMode = RenderMode::Splats;
+            struct Backend {
+                RenderMode mode;
+                const char* label;
+            };
             ImGui::TableNextColumn();
-            if (actionButton("SVO reference", !splats, ImVec2(-1.0f, kUiRowH + 2.0f)))
-                m_renderMode = RenderMode::Svo;
+            int column = 0;
+            for (const Backend& b : { Backend { RenderMode::Splats, "Gaussian surfels" },
+                                      Backend { RenderMode::Svo, "SVO reference" },
+                                      Backend { RenderMode::Dgs, "3DGS" },
+                                      Backend { RenderMode::Hybrid, "Hybrid" } }) {
+                if (column++)
+                    ImGui::TableNextColumn();
+                if (actionButton(b.label, m_renderMode == b.mode,
+                                 ImVec2(-1.0f, kUiRowH + 2.0f)) &&
+                    (!softRimMode(b.mode) || ensureOitTargets()))
+                    setRenderMode(b.mode);
+            }
             ImGui::EndTable();
         }
-        hintLine("Gaussian surfels are the production path; the SVO backend is "
-                 "the pixel reference.");
+        hintLine("3DGS fades lonely voxels out as soft Gaussians; Hybrid keeps "
+                 "one-voxel sticks solid. SVO is the pixel reference.");
         groupEnd();
     }
 
@@ -346,7 +357,7 @@ void App::drawPanelRender()
                                   "on the hamlet (inside the rerun noise floor). "
                                   "Rebuilds.");
             ImGui::EndDisabled();
-        } else if (m_renderMode == RenderMode::Dgs) {
+        } else if (softRimMode(m_renderMode)) {
             controlRow("3DGS edge softness", [&] {
                 ImGui::SetNextItemWidth(-1.0f);
                 ImGui::SliderFloat("##oitEdge", &m_oitEdgeOpacity, 0.0f, 1.0f,

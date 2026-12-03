@@ -22,6 +22,16 @@ menu toggle spatialAudio
 expect setting spatialAudio off
 wait 0.2
 expect music title
+# the player can pick the music; "auto" follows the game again
+menu track explore
+wait 0.2
+expect music explore
+menu track auto
+wait 0.2
+expect music title
+menu track win
+wait 0.2
+expect music win
 menu page picture
 wait 0.2
 expect setting fullscreen on
@@ -45,6 +55,18 @@ expect renderer surfels
 wait 0.3
 menu renderer 3dgs
 expect renderer 3dgs
+# 3DGS splats everything; hybrid draws one-voxel sticks as voxel faces
+settle
+expect faces none
+menu renderer hybrid
+expect renderer hybrid
+settle
+expect faces some
+wait 0.3
+menu renderer 3dgs
+expect renderer 3dgs
+settle
+expect faces none
 wait 0.3
 expect splatsize 1.00
 menu splatsize 1.40

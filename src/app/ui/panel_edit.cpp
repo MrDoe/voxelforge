@@ -34,7 +34,7 @@ void App::chooseEditMode(EditBrush mode)
         m_rotateHandle = TrackballHandle::None;
         if (!m_rotationStaged)
             m_rotateDy = m_rotateDx = m_rotateDz = 0.f;
-        m_renderMode = RenderMode::Splats;
+        setRenderMode(RenderMode::Splats);
         m_taaFirstFrame = true;
     } else if (mode == EditBrush::Move) {
         m_moveLayer = m_selectedLayer;

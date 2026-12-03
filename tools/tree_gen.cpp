@@ -29,8 +29,12 @@
 //
 // Usage:
 //   tree_gen [--seed N] [--out NAME] [--dry-run]
-// Writes assets/<NAME>.vxw (default hamlet_trees) and registers it in
-// assets/world.json.
+//   tree_gen --sites FILE (--out NAME | --preview FILE.vxw)
+// Writes <scenery>/<NAME>.vxw (default hamlet_trees) and registers it in the
+// scenery's world.json. With --sites, one tree grows per line of FILE
+// ("x z kind height crownRadius seed", metres; kinds below) instead of the
+// hamlet's stand; --preview writes the records to FILE.vxw and touches nothing
+// else.
 
 #include "voxel/common.hpp"
 #include "voxel/editable_world.hpp"
@@ -39,6 +43,7 @@
 
 #include <glm/glm.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -176,7 +181,71 @@ struct Species {
     float leafSize;    // leaf cluster radius, metres
     glm::vec3 wood { 108, 70, 42 };
     glm::vec3 leaf { 50, 102, 40 };
+    // island trees (--sites); the defaults keep the hamlet stand bit for bit
+    std::vector<glm::vec3> leafTones; // one per cluster, instead of `leaf`
+    float minLimb = 0.06f;  // thinnest limb radius, metres
+    float outerLeaves = 1.f; // share of the inner outer-crown nodes with leaves
+    int tipExtras = 2;      // further clusters around each branch tip
+    bool vary = true;       // jitter the dimensions per tree
+    bool leaves = true;
+    bool mound = false;     // a soil mound under the trunk, for slopes
 };
+
+// The island's kinds, at the size of the tree standing there now.
+Species islandSpecies(const std::string& kind, float height, float crown)
+{
+    Species s;
+    s.name = "island";
+    s.height = height;
+    s.coneShape = 0.0f;
+    s.influence = 1.1f;
+    s.kill = 0.30f;
+    s.step = 0.14f;
+    s.attractors = 650;
+    s.leafSize = 0.18f;
+    s.minLimb = 0.072f;
+    // sparse leaves: the branches are to be seen between the clusters
+    s.outerLeaves = 0.10f;
+    s.tipExtras = 1;
+    s.vary = false;
+    s.mound = true;
+    float trunk = 0.38f;
+    s.crownRad = std::clamp(crown, 1.0f, 1.9f);
+    s.baseRad = 0.22f;
+    const auto tones = [&](glm::vec3 wood, std::initializer_list<glm::vec3> leaf) {
+        s.wood = wood;
+        s.leafTones.assign(leaf.begin(), leaf.end());
+    };
+    if (kind == "banyan") {
+        trunk = 0.28f;
+        s.baseRad = 0.30f;
+        s.attractors = 900;
+        s.leafSize = 0.20f;
+        tones({ 88, 74, 56 }, { { 46, 104, 40 }, { 62, 126, 48 }, { 38, 90, 36 } });
+    } else if (kind == "beech") {
+        tones({ 126, 118, 104 }, { { 58, 112, 44 }, { 76, 132, 52 }, { 46, 96, 38 } });
+    } else if (kind == "birch") {
+        trunk = 0.45f;
+        s.baseRad = 0.14f;
+        s.leafSize = 0.15f;
+        tones({ 226, 222, 210 }, { { 96, 152, 60 }, { 118, 168, 70 }, { 80, 132, 52 } });
+    } else if (kind == "alder") {
+        trunk = 0.32f;
+        s.baseRad = 0.2f;
+        tones({ 100, 88, 70 }, { { 70, 120, 48 }, { 86, 136, 58 }, { 56, 104, 40 } });
+    } else if (kind == "dead") {
+        trunk = 0.34f;
+        s.attractors = 130;
+        s.influence = 1.4f;
+        s.kill = 0.36f;
+        s.leaves = false;
+        tones({ 118, 110, 98 }, {});
+    } else { // oak
+        tones({ 108, 76, 42 }, { { 56, 118, 44 }, { 72, 140, 52 }, { 44, 100, 38 } });
+    }
+    s.clearTrunk = height * trunk;
+    return s;
+}
 
 // Scatter attraction points through the species envelope. A conifer uses a
 // cone (widest low, narrowing to a spire); a broadleaf uses an ellipsoid crown
@@ -335,6 +404,7 @@ std::vector<VoxelRecord> buildTree(const Species& S0, float wx, float wz,
     // Per-tree variation: a stand of identical clones reads as a repeated
     // asset, so every dimension is jittered around the species norm.
     Species S = S0;
+    if (S.vary) {
     S.height *= rng.range(0.85f, 1.18f);
     S.clearTrunk *= rng.range(0.85f, 1.2f);
     S.crownRad *= rng.range(0.82f, 1.2f);
@@ -342,6 +412,10 @@ std::vector<VoxelRecord> buildTree(const Species& S0, float wx, float wz,
     S.leafSize *= rng.range(0.85f, 1.15f);
     S.leaf *= rng.range(0.85f, 1.12f);
     S.leaf.g *= rng.range(0.9f, 1.12f);
+    }
+    // the crown's leaf clusters reach above its top attraction points
+    if (!S0.vary)
+        S.height -= S.leafSize;
     std::vector<glm::vec3> att;
     seedAttractors(S, rng, att);
     std::vector<Node> nodes;
@@ -351,8 +425,10 @@ std::vector<VoxelRecord> buildTree(const Species& S0, float wx, float wz,
     const float H = S.height;
     const int span = int(S.crownRad / VOXEL) + 8;
     Grid gr;
-    gr.init(latticeOf(wx) - span, latticeOf(ground) - 2, latticeOf(wz) - span,
-            span * 2 + 1, int(H / VOXEL) + 8, span * 2 + 1);
+    const int below = S0.vary ? 2 : 4; // island trees sink a mound
+    gr.init(latticeOf(wx) - span, latticeOf(ground) - below, latticeOf(wz) - span,
+            span * 2 + 1, int(H / VOXEL) + below + 6 + (S0.vary ? 0 : 6),
+            span * 2 + 1);
     const glm::vec3 org(wx, ground, wz);
 
     // limbs
@@ -361,12 +437,12 @@ std::vector<VoxelRecord> buildTree(const Species& S0, float wx, float wz,
         if (nd.parent < 0)
             continue;
         const Node& pa = nodes[size_t(nd.parent)];
-        rasterCapsule(gr, org + pa.p, org + nd.p, std::max(pa.r, 0.06f),
-                      std::max(nd.r, 0.05f), 6, S.wood);
+        rasterCapsule(gr, org + pa.p, org + nd.p, std::max(pa.r, S.minLimb),
+                      std::max(nd.r, S.minLimb - 0.01f), 6, S.wood);
     }
 
     // foliage: clusters at the tips, sized by the local branch order
-    for (size_t n = 1; n < nodes.size(); ++n) {
+    for (size_t n = 1; S.leaves && n < nodes.size(); ++n) {
         bool tip = true;
         for (size_t m = 1; m < nodes.size(); ++m)
             if (nodes[m].parent == int(n)) {
@@ -381,6 +457,8 @@ std::vector<VoxelRecord> buildTree(const Species& S0, float wx, float wz,
         const bool outer = hFrac > 0.45f;
         if (!tip && !outer)
             continue;
+        if (!tip && S.outerLeaves < 1.f && rng.f() > S.outerLeaves)
+            continue;
         // clusters are centred ON the branch, offset only slightly, so they
         // never float free of it
         const float sz = S.leafSize * (tip ? rng.range(0.8f, 1.2f)
@@ -388,18 +466,61 @@ std::vector<VoxelRecord> buildTree(const Species& S0, float wx, float wz,
         const glm::vec3 c = org + nd.p + glm::vec3(rng.range(-0.05f, 0.05f),
                                                    rng.range(-0.02f, 0.12f),
                                                    rng.range(-0.05f, 0.05f));
-        rasterCluster(gr, c, glm::vec3(sz, sz * 0.8f, sz), rng, S.leaf, 0.28f);
+        const glm::vec3 tone =
+            S.leafTones.empty()
+                ? S.leaf
+                : S.leafTones[size_t(rng.irange(0, int(S.leafTones.size()) - 1))];
+        rasterCluster(gr, c, glm::vec3(sz, sz * 0.8f, sz), rng, tone, 0.28f);
         if (tip) {
-            const int extra = 2;
+            const int extra = S.tipExtras;
             for (int e = 0; e < extra; ++e) {
                 const float sz2 = sz * rng.range(0.6f, 0.9f);
                 const glm::vec3 off(rng.range(-sz * 0.7f, sz * 0.7f),
                                     rng.range(-sz * 0.3f, sz * 0.6f),
                                     rng.range(-sz * 0.7f, sz * 0.7f));
                 rasterCluster(gr, c + off, glm::vec3(sz2, sz2 * 0.8f, sz2), rng,
-                              S.leaf, 0.28f);
+                              tone, 0.28f);
             }
         }
+    }
+
+    if (S.mound) {
+        const int cx = latticeOf(wx) - gr.x0, cz = latticeOf(wz) - gr.z0;
+        const int base = latticeOf(ground) - gr.y0;
+        for (int dz = -4; dz <= 4; ++dz)
+            for (int dx = -4; dx <= 4; ++dx)
+                for (int dy = -2; dy <= 0; ++dy)
+                    if (dx * dx + dz * dz <= 16 &&
+                        !gr.isSolid(cx + dx, base + dy, cz + dz))
+                        gr.set(cx + dx, base + dy, cz + dz, 2, 86, 60, 34);
+    }
+
+    // ---- nothing may float: keep only what hangs together with the trunk's
+    // foot (cells touching by a face, an edge or a corner)
+    if (!S0.vary) {
+        std::vector<uint8_t> held(gr.solid.size(), 0);
+        std::vector<std::array<int, 3>> todo;
+        const int cx = latticeOf(wx) - gr.x0, cz = latticeOf(wz) - gr.z0;
+        for (int y = 0; y < gr.ny && todo.empty(); ++y)
+            if (gr.isSolid(cx, y, cz)) {
+                held[gr.idx(cx, y, cz)] = 1;
+                todo.push_back({ cx, y, cz });
+            }
+        while (!todo.empty()) {
+            const auto c = todo.back();
+            todo.pop_back();
+            for (int dz = -1; dz <= 1; ++dz)
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const int x = c[0] + dx, y = c[1] + dy, z = c[2] + dz;
+                        if (!gr.isSolid(x, y, z) || held[gr.idx(x, y, z)])
+                            continue;
+                        held[gr.idx(x, y, z)] = 1;
+                        todo.push_back({ x, y, z });
+                    }
+        }
+        for (size_t i = 0; i < gr.solid.size(); ++i)
+            gr.solid[i] = gr.solid[i] && held[i];
     }
 
     // ---- emit surface voxels only (solid with at least one air face)
@@ -438,8 +559,13 @@ int main(int argc, char** argv)
     uint64_t seed = 20260919ull;
     std::string outName = "hamlet_trees";
     bool dryRun = false;
+    std::string sitesFile, previewFile;
     for (int i = 1; i < argc; ++i) {
-        if (!std::strcmp(argv[i], "--seed") && i + 1 < argc)
+        if (!std::strcmp(argv[i], "--sites") && i + 1 < argc)
+            sitesFile = argv[++i];
+        else if (!std::strcmp(argv[i], "--preview") && i + 1 < argc)
+            previewFile = argv[++i];
+        else if (!std::strcmp(argv[i], "--seed") && i + 1 < argc)
             seed = std::strtoull(argv[++i], nullptr, 10);
         else if (!std::strcmp(argv[i], "--out") && i + 1 < argc)
             outName = argv[++i];
@@ -479,7 +605,25 @@ int main(int argc, char** argv)
     };
 
     std::vector<VoxelRecord> all;
-    for (size_t i = 0; i < sizeof(sites) / sizeof(sites[0]); ++i) {
+    if (!sitesFile.empty()) {
+        std::FILE* f = std::fopen(sitesFile.c_str(), "r");
+        if (!f) {
+            std::fprintf(stderr, "tree_gen: cannot read '%s'\n", sitesFile.c_str());
+            return 1;
+        }
+        float x = 0.f, z = 0.f, height = 0.f, crown = 0.f;
+        unsigned long long treeSeed = 0;
+        char kind[32] = {};
+        while (std::fscanf(f, "%f %f %31s %f %f %llu", &x, &z, kind, &height, &crown,
+                           &treeSeed) == 6) {
+            const Species sp = islandSpecies(kind, height, crown);
+            const std::vector<VoxelRecord> t = buildTree(sp, x, z, seed + treeSeed);
+            std::printf("  %-7s at (%.2f, %.2f): %zu voxels\n", kind, x, z, t.size());
+            all.insert(all.end(), t.begin(), t.end());
+        }
+        std::fclose(f);
+    }
+    for (size_t i = 0; sitesFile.empty() && i < sizeof(sites) / sizeof(sites[0]); ++i) {
         const Site& s = sites[i];
         std::vector<VoxelRecord> t =
             buildTree(*s.sp, s.x, s.z, seed + 0x1000ull * (i + 1));
@@ -490,6 +634,18 @@ int main(int argc, char** argv)
 
     if (dryRun) {
         std::printf("dry run: %zu voxels total\n", all.size());
+        return 0;
+    }
+    if (!previewFile.empty()) {
+        WorldFileData d;
+        d.meta = { WORLD, VOXEL, WATER_LEVEL, uint32_t(GRID_N), 8 };
+        d.voxels = all;
+        if (!worldfile::write(previewFile, d)) {
+            std::fprintf(stderr, "tree_gen: cannot write '%s'\n", previewFile.c_str());
+            return 1;
+        }
+        std::printf("tree_gen: preview of %zu voxels in %s\n", all.size(),
+                    previewFile.c_str());
         return 0;
     }
     EditableWorld ew(vf::voxel::scenery::root(), "tree_gen_scratch.vxw",

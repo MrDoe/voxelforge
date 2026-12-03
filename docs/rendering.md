@@ -33,6 +33,14 @@ and drawn last, over whatever lies behind it (`splat.frag`, pass 6). Disks under
 about 6 pixels wide stay solid, and the tail below 6 % opacity is not drawn. The
 "3DGS edge softness" slider scales the effect; 0 gives the splat frame.
 
+**One-voxel sticks** (posts, rails, braces) differ between the two modes that
+use these soft rims. `--mode hybrid` bakes them as exact voxel faces, as the
+splat mode does. `--mode 3dgs` bakes one long splat per exposed face instead
+(`makeStickSplat`): it lies along the stick (`stickDirectionAt`), is 0.068 m
+half-wide, reaches into the neighbouring cells, is pulled back at the stick's
+ends, and carries lone level 1; where the same face goes on sideways it is wider
+and fully opaque. Changing between these two bakes re-bakes the world.
+
 `VF_DGS_EDGE` selects the rule: `support` (default), `support+oit`, `oit` (the
 older order-independent transparency pass alone, about 9 ms more at
 2560 x 1600), `screen` or `both` (add a rim found in the image).
@@ -45,7 +53,7 @@ splat mode). Everything after the world pass is shared.
 
 | Step | What happens | Where |
 |---|---|---|
-| 1. World | **Splat** (default): rasterise one Gaussian disk per visible voxel face. The steps are GPU culling, a depth prepass, an opaque pass, and a blended edge band; then the water plane. **SVO** (`--mode svo`): a compute shader sphere-traces the octree for every pixel. **3DGS** (`--mode 3dgs`): the splat frame with soft rims on lonely disks (see [3DGS edges](#3dgs-edges)). | `splat_pass`, `svo_pass`, `oit_composite_pass` |
+| 1. World | **Splat** (default): rasterise one Gaussian disk per visible voxel face. The steps are GPU culling, a depth prepass, an opaque pass, and a blended edge band; then the water plane. **SVO** (`--mode svo`): a compute shader sphere-traces the octree for every pixel. **3DGS** (`--mode 3dgs`) and **hybrid** (`--mode hybrid`): the splat frame with soft rims on lonely disks (see [3DGS edges](#3dgs-edges)). | `splat_pass`, `svo_pass`, `oit_composite_pass` |
 | 2. Micro objects | separate fine-grained voxel worlds (or raster meshes), traced into the same G-buffer | `micro_svo_pass` |
 | 3. Fur and grass cards | translucent hair and blade cards, composited over the scene | `fur_pass` |
 | 4. Exposure and post | optional auto exposure; bloom, AgX tone map, selection and brush outlines | `exposure_pass`, `post_pass` |

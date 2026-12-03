@@ -137,9 +137,10 @@ void App::applyUiSettingsFromManifest(bool heavy)
             m = RenderMode::Svo;
         else if (u.backend == "dgs")
             m = RenderMode::Dgs;
+        else if (u.backend == "hybrid")
+            m = RenderMode::Hybrid;
         if (m != m_renderMode) {
-            m_renderMode = m;
-            m_taaFirstFrame = true;
+            setRenderMode(m);
             ++applied;
         }
     }

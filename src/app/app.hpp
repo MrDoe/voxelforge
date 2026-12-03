@@ -797,8 +797,24 @@ private:
     std::string m_manifestPath; // world.json path (for atlas reloads)
     // primary visibility renderer; SVO kept as the pixel reference;
     // Dgs = opt-in 3DGS-style weighted-blended OIT transmittance composite.
-    enum class RenderMode { Splats, Svo, Dgs };
+    //   Hybrid = as Dgs, with one-voxel sticks baked as solid voxel faces.
+    enum class RenderMode { Splats, Svo, Dgs, Hybrid };
     RenderMode m_renderMode = RenderMode::Splats;
+    // the modes that fade lone disks out (3DGS and hybrid)
+    static bool softRimMode(RenderMode m)
+    {
+        return m == RenderMode::Dgs || m == RenderMode::Hybrid;
+    }
+    // How one-voxel sticks are baked: voxel-face squares (surfels, hybrid),
+    // long splats along the stick (3DGS), or the old disks (VF_THIN_FACES=0;
+    // =1 forces the squares).
+    enum class StickStyle { Disks, Faces, Splats };
+    StickStyle stickStyleWanted() const;
+    // Switch the backend; the surfels are re-baked when the new one needs the
+    // other kind (a world reload, which keeps live edits).
+    void setRenderMode(RenderMode m);
+    StickStyle m_bakedStickStyle = StickStyle::Faces; // of the current surfel set
+    size_t m_exactFaceSurfels = 0; // voxel-face squares in the full bake
     vf::Image3D m_taaHistory[2];
     vf::Image3D m_taaResolved;
     // TAA is OFF by default (N re-enables it and forces a clean first frame).
@@ -1373,6 +1389,8 @@ public:
     // The light set the world derived last; game mode puts the torch over it.
     vf::voxel::LightUBO m_baseLights {};
     uint64_t m_baseLightsSerial = 0;
+    // the light list (m_baseLightsSerial) the indirect volume was derived from
+    uint64_t m_bounceSerial = 0;
     // Before the world loads: read game.json and the save slot. False = abort.
     bool initGame();
     // The frame slice that replaces camera, editor input and hotkeys.

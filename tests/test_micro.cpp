@@ -1519,6 +1519,29 @@ TEST_CASE("micro behaviour: only the moving kinds are recognised")
     CHECK(crab.radius == doctest::Approx(1.5f));
 }
 
+TEST_CASE("micro behaviour: the gait bob never overwrites the ground clamp")
+{
+    // The App's ground clamp accumulates its correction in `offset.y`. The
+    // gait bob is cosmetic and must NOT be assigned there: the old
+    // `offset.y = bob` wiped the accumulated lift every frame, so a walker
+    // authored above the terrain stayed floating (one frame's clamp step was
+    // undone by the next update()).
+    vf::voxel::MicroBehaviour b;
+    REQUIRE(b.configure("grazer 0.2 2 0.9"));
+    b.reset(glm::vec3(0.f), 0.f);
+    b.command = vf::voxel::MicroBehaviour::Command::Walk;
+    b.offset.y = -0.25f; // a clamp correction that must survive the walk
+    bool bobbed = false;
+    for (int i = 0; i < 30; ++i) {
+        b.update(1.0f / 60.f);
+        CHECK(b.offset.y == doctest::Approx(-0.25f));
+        CHECK(glm::length(b.bodyOffset) == doctest::Approx(0.f));
+        CHECK(b.renderOffset().y == doctest::Approx(b.offset.y + b.gaitBob));
+        bobbed = bobbed || std::abs(b.gaitBob) > 1e-5f;
+    }
+    CHECK(bobbed); // the bob is still part of the rendered pose
+}
+
 TEST_CASE("micro behaviour: a spinning object turns about its axis in place")
 {
     vf::voxel::MicroBehaviour b;

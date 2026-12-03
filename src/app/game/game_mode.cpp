@@ -397,12 +397,15 @@ void App::gameApply(const std::vector<vf::game::Effect>& effects)
 {
     using Kind = vf::game::Effect::Kind;
     GameRuntime& g = m_game;
-    bool sunChanged = false;
+    bool sunChanged = false, lampsChanged = false;
     for (const vf::game::Effect& e : effects) {
         switch (e.kind) {
         case Kind::Sound: g.audio.play(e.arg); break;
         case Kind::Message: gameMessage(e.arg); break;
-        case Kind::Light: gamePaintRegion(e.arg, true); break;
+        case Kind::Light:
+            gamePaintRegion(e.arg, true);
+            lampsChanged = true;
+            break;
         case Kind::Sun: sunChanged = true; break;
         case Kind::Win:
             g.winText = e.arg;
@@ -414,6 +417,10 @@ void App::gameApply(const std::vector<vf::game::Effect>& effects)
         }
     }
     gameSave();
+    if (lampsChanged) { // the bounced light of the lamps just switched on
+        vkDeviceWaitIdle(m_ctx.device());
+        uploadLightSources();
+    }
     // With a day clock the night simply comes on (advanceClock). Without one
     // the sun jumps, which rebuilds the world to rebake its shadows. Last: the
     // reload re-reads the overlay the effects above just queued.
@@ -770,7 +777,9 @@ void App::gameInitSettings()
     s.exposure = m_exposure;
     s.renderer = m_renderMode == RenderMode::Svo   ? vf::game::Renderer::Voxels
                  : m_renderMode == RenderMode::Dgs ? vf::game::Renderer::Gaussians
-                                                   : vf::game::Renderer::Surfels;
+                 : m_renderMode == RenderMode::Hybrid
+                     ? vf::game::Renderer::Hybrid
+                     : vf::game::Renderer::Surfels;
     s.splatSize = m_splatPass.radiusScale();
     s.furDensity = m_furPerCell;
     s.furLength = m_furLength;
@@ -802,16 +811,21 @@ void App::gameApplySettings()
     m_furOpacity = s.furOpacity;
     RenderMode mode = s.renderer == vf::game::Renderer::Voxels      ? RenderMode::Svo
                       : s.renderer == vf::game::Renderer::Gaussians ? RenderMode::Dgs
+                      : s.renderer == vf::game::Renderer::Hybrid    ? RenderMode::Hybrid
                                                                     : RenderMode::Splats;
     // 3DGS creates its render targets on first use (as the editor's F key does)
-    if (mode == RenderMode::Dgs && !ensureOitTargets()) {
+    if (softRimMode(mode) && !ensureOitTargets()) {
         spdlog::error("game: 3DGS is not available - using surfels");
         mode = RenderMode::Splats;
         g.settings.renderer = vf::game::Renderer::Surfels;
     }
     if (mode != m_renderMode) {
-        m_renderMode = mode;
-        m_taaFirstFrame = true;
+        setRenderMode(mode);
+        // the re-bake reloads the world: keep the progress, then wait for it
+        if (m_pendingWorldReload && g.worldReady) {
+            gameSave();
+            g.reloadPending = true;
+        }
     }
     // never for a run that nobody is looking at, or one with its own size
     if (!g.headless && !g.scripted && !m_args.windowed)
@@ -898,6 +912,10 @@ bool App::gameMenu(const std::string& action)
         g.settings.splatSize = std::clamp(v, vf::game::Settings::kMinSplatSize,
                                           vf::game::Settings::kMaxSplatSize);
         changed();
+    } else if (action.rfind("track ", 0) == 0 && at == GameScreen::Options) {
+        if (!g.settings.setMusicTrack(action.substr(6)))
+            return false;
+        changed();
     } else if (action.rfind("page ", 0) == 0 && at == GameScreen::Options) {
         g.showPage = action.substr(5);
     } else if (action.rfind("volume ", 0) == 0 && at == GameScreen::Options) {
@@ -948,13 +966,13 @@ void App::updateGame(float dt)
         std::error_code ec;
         if (!std::filesystem::exists(g.saveDir + "/" + vf::game::kEditsFile, ec))
             g.prepareWorld = true;
-        if (g.prepareWorld) {
+        if (g.prepareWorld)
             gamePrepareWorld();
-        } else {
-            // lamps lit in the save: the start-up light set may predate them
-            vkDeviceWaitIdle(m_ctx.device());
-            uploadLightSources();
-        }
+        // The start-up lights may predate the save's lamps (or the ones just
+        // painted dark): derive them, and the light that bounces from them, from
+        // the world as it is now. A paint alone leaves the bounce behind.
+        vkDeviceWaitIdle(m_ctx.device());
+        uploadLightSources();
         gameUpdateTorch();
         return;
     }

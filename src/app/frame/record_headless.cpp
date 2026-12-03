@@ -161,7 +161,7 @@ int App::recordHeadlessFrame(FrameSync& fr)
             profMark(3); // no photorealism in the studio
             profMark(4);
         } else {
-            if (m_renderMode == RenderMode::Splats || m_renderMode == RenderMode::Dgs) {
+            if (m_renderMode != RenderMode::Svo) {
 
                 // splat raster writes linear HDR + G-buffer
                 vf::transitionImage(fr.cmd, m_hdr.img, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -187,7 +187,7 @@ int App::recordHeadlessFrame(FrameSync& fr)
                                     VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
                                     VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT,
                                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
-                m_splatPass.setSoftRims(m_renderMode == RenderMode::Dgs &&
+                m_splatPass.setSoftRims(softRimMode(m_renderMode) &&
                                                  vf::dgsEdges().support
                                              ? m_oitEdgeOpacity
                                              : 0.0f);
@@ -197,7 +197,7 @@ int App::recordHeadlessFrame(FrameSync& fr)
                 // --mode 3dgs: accumulate all surfels into the OIT targets with
                 // no depth rejection, then composite into m_hdr. record()
                 // above already filled the G-buffer + depth for the FX chain.
-                if (m_renderMode == RenderMode::Dgs && vf::dgsEdges().oit) {
+                if (softRimMode(m_renderMode) && vf::dgsEdges().oit) {
                     const VkExtent2D shotExtent { m_offscreen.extent.width,
                                                   m_offscreen.extent.height };
                     auto toAtt = [&](VkImage img) {
@@ -523,7 +523,7 @@ int App::recordHeadlessFrame(FrameSync& fr)
             // A broken reveal blend reads as T ~ 1 everywhere (sky wash); a
             // broken accum blend reads as alpha ~ 0. These numbers pin which
             // half of the chain is wrong instead of guessing from a still.
-            if (m_renderMode == RenderMode::Dgs && vf::dgsEdges().oit &&
+            if (softRimMode(m_renderMode) && vf::dgsEdges().oit &&
                 getenv("VF_OIT_DUMP")) {
                 const uint32_t ow = m_offscreen.extent.width;
                 const uint32_t oh = m_offscreen.extent.height;

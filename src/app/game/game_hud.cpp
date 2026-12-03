@@ -303,7 +303,8 @@ void App::drawGameOptions()
         };
         for (const Choice& c : { Choice { vf::game::Renderer::Surfels, "Surfels" },
                                  Choice { vf::game::Renderer::Voxels, "Voxels" },
-                                 Choice { vf::game::Renderer::Gaussians, "3DGS" } }) {
+                                 Choice { vf::game::Renderer::Gaussians, "3DGS" },
+                                 Choice { vf::game::Renderer::Hybrid, "Hybrid" } }) {
             if (c.renderer != vf::game::Renderer::Surfels)
                 ImGui::SameLine();
             if (ImGui::RadioButton(c.label, g.settings.renderer == c.renderer)) {
@@ -396,6 +397,24 @@ void App::drawGameOptions()
                 vf::game::saveSettings(g.settingsFile, g.settings);
                 g.audio.play("click");
             }
+        }
+        ImGui::TextUnformatted("Music track");
+        const Row tracks[] = { { "auto", "Automatic (follows the game)" },
+                               { "title", "Title theme" },
+                               { "explore", "Exploring" },
+                               { "win", "Ending" } };
+        const char* chosen = tracks[0].label;
+        for (const Row& t : tracks)
+            if (g.settings.musicTrack == t.name)
+                chosen = t.label;
+        ImGui::SetNextItemWidth(-1.f);
+        if (ImGui::BeginCombo("##music-track", chosen)) {
+            for (const Row& t : tracks)
+                if (ImGui::Selectable(t.label, g.settings.musicTrack == t.name)) {
+                    g.audio.play("click");
+                    gameMenu(std::string("track ") + t.name);
+                }
+            ImGui::EndCombo();
         }
         ImGui::Spacing();
         check({ "spatialAudio", "3D audio (headphones)" });

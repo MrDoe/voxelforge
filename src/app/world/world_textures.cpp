@@ -100,6 +100,7 @@ void App::uploadIrradianceVolume(const vf::voxel::worldfile::LightUBO& lights)
 {
     constexpr int kN = vf::voxel::IrradianceVolume::kN;
     constexpr size_t kCells = size_t(kN) * size_t(kN) * size_t(kN);
+    m_bounceSerial = m_baseLightsSerial;
 
     if (m_irrImg.img == VK_NULL_HANDLE) {
         m_irrImg = vf::makeImage3D(m_ctx, uint32_t(kN), uint32_t(kN), uint32_t(kN),

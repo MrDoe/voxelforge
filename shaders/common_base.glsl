@@ -758,11 +758,20 @@ float waterHit(vec3 ro, vec3 rd, float tMax)
 // shader decides day, dusk or night from it. That keeps headless renders and
 // the interactive frame identical.
 //
-// smoothstep window: full day above y=0.06, full night below y=-0.14.
+// smoothstep window: full day above y=0.06, full night below y=-0.30.
 // 0.56 at the default 34 deg -> night = 0, so nothing changes for the gates.
+//
+// The night edge was -0.14 until the day clock made the twilight reachable.
+// At 18:25 (sun -6.5 deg, y = -0.113) that window read 0.95 night, so dusk
+// collapsed to near-black before a blue hour existed: a scene-check against
+// real dusk photographs measured luma 14..28 where the references sit at
+// 71..135. -0.30 puts full night at -17.5 deg, the end of nautical twilight.
+// Both pinned gates stay bit-identical: the day preset (34 deg, y = 0.56) is
+// above 0.06 under either window, and the night preset (-30 deg, y = -0.50)
+// is below both.
 float nightFactor()
 {
-    return 1.0 - smoothstep(-0.14, 0.06, kSunDir.y);
+    return 1.0 - smoothstep(-0.30, 0.06, kSunDir.y);
 }
 
 // Direct sun fades out as the sun sinks: below the horizon ndl is still
@@ -791,7 +800,7 @@ vec3 sunCol()
 //     to 1.0 at y = 0, which would have made the sky brighten as it set.
 //   * It may keep falling below the horizon with no night penalty, because
 //     applyNight REPLACES the sky outright once nightFactor() reaches 1 (y <=
-//     -0.14), so this factor has no effect on the moonlit night at all. That
+//     -0.30), so this factor has no effect on the moonlit night at all. That
 //     is what lets the ramp be monotonic instead of having to squeeze a
 //     recovery into the twilight band.
 // The floor is 0.36, not 0.50: AgX compresses hard, so a scene-space 0.60 at

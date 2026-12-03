@@ -39,11 +39,14 @@
   "props": [
     { "id": "backpack", "file": "micro/isle_backpack.vxw", "pos": [-23.1, 0.5, -17.2], "scale": 2, "yaw": 20 },
     { "id": "compass", "file": "micro/isle_compass.vxw", "pos": [-4.0, 2.05, -12.8], "scale": 2 },
-    { "id": "radio", "file": "micro/isle_radio.vxw", "pos": [-11.3, 2.38, -7.6], "scale": 2, "yaw": 180 },
+    // the keeper's cassette player (tools/isle_micro.py); the id stays "radio"
+    // so saved games keep their progress
+    { "id": "radio", "file": "micro/isle_cassette.vxw", "pos": [-11.3, 2.38, -7.6], "scale": 2, "yaw": 180 },
     { "id": "torch", "file": "micro/isle_torch.vxw", "pos": [-6.8, 2.5, -3.2], "scale": 2 },
     { "id": "gascan", "file": "micro/isle_gascan.vxw", "pos": [6.0, -0.58, -26.62], "scale": 2, "tilt": 90 },
     { "id": "cog", "file": "micro/isle_cog.vxw", "pos": [25.2, 1.32, 12.0] },
-    { "id": "genkey", "file": "micro/isle_genkey.vxw", "pos": [13.4, -0.28, -24.95], "scale": 2, "yaw": 35 },
+    // hidden in the bedroom above the barn, out of sight on the far side
+    { "id": "genkey", "file": "micro/isle_genkey.vxw", "pos": [-6.65, 7.1, -3.55], "scale": 1.25, "yaw": 90 },
     // on the desk in the bedroom above the barn (tools/isle_buildings.py)
     { "id": "note", "file": "micro/isle_note.vxw", "pos": [-9.32, 7.9, -0.74], "yaw": 15 }
   ],
@@ -101,21 +104,21 @@
       "id": "note", "prop": "note", "voice": "note", "name": "The keeper's note",
       "prompt": "Read the note",
       "message": "The keeper's note: the drive cog lies above the north-east shore.",
-      "note": "Whoever finds this: if the wind wheel stands still, that is my doing. The drive cog had cracked a tooth, so I took it out to file it where the evening light lasts longest, above the north-east shore. Then the storm broke and the sea came over the point. I ran for the boat and left the cog in the grass by the big tree there. Fit it back into the dynamo and the island has power again. The generator house is locked; my spare key lies by the driftwood on the south-east beach.   - E., lighthouse keeper"
+      "note": "Whoever finds this: if the wind wheel stands still, that is my doing. The drive cog had cracked a tooth, so I took it out to file it where the evening light lasts longest, above the north-east shore. Then the storm broke and the sea came over the point. I ran for the boat and left the cog in the grass by the big tree there. Fit it back into the dynamo and the island has power again. The generator house is locked; I hid my spare key here in the bedroom.   - E., lighthouse keeper"
     }
   ],
   "interactables": [
     {
       "id": "radio", "pos": [-11.3, 2.55, -7.6], "radius": 0.35,
-      "prompt": "Switch on the radio",
+      "prompt": "Play the cassette",
       "needs": ["done:windmill"],
       "missingVoice": "radio_dead",
-      "missing": "The radio stays dead. There is no power on the island.",
+      "missing": "The cassette player stays silent. There is no power on the island.",
       "effects": [
-        { "sound": "radio" },
+        { "sound": "click" },
         { "voice": "radio" },
         { "voice": "radio_reply" },
-        { "message": "\"...this is the supply ship off your island. We pass at nightfall. Light the great lamp and we will see you. It needs petrol for the starter: the keeper buried a can on the south beach, east of the jetty, under a red cross...\"" }
+        { "message": "The keeper's voice on the tape: \"For emergencies, I keep a spare can of fuel buried on the south beach, east of the jetty, under a red cross. The great lamp needs it to start.\"" }
       ]
     },
     {
@@ -123,7 +126,7 @@
       "prompt": "Unlock the generator house",
       "needs": ["item:genkey"],
       "missingVoice": "door_locked",
-      "missing": "Locked. A brass plate reads: SPARE KEY BY THE DRIFTWOOD, SOUTH-EAST BEACH.",
+      "missing": "Locked. A brass plate reads: SPARE KEY WHERE THE KEEPER SLEEPS, ABOVE THE BARN.",
       "effects": [
         { "sound": "unlock" },
         { "sound": "door" },
@@ -251,11 +254,11 @@
     { "text": "Follow the gravel path inland.", "until": "item:compass", "marker": [-4.0, 2.0, -12.8] },
     { "text": "It will be dark soon. Search the barn for a light.", "until": "item:torch", "marker": [-8.5, 2.5, -6.0] },
     { "text": "Someone slept above the barn. Look upstairs.", "until": "item:note", "marker": [-7.4, 3.0, -5.0] },
-    { "text": "Find the generator house key by the driftwood on the south-east beach.", "until": "item:genkey", "marker": [13.4, -0.25, -24.95] },
+    { "text": "The keeper hid the generator house key somewhere in the bedroom above the barn.", "until": "item:genkey", "marker": [-8.4, 7.6, -2.2] },
     { "text": "Find the windmill's drive cog above the north-east shore.", "until": "item:cog", "marker": [25.2, 1.32, 12.0] },
     { "text": "Unlock the generator house beside the windmill.", "until": "done:genhouse_door", "marker": [14.9, 3.5, -5.2] },
     { "text": "Fit the cog into the dynamo to bring back the power.", "until": "done:windmill", "marker": [12.5, 3.4, -5.2] },
-    { "text": "The power is back. Try the radio in the cottage.", "until": "done:radio", "marker": [-11.8, 2.4, -9.0] },
+    { "text": "The power is back. Play the cassette in the cottage.", "until": "done:radio", "marker": [-11.8, 2.4, -9.0] },
     { "text": "Dig up the petrol under the red cross on the south beach.", "until": "item:gascan", "marker": [6.0, -0.2, -26.45] },
     { "text": "Climb the lighthouse and start the great lamp.", "until": "done:generator", "marker": [27.05, 16.3, -4.0] }
   ]

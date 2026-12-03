@@ -114,7 +114,8 @@ imported walls.
 | Part | Method |
 |---|---|
 | terrain | `tools/isle_gen.cpp`, compiled standalone by `bake.sh` (not part of the CMake build) |
-| trees, palms, lighthouse, jetty, rocks, driftwood | procedural voxels from `tools/isle_nature.py` via `vf_mcp write_object`. Trees are split across `isle_forest` and `isle_jungle`, because one `write_object` call is capped at 200k voxels. |
+| palms, lighthouse, jetty, rocks, driftwood | procedural voxels from `tools/isle_nature.py` via `vf_mcp write_object` |
+| trees (`isle_forest`, `isle_jungle`) | grown by `tools/tree_gen.cpp` (space colonization: real branches, small leaf clusters) at the spots listed in `tools/isle_trees.txt`; `tools/isle_trees.py` runs it over the placeholders `isle_nature.py` writes, so run it after that |
 | furniture | procedural voxels from `tools/isle_interiors.py`, placed using the measured bounds of each imported building |
 | house, barn, sailing ship, rowboat | CC0 meshes by Quaternius, converted with `vf_mesh2vox` (`--shell` for anything with an interior). Sources are in `assets/models/isle_*.{obj,mtl}`, and licence details in `scenery/LighthouseIsle/meshes/LICENSE.txt`. `tools/fetch_isle_meshes.py` downloads them and `isle_meshes.sh` imports them. |
 | grass and ground cover | **never voxels.** Terrain materials 0 and 1 drive a shader-level grass layer (`applyFlora`), and photo cards handle ground cover. |

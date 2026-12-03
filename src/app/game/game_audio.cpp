@@ -142,7 +142,10 @@ void App::gameUpdateAudio(float dt)
         mix->setWorldLevel(playing || g.screen == GameScreen::Win ? 1.0f : 0.4f);
         mix->setSpeechPaused(g.screen == GameScreen::Paused ||
                              (g.screen == GameScreen::Options && !fromTitle));
-        const std::string piece = title ? "title" : g.state.won() ? "win" : "explore";
+        std::string piece = title ? "title" : g.state.won() ? "win" : "explore";
+        // the player's own choice, if the scenery has that piece
+        if (mix->has(kMusic + g.settings.musicTrack))
+            piece = g.settings.musicTrack;
         mix->music(mix->has(kMusic + piece) ? kMusic + piece : std::string());
 
         // surf is louder near the water

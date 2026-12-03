@@ -247,7 +247,8 @@ void App::drawSidebarFooter()
     ImGui::Separator();
     const float w = ImGui::GetContentRegionAvail().x;
     const char* mode = m_renderMode == RenderMode::Splats ? "SPLAT"
-                     : m_renderMode == RenderMode::Svo ? "SVO" : "3DGS";
+                     : m_renderMode == RenderMode::Svo ? "SVO"
+                     : m_renderMode == RenderMode::Dgs ? "3DGS" : "HYBRID";
 
     if (w < 90.0f) {                       // rail-only sidebar
         ImGui::Text("%.0f", m_lastFrameMs);
@@ -310,8 +311,11 @@ void App::drawSidebarFooter()
             ImGui::PopStyleColor();
         } else {
             ImGui::PushStyleColor(ImGuiCol_Text, kTextTertiary);
-            ImGui::Text("%s", m_renderMode == RenderMode::Splats
-                                  ? "Gaussian surfels" : "SVO reference");
+            ImGui::Text("%s",
+                        m_renderMode == RenderMode::Splats ? "Gaussian surfels"
+                        : m_renderMode == RenderMode::Svo  ? "SVO reference"
+                        : m_renderMode == RenderMode::Dgs  ? "3DGS"
+                                                           : "Hybrid");
             ImGui::PopStyleColor();
         }
         ImGui::TableSetColumnIndex(1);

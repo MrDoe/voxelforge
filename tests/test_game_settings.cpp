@@ -70,6 +70,24 @@ TEST_CASE("game settings: sound volumes are saved, bounded and left alone by pre
     CHECK(back.effectsVolume == 0.0f);
 }
 
+TEST_CASE("game settings: the music track can be chosen, is saved and kept by presets")
+{
+    Settings s;
+    CHECK(s.musicTrack == "auto"); // the game picks: title, explore, ending
+    CHECK(s.setMusicTrack("win"));
+    CHECK_FALSE(s.setMusicTrack("polka"));
+    CHECK(s.musicTrack == "win");
+    Settings back;
+    REQUIRE(back.fromJson(s.toJson()));
+    CHECK(back.musicTrack == "win");
+    back.apply(Preset::Low);
+    CHECK(back.musicTrack == "win");
+    REQUIRE(back.fromJson("{ \"musicTrack\": \"nonsense\" }"));
+    CHECK(back.musicTrack == "win");
+    CHECK(back.setMusicTrack("auto"));
+    CHECK(back.musicTrack == "auto");
+}
+
 TEST_CASE("game settings: a missing or damaged file leaves the values alone")
 {
     Settings s;
@@ -126,7 +144,7 @@ TEST_CASE("game settings: the quality presets step down from high to low")
     CHECK(s.exposure == doctest::Approx(1.3f));
 }
 
-TEST_CASE("game settings: the renderer is one of three, saved and kept by presets")
+TEST_CASE("game settings: the renderer is one of four, saved and kept by presets")
 {
     using vf::game::Renderer;
     Settings s;
@@ -146,6 +164,13 @@ TEST_CASE("game settings: the renderer is one of three, saved and kept by preset
     CHECK(back.renderer == Renderer::Voxels);
     REQUIRE(back.fromJson("{ \"renderer\": \"nope\" }"));
     CHECK(back.renderer == Renderer::Voxels);
+    // "hybrid": soft splats with one-voxel sticks drawn as voxel faces
+    REQUIRE(back.setRenderer("hybrid"));
+    CHECK(back.renderer == Renderer::Hybrid);
+    CHECK(std::string(vf::game::rendererName(Renderer::Hybrid)) == "hybrid");
+    Settings again;
+    REQUIRE(again.fromJson(back.toJson()));
+    CHECK(again.renderer == Renderer::Hybrid);
 }
 
 TEST_CASE("game settings: the splat size is saved, bounded and kept by presets")

@@ -49,3 +49,6 @@ scenery/*/bin/
 !/workspace/screenshots/.gitkeep
 # Dedicated in-app OpenCode session IDs are local state.
 .opencode/voxelforge_sessions.json
+
+# scene_check.py run artifacts
+.scene-check/

@@ -367,7 +367,14 @@ void MicroBehaviour::update(float dt)
     const glm::mat3 roll = axisRotation(glm::vec3(0, 0, 1), sway);
     const glm::mat3 tilt = axisRotation(glm::vec3(1, 0, 0), pitch);
     rot = yaw * roll * tilt;
-    offset.y = bob;
+    // The bob is COSMETIC: it lives in its own field, never in `offset.y`.
+    // `offset` is the locomotion channel the App's ground clamp accumulates
+    // in, and writing the per-frame bob there used to wipe the clamp's lift
+    // every frame - so an animal authored above the terrain stayed floating
+    // (the clamp could add at most one frame's 0.03 m before update() reset
+    // it). renderOffset() folds the bob back in, so the rendered pose is the
+    // same; only the ownership of the y channel changed.
+    gaitBob = bob;
 }
 
 void MicroBehaviour::pinPose(glm::vec3 offsetIn, float headingDeg,

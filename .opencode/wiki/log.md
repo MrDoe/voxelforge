@@ -7841,3 +7841,34 @@ are game.json-driven, not world.json layers) and updating `after.script`'s dig
 expectation from turf to sand — the wider beach changed that dig site's
 material. Night/water gate running; the visual group remains red in the same
 five checks that were red on HEAD before these changes.
+## [2026-11-29] revert | cottage loft / attic stair
+Rolled back the loft and attic-key experiment: the imported cottage has only
+~5.7 m of clear interior height and rotated (18 deg) walls, so an axis-aligned
+floor either protruded through the gable as a wooden deck or left <1.5 m of
+headroom at the stair opening. It also blocked the scripted route and failed
+game_check. `tools/isle_interiors.py` + `isle_interiors.vxw` restored from
+origin/master; attic-key prop/item and micro file removed. A real upper floor
+needs a rebuilt/raised roof, not another slab. [[concepts/house-loft]] now
+records the failed design as history.
+
+## [2026-11-29] ingest | floating animals: two coupled ground-clamp bugs
+LighthouseIsle's sheep/goats hovered 0.3-0.6 m above the grass. Measured with a
+temporary VF_TRACE_GROUND hook: `posedLowest` was ~0.06 m while the field base
+was ~2.4 m, and `VF_TRACE_BEHAVIOUR` offsets stayed at +0.03 m instead of
+descending. Two independent causes: (1) `MicroBehaviour::update()` assigned
+`offset.y = bob` every frame, erasing the clamp's accumulated correction; (2)
+the clamp converted its world-space AABB corners to the field's local frame
+before comparing them to the ANCHORED rig joints, so the nearest bone was
+arbitrary. Fix: the gait bob now lives in a dedicated `gaitBob` cosmetic field
+folded into `renderOffset()`, and the clamp keeps the corners in world metres.
+Added `tests/test_micro.cpp` case pinning the y-channel ownership; updated
+[[concepts/collision]]. Verification: headless `--shot` shows the sheep
+grounded; VF_TEST_COLLISION sunken frames on LighthouseIsle 894 -> 35.
+`test-game` is green (unit_game_tests + game_check). `test-micro` is red with
+five checks (vase shadowing urn, alpaca pixel count, three fur checks); an A/B
+against the same tree with ONLY this fix reversed reproduces the same five
+failures with near-identical numbers (23 vs 25 px, 709 vs 697 px, 15.57 vs
+15.56 detail, 14 px shift, 63115 vs 62758 glow px), so none is a regression.
+The collision gate's own remaining failures (hamlet alpaca authored
+`behaviour: "stop"`; isle crabs blocked by water) are pre-existing data
+issues, documented in [[concepts/collision]].

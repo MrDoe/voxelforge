@@ -3,9 +3,11 @@
 Voxelforge can draw the **same world** in two main ways. The default,
 `--mode splat`, rasterises one soft Gaussian disk (a *surfel*) per visible
 voxel face. The reference, `--mode svo`, sphere-traces the raw voxels through
-a sparse octree. **`F`** cycles between them, plus an experimental third
-mode, 3DGS (`--mode 3dgs`), which draws the same surfels as
-order-independent transparent Gaussians. Everything else — world layers, camera, sun, materials,
+a sparse octree. **`F`** cycles between them and two soft variants of the
+surfels: **3DGS** (`--mode 3dgs`), where voxels with few neighbours fade out as
+Gaussians and one-voxel sticks are long splats lying along the stick, and
+**hybrid** (`--mode hybrid`), with the same soft rims but the sticks drawn as
+solid voxel faces. Everything else — world layers, camera, sun, materials,
 post-processing, TAA, the photorealism chain — is shared, so the two modes are
 directly comparable frame for frame.
 
@@ -41,9 +43,10 @@ below isolates the same difference in five reproducible views.*
     --shot out.ppm --cam X Y Z TX TY TZ  # headless single frame, either mode
 ```
 
-Interactively, **`F`** cycles splat → SVO → 3DGS in place; **`N`** toggles TAA (shared
-by both). The switch is instantaneous — both backends read the same uploaded
-`GpuWorld` / surfel buffers and write the same HDR + G-buffer targets
+Interactively, **`F`** cycles splat → SVO → 3DGS → hybrid in place; **`N`**
+toggles TAA (shared by all). The switch is instantaneous, except into and out of
+3DGS, which re-bakes the surfels (a world reload that keeps live edits). The
+backends read the same uploaded `GpuWorld` / surfel buffers and write the same HDR + G-buffer targets
 (world pos + shading normal), so the
 TAA resolve, post pass and photorealism chain (SSR/SSAO/volfog/motion
 blur/DoF) run unchanged. See [Rendering & GPU contract](rendering.md) for the

@@ -1363,16 +1363,19 @@ void App::updateMicroBehaviours(float dt)
 
         // Pose-aware ground clamp: animate the bones FIRST so the clamp can
         // account for a swinging leg that dips below the rest bottom (the
-        // animal's feet must not sink into the terrain). The transforms are
-        // in the local frame and independent of the lift, so re-running
-        // animateBones after the clamp would be identical.
+        // animal's feet must not sink into the terrain). The bone transforms
+        // are in the ANCHORED frame and independent of the locomotion offset,
+        // so re-running animateBones after the clamp would be identical.
         b.animateBones();
-        // GROUND CLAMP. A walking animal must not sink into the terrain: lift
-        // the body until its lowest SOLID cell clears the highest ground under
-        // the footprint (the max at the four corners is what stops a slope
-        // swallowing the downhill edge). Lift-only on purpose: a dip is not a
-        // hole to fall into, and an object authored on a platform keeps the
-        // height the author gave it.
+        // GROUND CLAMP. A grazing animal stands on the terrain: bring its
+        // lowest SOLID cell to the highest ground under the footprint (the max
+        // at the four corners is what stops a slope swallowing the downhill
+        // edge). `followGround` walkers correct BOTH ways - an animal authored
+        // a little above the heightfield must settle onto it, not hover - and
+        // do so gently so a step in the terrain eases the body instead of
+        // snapping it. `offset.y` is the locomotion channel: it is NOT reset
+        // by the gait bob (which lives in `bodyOffset`), so this correction
+        // accumulates across frames.
         if (i < m_microFields.size() && i < m_microOccluders.size()) {
             const vf::voxel::MicroField& f = m_microFields[i];
             const vf::voxel::MicroOccluder& o = m_microOccluders[i];
@@ -1406,8 +1409,17 @@ void App::updateMicroBehaviours(float dt)
                                         lo.x + (cx ? (hi.x - lo.x) : 0.f),
                                         lo.y + (cy ? (hi.y - lo.y) : 0.f),
                                         lo.z + (cz ? (hi.z - lo.z) : 0.f));
-                                    // rest frame (local): subtract grid origin
-                                    c -= (o.worldOffset + f.origin);
+                                    // The rig's joints and the bone transforms
+                                    // are in the ANCHORED frame (the loader
+                                    // shifted the derived rig by worldOffset).
+                                    // `lo`/`hi` are already world metres, so
+                                    // keep them there: converting c back to
+                                    // the field's local frame made the
+                                    // nearest-bone test pick an arbitrary bone
+                                    // and posedLowest read ~0 instead of the
+                                    // animal's real base height - the clamp
+                                    // then "lifted" a walker that was already
+                                    // standing on the terrain.
                                     int bn = 0;
                                     float bd = 1e9f;
                                     for (int k = 0; k < (int)b.rig.bones.size(); ++k) {

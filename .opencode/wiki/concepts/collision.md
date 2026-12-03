@@ -94,15 +94,26 @@ The response lives in `App::updateMicroBehaviours`, **not** in
 3. if every retry is blocked, restore the pose and switch to `Graze`
    (`stateT = 0`) — the only state that cannot walk into the obstacle next
    frame;
-4. if it moved, lift-only **ground clamp**: `max` terrain height under the
-   footprint's four corners plus the centre, read from the CPU mirror of the
-   **shaded height texture** (`terrainTopAt`; `patchHeightTexture` keeps the
-   mirror in sync after every live stamp, so an added mound is ground the
-   animal climbs). One lookup per corner, and the same column tops the terrain
-   is shaded from. Raise `offset.y` until the lowest solid cell clears it by
-   0.002 m. Max-of-corners is what stops a slope swallowing the downhill edge;
-   lift-only keeps an authored platform height and never treats a dip as a
-   hole.
+4. if it moved, **ground clamp**: `max` terrain height under the footprint's
+   four corners plus the centre, read from the CPU mirror of the **shaded
+   height texture** (`terrainTopAt`; `patchHeightTexture` keeps the mirror in
+   sync after every live stamp, so an added mound is ground the animal
+   climbs). One lookup per corner, and the same column tops the terrain is
+   shaded from. Bring the lowest solid cell to that ground + 0.002 m.
+   Max-of-corners is what stops a slope swallowing the downhill edge. A
+   `grazer` configured with all three numbers (`speed radius stride`) sets
+   `followGround`, which corrects **both ways**, rate-limited to −0.02/+0.03 m
+   per frame: an animal authored above the heightfield settles onto it instead
+   of hovering. An unconfigured grazer (e.g. the hamlet alpaca, whose manifest
+   says `behaviour: "stop"`) keeps the old lift-only rule, so an authored
+   platform height survives.
+
+   Two invariants make the clamp work, both broken in the floating-animal bug
+   of 2026-11-29 (see Gotchas): the correction lives in `MicroBehaviour::offset.y`
+   and is **not** overwritten by the gait bob (which lives in the separate
+   `gaitBob` cosmetic channel folded into `renderOffset()`); and the pose-aware
+   bottom transforms AABB corners that are **already in the anchored frame**,
+   because the loader shifted the derived rig by `worldOffset`.
 
 A walker placed inside geometry is not special-cased yet: it grazes rather
 than escaping. The shipped alpaca starts clear, and the headless check would
@@ -137,6 +148,13 @@ collision check: PASS
 
 The moved distance is gait-dependent (0.45–0.65 m across rig revisions); the
 assertion is only that the walker *advanced*, so a frozen body still fails.
+**Current shipped state (2026-11-29):** `LakesideHamlet/world.json` gives the
+alpaca `behaviour: "stop"` plus a static `pose`, so this check legitimately
+logs `moved 0.00 m` / FAIL on the default scenery; the evidence block above is
+historical. On LighthouseIsle the 16 walkers run, but the shore crabs are
+blocked by the water rule (540 overlapping frames over 180 steps), so that
+gate is red for a different, pre-existing reason. Neither is caused by the
+ground-clamp fix.
 A run with **zero active walkers now FAILS** instead of passing vacuously —
 see the gotcha at the end of this page.
 
@@ -156,6 +174,23 @@ refuses a wall but not thin air.
 
 ## Gotchas
 
+- **The bob and the clamp must not share `offset.y` (2026-11-29 floating
+  sheep/goats on LighthouseIsle).** `MicroBehaviour::update()` used to end with
+  `offset.y = bob`, so the ground clamp's accumulated correction was erased
+  every frame: a clamp step of at most 0.03 m was added and immediately
+  overwritten by a ±4 mm bob. The animals rendered at their authored `pos.y`,
+  0.3–0.6 m above the terrain. The bob now lives in `gaitBob`, folded into
+  `renderOffset()`; the rendered pose is unchanged, but `offset.y` is purely
+  locomotion/clamp state. Pinned by `tests/test_micro.cpp` ("the gait bob
+  never overwrites the ground clamp").
+- **The pose-aware bottom is computed in the ANCHORED frame.** The loader
+  shifts the derived rig's joints by `worldOffset`; the clamp's AABB corners
+  are already world metres. Converting them back to the field's local frame
+  (the old `c -= origin + worldOffset`) made the nearest-bone test pick an
+  arbitrary bone and `posedLowest` read ≈0.06 m instead of the animal's real
+  base ≈2.4 m — the clamp then "lifted" an animal that was already standing.
+  Symptom: `VF_TRACE_BEHAVIOUR` offsets hovering at +0.03 m rather than
+  descending to the terrain delta.
 - **`cellAt().solid` is the runtime truth** (`sdfRaw <= 0`); `.obj` is the
   world-object flag. The camera blocks on all solid; the walker blocks only on
   `.obj`.

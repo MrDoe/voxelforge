@@ -570,6 +570,12 @@ one costs a whole turn, because the bad call is rejected before any work runs.
   alone. Do not widen the rule to sheets or to 2-3 thick rods: both were tried
   (2026-11-29) and turned the barn's ceilings and stairs into voxels, which the
   user rejected.
+  In 3DGS mode (`SurfelParams::gaussianSticks`, `--mode 3dgs`) the same cells
+  emit long splats along the stick instead (`makeStickSplat`: tangent from
+  `stickDirectionAt`, lone level 1, wider and opaque where the face goes on
+  sideways); `--mode hybrid` is the soft-rim renderer with the squares. A mode
+  change that needs the other bake goes through `App::setRenderMode`, never a
+  bare `m_renderMode =`.
   `VF_THIN_FACES=0` restores disks for an A/B. A face-expanded neighbour is
   never part of normal smoothing (its key holds a face, not the cell's
   direction), and both paths give non-exact face entries the thin footprint.

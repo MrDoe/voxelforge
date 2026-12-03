@@ -14,6 +14,12 @@ constexpr float kMaxFall = 20.0f;    // terminal speed (m/s)
 constexpr float kSwimSpeed = 0.6f;   // fraction of the walking speed
 constexpr float kSwimDepth = 1.25f;  // feet below the surface where one floats
 constexpr float kSkin = 0.001f;      // keeps cell centres off the box faces
+// The view's spring after a step: stiffer the faster one walks, so it trails by
+// about the same height; never further than these.
+constexpr float kViewStiffness = 8.0f; // per m/s of walking speed
+constexpr float kViewSlowest = 2.5f;   // m/s the stiffness is never below
+constexpr float kViewBelow = 0.45f;    // metres, climbing
+constexpr float kViewAbove = 0.45f;    // metres, descending
 
 // Move one axis by `d`; false (and no motion) when the target is blocked.
 bool tryAxis(const vf::voxel::SolidTest& solid, glm::vec3& pos, int axis, float d,
@@ -86,6 +92,7 @@ bool Player::unstick(const vf::voxel::SolidTest& solid, const PlayerParams& p,
         if (!boxBlocked(solid, q, p.radius, p.height)) {
             pos = q;
             vel = glm::vec3(0.f);
+            settleView();
             return true;
         }
     }
@@ -147,6 +154,7 @@ void Player::step(const vf::voxel::SolidTest& solid, const PlayerInput& in,
 
         // horizontal, one axis at a time so a wall leaves the other free
         const glm::vec3 before = pos;
+        const bool stood = onGround && !inWater;
         for (const int axis : { 0, 2 }) {
             const float d = vel[axis] * h;
             if (d == 0.f || tryAxis(solid, pos, axis, d, p))
@@ -183,6 +191,19 @@ void Player::step(const vf::voxel::SolidTest& solid, const PlayerInput& in,
                 onGround = true;
             }
             vel.y = 0.f;
+        }
+
+        // A step up or down while walking moves the body at once: leave the
+        // eye where it was and let a critically damped spring bring it along.
+        if (stood && onGround && !jumped && std::abs(pos.y - before.y) > 0.005f)
+            lift -= pos.y - before.y;
+        const float w = kViewStiffness *
+                        std::max(kViewSlowest, glm::length(glm::vec2(vel.x, vel.z)));
+        liftSpeed += (-w * w * lift - 2.f * w * liftSpeed) * h;
+        lift += liftSpeed * h;
+        if (lift < -kViewBelow || lift > kViewAbove) {
+            lift = std::clamp(lift, -kViewBelow, kViewAbove);
+            liftSpeed = 0.f;
         }
     }
 }

@@ -33,5 +33,5 @@ the project owner's paid account:
 ## Voices
 
 Synthesised with [CosyVoice 3](https://github.com/FunAudioLLM/CosyVoice) from
-short reference clips supplied by the project owner (player: "Jax", radio:
-"Mara"). The reference clips are not part of the repository.
+short reference clips supplied by the project owner (player: "Jax"; the
+keeper's cassette: "Mara"). The reference clips are not part of the repository.

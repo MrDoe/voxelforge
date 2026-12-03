@@ -132,23 +132,23 @@ void App::handleHotkeys(bool textCaptures, bool headlessRun)
             spdlog::info("tonemap look -> {}", m_tonemapLook);
         }
         if (edge(GLFW_KEY_F, hw)) {
-            // Splats -> SVO -> 3DGS -> Splats. The OIT mode is opt-in but once
-            // entered via F it behaves like a normal render mode.
-            if (m_renderMode == RenderMode::Splats)
-                m_renderMode = RenderMode::Svo;
-            else if (m_renderMode == RenderMode::Svo)
-                m_renderMode = RenderMode::Dgs;
-            else
-                m_renderMode = RenderMode::Splats;
-            // First entry into 3DGS creates the four OIT targets; every later
-            // F-cycle reuses them, so the default path pays nothing for them.
-            if (m_renderMode == RenderMode::Dgs && !ensureOitTargets()) {
+            // Splats -> SVO -> 3DGS -> hybrid -> Splats. The OIT targets are
+            // created on first use, so the default path pays nothing for them.
+            RenderMode next =
+                m_renderMode == RenderMode::Splats ? RenderMode::Svo
+                : m_renderMode == RenderMode::Svo  ? RenderMode::Dgs
+                : m_renderMode == RenderMode::Dgs  ? RenderMode::Hybrid
+                                                   : RenderMode::Splats;
+            if (softRimMode(next) && !ensureOitTargets()) {
                 spdlog::error("3dgs: OIT target creation failed - staying on splats");
-                m_renderMode = RenderMode::Splats;
+                next = RenderMode::Splats;
             }
+            setRenderMode(next);
             spdlog::info("render mode -> {}",
-                         m_renderMode == RenderMode::Splats ? "splats"
-                         : m_renderMode == RenderMode::Svo ? "svo" : "3dgs (OIT)");
+                         next == RenderMode::Splats ? "splats"
+                         : next == RenderMode::Svo  ? "svo"
+                         : next == RenderMode::Dgs  ? "3dgs"
+                                                    : "hybrid");
         }
         if (edge(GLFW_KEY_N, hw)) {
             m_taaEnabled = !m_taaEnabled;

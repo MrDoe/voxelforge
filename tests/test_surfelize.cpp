@@ -825,6 +825,66 @@ TEST_CASE("surfelize: a one-voxel-thick stick is exactly its voxel faces")
     }
 }
 
+TEST_CASE("surfelize: 3DGS sticks are long splats lying along the stick")
+{
+    SurfelParams p = appParams();
+    p.gaussianSticks = true;
+
+    // a post: eight cells up, one thick
+    const Cells post = boxCells({ 3, 0, 3 }, { 1, 8, 1 });
+    const SurfelSet set = buildSurfels(shapeField(post, 6), p);
+    CHECK(set.surfels.size() == 34); // one per exposed face, no extra disks
+    const float bottom = shapeCentre(3, 0, 3).y - 0.5f * VOXEL;
+    const float top = shapeCentre(3, 7, 3).y + 0.5f * VOXEL;
+    for (const Surfel& s : set.surfels) {
+        const glm::vec3 n(s.normal_rV), t(s.tan_aspect);
+        CHECK_FALSE(surfelIsExactFace(s.mat_ao.x));
+        // a mild lone level: solid middle, soft rim
+        CHECK(s.tan_aspect.w == doctest::Approx(kSurfelLoneStep));
+        if (std::fabs(n.y) > 0.5f) { // the end caps stay round and small
+            CHECK(s.pos_rU.w == s.normal_rV.w);
+            CHECK(s.pos_rU.w <= 0.075f);
+            continue;
+        }
+        CHECK(std::fabs(t.y) > 0.99f);   // long axis along the post
+        CHECK(s.normal_rV.w <= 0.07f);   // no wider than the face asks
+        CHECK(s.pos_rU.w >= 0.08f);
+        CHECK(s.pos_rU.w > 1.25f * s.normal_rV.w);
+        // and it does not stick out past the ends of the post
+        CHECK(s.pos_rU.y - s.pos_rU.w >= bottom - 0.025f);
+        CHECK(s.pos_rU.y + s.pos_rU.w <= top + 0.025f);
+    }
+
+    // two wide: where two splats share a face of the object they overlap and
+    // stay opaque, or a dark seam runs down the middle
+    const SurfelSet wide = buildSurfels(
+        shapeField(boxCells({ 2, 0, 3 }, { 2, 8, 1 }), 6), p);
+    int broad = 0;
+    for (const Surfel& s : wide.surfels) {
+        const glm::vec3 n(s.normal_rV);
+        if (std::fabs(n.z) < 0.5f)
+            continue;
+        ++broad;
+        CHECK(s.tan_aspect.w == 0.0f);
+        CHECK(s.normal_rV.w >= 0.072f);
+    }
+    CHECK(broad == 32);
+
+    // a diagonal brace: the splats on its flat sides lie along the diagonal
+    const SurfelSet brace = buildSurfels(shapeField(stairCells(1, 3, 1), 6), p);
+    int diagonal = 0, sides = 0;
+    for (const Surfel& s : brace.surfels) {
+        const glm::vec3 n(s.normal_rV), t(s.tan_aspect);
+        if (std::fabs(n.z) < 0.5f)
+            continue;
+        ++sides;
+        if (std::fabs(t.x) > 0.45f && std::fabs(t.y) > 0.45f)
+            ++diagonal;
+    }
+    CHECK(sides > 0);
+    CHECK(diagonal * 2 > sides);
+}
+
 TEST_CASE("surfelize: anything wider or thicker than a stick stays splats")
 {
     struct Shape { const char* name; Cells cells; };
@@ -1037,9 +1097,12 @@ TEST_CASE("surfelize: thin structures build the same surfels live as baked")
                          q(s.tan_aspect.x), q(s.tan_aspect.y), q(s.tan_aspect.z) });
         return out;
     };
+    for (const bool gaussian : { false, true })
     for (const Shape& shape : shapes) {
         CAPTURE(std::string(shape.name));
+        CAPTURE(gaussian);
         SurfelParams p = appParams();
+        p.gaussianSticks = gaussian;
         p.edgeFill = false; // bridges live in a separate list on the live path
         p.cornerFill = false;
         const SurfelSet baked = buildSurfels(shapeField(shape.cells, shape.mat), p);

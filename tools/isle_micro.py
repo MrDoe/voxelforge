@@ -183,6 +183,51 @@ def note():
     return c
 
 
+def cassette():
+    """An old portable cassette player, front towards +Z: speaker slats on the
+    left, a cassette behind its window with two reels, knobs below, piano keys
+    on top (the red one records) and a carrying handle."""
+    c = Cells(0.005)
+    shell, silver, dark = (66, 48, 36), (176, 170, 156), (34, 31, 28)
+    cream, red, glass = (210, 200, 172), (176, 44, 32), (40, 46, 52)
+
+    def box(lo, hi, rgb, seed, jitter=5):
+        c.fill(lo, hi, lambda p: all(lo[a] <= p[a] <= hi[a] for a in range(3)),
+               PLAIN, rgb, jitter, seed)
+
+    def disc(x, y, r, z0, z1, rgb, seed):
+        c.fill([x - r, y - r, z0], [x + r, y + r, z1],
+               lambda p: math.hypot(p[0] - x, p[1] - y) <= r and z0 <= p[2] <= z1,
+               PLAIN, rgb, 4, seed)
+
+    def body(p):  # rounded long edges
+        dx, dy = max(0.0, abs(p[0]) - 0.11), max(0.0, abs(p[1] - 0.07) - 0.06)
+        return math.hypot(dx, dy) <= 0.012 and abs(p[2]) <= 0.035
+
+    c.fill([-0.125, 0.0, -0.035], [0.125, 0.145, 0.035], body, PLAIN, shell, 7, 20)
+    box((-0.112, 0.012, 0.035), (0.112, 0.128, 0.040), silver, 21)       # face
+    for row in range(10):                                                # slats
+        y = 0.024 + 0.01 * row
+        box((-0.102, y, 0.040), (-0.022, y + 0.005, 0.045), dark, 22, 3)
+    box((-0.004, 0.052, 0.040), (0.104, 0.118, 0.045), glass, 23, 3)     # window
+    box((0.004, 0.058, 0.045), (0.096, 0.074, 0.050), (204, 146, 70), 24)  # label
+    for x in (0.026, 0.074):                                             # reels
+        disc(x, 0.093, 0.016, 0.045, 0.050, cream, 25)
+        disc(x, 0.093, 0.006, 0.050, 0.055, dark, 26)
+    for x in (0.022, 0.078):                                             # knobs
+        disc(x, 0.031, 0.011, 0.040, 0.052, dark, 27)
+        disc(x, 0.036, 0.003, 0.052, 0.057, silver, 28)
+    disc(0.050, 0.031, 0.004, 0.040, 0.047, red, 29)                     # lamp
+    for k in range(5):                                                   # keys
+        x = -0.004 + 0.022 * k
+        box((x, 0.145, -0.004), (x + 0.017, 0.157, 0.030),
+            red if k == 0 else cream, 30 + k)
+    for x in (-0.108, 0.100):                                            # handle
+        box((x, 0.140, -0.028), (x + 0.008, 0.182, -0.016), dark, 36, 3)
+    box((-0.108, 0.176, -0.028), (0.108, 0.188, -0.016), dark, 37, 3)
+    return c
+
+
 def lantern(lit=True, post=True):
     """An iron lantern on a short post: open sides, so the candle's flame shows.
     Without the post it sits straight on its foot (for the top of a pole)."""
@@ -402,6 +447,7 @@ OBJECTS = {
     "isle_windmill_rotor_broken": lambda: rotor(True),
     "isle_cog": cog,
     "isle_note": note,
+    "isle_cassette": cassette,
     "isle_lamp": lambda: lantern(True),
     "isle_lamp_off": lambda: lantern(False),
     "isle_lamp_jetty": lambda: lantern(True, post=False),

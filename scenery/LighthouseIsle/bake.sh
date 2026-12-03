@@ -52,5 +52,9 @@ python3 tools/isle_nature.py
 echo "== CC0 hero meshes (needs build/vf_mesh2vox from the shared build)"
 ./"$SCENERY"/isle_meshes.sh
 
+echo "== trees (grown over isle_nature's placeholders)"
+cmake --build build --target vf_trees vf_mcp
+python3 tools/isle_trees.py
+
 echo "== done. preview:"
 echo "   ./build/voxelforge --scenery LighthouseIsle"

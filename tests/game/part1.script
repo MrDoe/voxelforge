@@ -24,7 +24,7 @@ teleport -17.0 2.4 -15.0
 wait 0.8
 charge isle_goat_1 8
 
-# walls hide things: the radio from outside the cottage's east wall
+# walls hide things: the cassette player from outside the cottage's east wall
 teleport -9.3 2.55 -7.6
 wait 0.5
 lookat -11.3 2.55 -7.6
@@ -32,11 +32,11 @@ expect noprompt
 use
 expect noflag done:radio
 
-# without power the radio is dead
+# without power the cassette player is silent
 teleport -11.7 2.4 -8.5
 wait 0.5
 lookat -11.3 2.55 -7.6
-expect prompt radio
+expect prompt cassette
 use
 expect noflag done:radio
 expect voice radio_dead

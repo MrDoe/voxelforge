@@ -160,8 +160,8 @@ renderers where relevant:
   a correct night frame).
 - **`gbuffer_check.py`:** extra G-buffer outputs carry data but don't change
   the final image.
-- **`dgs_check.py`:** 3DGS mode changes only silhouette edge pixels; splat
-  and SVO output stays identical.
+- **`dgs_check.py`:** the soft-rim renderer (`--mode hybrid`) changes only
+  silhouette edge pixels; splat and SVO output stays identical.
 - **`micro_check.py`, `fur_check.py`:** micro objects render solid and in the
   right place; fur stays on the object, with a fixed pose and zero noise
   floor.

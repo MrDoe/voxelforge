@@ -215,7 +215,7 @@ void App::drawPanelWorld()
                 if (!m_rotationStaged)
                     m_rotateDy = m_rotateDx = m_rotateDz = 0.f;
                 m_taaFirstFrame = true;
-                m_renderMode = RenderMode::Splats; // live preview backend
+                setRenderMode(RenderMode::Splats); // live preview backend
             }
             ImGui::EndDisabled();
             if (selected->file == vf::voxel::EditableWorld::kFileName)

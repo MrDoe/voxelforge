@@ -172,6 +172,9 @@ struct SurfelParams {
     // times wider - so this is on everywhere; off only for tests of the disk
     // rules on small synthetic shapes.
     bool exactThinFaces = true;
+    // 3DGS: those faces are not squares but long splats lying along the stick
+    // (one per exposed face, solid in the middle, soft at the rim).
+    bool gaussianSticks = false;
     // Drop splats that no other splat reaches (they render as specks hanging
     // in space), UNLESS the cell is a genuinely single solid voxel in space -
     // a lone voxel IS meant to be visible. Requires the whole surfel set to be
