@@ -87,7 +87,8 @@ describe_image("build/shot.png",
 
 ## Related
 
+- `.opencode/skills/image-compare/SKILL.md` — the numeric side: `compare_images.py`
+  (stats / diff / masks / crops / side-by-side), noise-floor discipline, and the
+  game-vs-headless recipe.
 - `.opencode/skills/voxel-object/SKILL.md` — the authoring loop and
   `ascii_view.py`.
-- `tests/*.py` — the repo's own pixel-metric gates (`visual_check`,
-  `fog_check`, `ssao_check`, `live_edit_check`, `texture_check`).
