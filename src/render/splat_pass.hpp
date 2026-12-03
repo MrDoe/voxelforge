@@ -229,6 +229,7 @@ private:
     VkDescriptorPool m_pool = VK_NULL_HANDLE;
     VkDescriptorSet m_set = VK_NULL_HANDLE;
     VkPipeline m_skyPipe = VK_NULL_HANDLE;
+    VkPipeline m_skyFlatPipe = VK_NULL_HANDLE; // the same, for rendering without depth
     VkPipeline m_prepassPipe = VK_NULL_HANDLE;
     VkPipeline m_opaqueBasePipe = VK_NULL_HANDLE;
     // --mode 3dgs OIT pipelines: sky->backdrop (1 attachment) and the

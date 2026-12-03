@@ -1361,20 +1361,8 @@ void MicroSvoPass::record(VkCommandBuffer cmd, const RaymarchPush& push,
         // outcome is the nearest depth per pixel, which the rasterizer
         // resolves by comparison, not by arrival order.
         drawMeshWorlds(m_meshDepthPipeline);
-        {
-            VkMemoryBarrier2 mb { VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
-            mb.srcStageMask = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
-                              VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
-            mb.srcAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-            mb.dstStageMask = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
-                              VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
-            mb.dstAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-                               VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-            VkDependencyInfo di { VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
-            di.memoryBarrierCount = 1;
-            di.pMemoryBarriers = &mb;
-            vkCmdPipelineBarrier2(cmd, &di);
-        }
+        // No barrier between the two draws: depth tests and writes of one
+        // rendering happen in the order the draws were recorded.
         // SHADED pass, EQUAL against the prepass depth: only the fragment that
         // IS the nearest one survives, so a pixel has one writer and the
         // frame is deterministic even though `imageStore` is not gated by a
