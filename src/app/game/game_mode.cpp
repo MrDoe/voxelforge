@@ -438,6 +438,7 @@ void App::gameFindTargets()
     g.targetInteract.clear();
     g.prompt.clear();
     g.hint.clear();
+    g.targetDoor = -1;
     const glm::vec3 ro = m_camera.pos;
     const glm::vec3 rd = m_camera.forward();
     const float reach = g.data.reach;
@@ -474,6 +475,12 @@ void App::gameFindTargets()
     }
     if (!g.targetItem.empty())
         return;
+    g.targetDoor = aimedDoor(ro, rd, reach);
+    if (g.targetDoor >= 0) {
+        g.prompt = m_microBehaviours[size_t(g.targetDoor)].open ? "Close the door"
+                                                                 : "Open the door";
+        return;
+    }
     for (const vf::game::InteractDef& it : g.data.interactables) {
         if (g.state.has("done:" + it.id))
             continue;
@@ -527,7 +534,10 @@ void App::gameUse()
 {
     GameRuntime& g = m_game;
     std::vector<vf::game::Effect> effects;
-    if (!g.targetItem.empty()) {
+    if (g.targetItem.empty() && g.targetDoor >= 0) {
+        toggleDoor(g.targetDoor);
+        g.audio.play("barn_open");
+    } else if (!g.targetItem.empty()) {
         const std::string id = g.targetItem;
         if (!g.state.collect(g.data, id, effects))
             return;

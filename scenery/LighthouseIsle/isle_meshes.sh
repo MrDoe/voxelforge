@@ -45,6 +45,7 @@ echo "mesh layers + interiors imported into $(pwd)/scenery/LighthouseIsle"
 # (last: it sorts the shells by the materials left by the steps above)
 python3 tools/isle_building_textures.py
 python3 tools/isle_buildings.py
-# smooths the barn inside and adds its timber frame and furnishings
-python3 tools/isle_barn_detail.py
+# the timber barn (replaces the shell above) and the cottage moved clear of it;
+# its textures are committed (tools/isle_barn_textures.py made them)
+python3 tools/isle_barn.py
 python3 tools/isle_lanterns.py

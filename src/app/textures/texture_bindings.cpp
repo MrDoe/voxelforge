@@ -123,8 +123,11 @@ int App::grassCardLayerAt(float x, float z, int /*hintMat*/,
         // texture below poke through it, which is the "grass inside the barn"
         // bug. Reject only GROUND-LEVEL objects — a tree canopy metres above
         // is not enclosed ground and must not wipe out the meadow under it.
+        // The look upwards starts at this terrain cell, not at the hint: a
+        // floor flush with the ground lies below the hint where the ground is
+        // highest, and the blades came up through it.
         const int ceiling = std::min(latN - 1, top + 8); // ~0.8 m
-        for (int oy = top + 1; oy <= ceiling; ++oy) {
+        for (int oy = y + 1; oy <= ceiling; ++oy) {
             const auto above = store.cellAt(lx, oy, lz);
             if (above.solid && above.obj)
                 return -1;

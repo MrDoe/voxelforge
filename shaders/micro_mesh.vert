@@ -56,11 +56,11 @@ layout(location = 1) out vec3 vWorld; // the posed world point (m)
 layout(location = 2) flat out uint vWord;
 layout(location = 3) out float vAo;
 
-// Linear depth, in metres. The depth attachment is this pass's own (the main
-// backend's depth is not touched): it exists only so the mesh occludes ITSELF,
-// and the world/micro boundary stays the distance comparison against gpos that
-// the traced path already uses. A linear scale keeps the two trivially in step.
-const float kMeshDepthScale = 1.0 / 200.0;
+// The depth attachment is this pass's own (the main backend's depth is not
+// touched): it exists only so the mesh occludes ITSELF, and the world/micro
+// boundary stays the distance comparison against gpos that the traced path
+// already uses. kMeshNear is the near clip distance, in metres.
+const float kMeshNear = 0.02;
 
 void main()
 {
@@ -113,9 +113,11 @@ void main()
     const float yc = dot(d, pc.camUp.xyz);
     const float tanHalf = pc.a.x;
     const float aspect = pc.a.y;
-    const float zs = max(zc, 1e-4);
     // The exact inverse of the compute tracer's ray for this pixel, so the
-    // mesh lands on the same pixel a trace of the same surface would.
-    gl_Position = vec4((xc / zs) / (tanHalf * aspect), -(yc / zs) / tanHalf,
-                       zc * kMeshDepthScale, 1.0);
+    // mesh lands on the same pixel a trace of the same surface would. The
+    // HARDWARE divides by zc (it is w): dividing here made every attribute
+    // interpolate straight across the screen, which no one sees on triangles
+    // of a few millimetres and which smeared the barn's metres-long boards
+    // into stripes up close - with holes where a corner was behind the eye.
+    gl_Position = vec4(xc / (tanHalf * aspect), -yc / tanHalf, zc - kMeshNear, zc);
 }

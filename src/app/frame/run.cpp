@@ -361,10 +361,21 @@ int App::run(const Args& args)
             handleHotkeys(fx.textCaptures, fx.headlessRun);
         }
 
+        // F12 in game and editor alike. VF_TEST_SCREENSHOT=n takes one at
+        // frame n of an automated run.
+        const bool f12 = !fx.headlessRun &&
+                         glfwGetKey(m_window.handle(), GLFW_KEY_F12) == GLFW_PRESS;
+        if (f12 && !m_screenshotKey)
+            m_screenshotPending = true;
+        m_screenshotKey = f12;
+        if (const char* at = getenv("VF_TEST_SCREENSHOT");
+            at && m_frameIdx == uint64_t(atoi(at)))
+            m_screenshotPending = true;
+
         FrameSync& fr = waitFrameSlot();
         // VF_HUD_SHOT needs the interactive path (it draws the UI); in an
         // automated run that path renders into the unmapped window.
-        const int rc = fx.headlessRun && !fx.hudShotFrame
+        const int rc = fx.headlessRun && !fx.hudShotFrame && !m_screenshotPending
                            ? recordHeadlessFrame(fr)
                            : recordInteractiveFrame(fr, fx);
         if (rc == kFrameDone)

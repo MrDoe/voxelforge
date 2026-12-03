@@ -78,15 +78,15 @@ struct MicroWorld {
     vec4 arot1;
     vec4 arot2;
     vec4 apivot;
-    // The SKELETON: x = the bone count. The bones themselves follow, in the
+    // The SKELETON: x = the bone count while posed (0 in the rest pose). The bones themselves follow, in the
     // world table - their segments and joints never change, and the gait
     // rewrites only their rotations.
     vec4 bones;
     MicroBone bone[12];
 };
-layout(std140, set = 0, binding = 7) readonly uniform WorldTable {
-    MicroWorld uWorlds[32]; // = MAX_MICRO_WORLDS = kMicroMaxWorlds
-    ivec4 uWorldInfo; // x = world count, yzw = pad
+layout(std140, set = 0, binding = 7) readonly buffer WorldTable {
+    MicroWorld uWorlds[128]; // = MAX_MICRO_WORLDS = kMicroMaxWorlds
+    ivec4 uWorldInfo; // x = world count, y = finest voxel size (float bits)
 } wt;
 
 // ---- shared-model resources (same texture views the other passes use) ------
@@ -123,7 +123,7 @@ const uint kSolid = 0xFFFFFFFEu;
 const int BRICK_N = 8;
 const int BRICK_WORDS = BRICK_N * BRICK_N * BRICK_N * 2;
 const float kWaterLevel = -0.9;
-const int MAX_MICRO_WORLDS = 32;
+const int MAX_MICRO_WORLDS = 128;
 
 struct MBases {
     uint node;

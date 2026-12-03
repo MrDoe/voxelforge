@@ -10,6 +10,7 @@ are released under CC0 (public domain).
 |---|---|---|---|
 | `step_*`, `land_*`, `dig_*`, `cog_fit` | [Impact Sounds](https://kenney.nl/assets/impact-sounds) | Kenney | CC0 |
 | `pickup_*`, `key`, `unlock`, `door`, `creak_*` | [RPG Audio](https://kenney.nl/assets/rpg-audio) | Kenney | CC0 |
+| `barn_open`, `barn_shut` | slowed and mixed from `creak_1`, `land_1` and `click` | Kenney | CC0 |
 | `click` | [Interface Sounds](https://kenney.nl/assets/interface-sounds) | Kenney | CC0 |
 | `waves` | [Beach Ocean Waves](https://opengameart.org/content/beach-ocean-waves) | jasinski | CC0 |
 | `gull_*` | [Solo Seagull Sound Effects](https://opengameart.org/content/solo-seagull-sound-effects) | OpenGameArt | CC0 |

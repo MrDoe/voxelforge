@@ -37,8 +37,9 @@ std::vector<uint8_t> loadSpirv(const std::string& path)
 
 // Mirrors the std140 MicroWorld struct in micro_overlay.comp: geo, base, lo, hi
 // - four 16-byte slots per world. kMicroMaxWorlds is the shader's table size.
-// 32 rows are ~45 KB of uniform buffer; init() checks the device limit.
-constexpr int kMicroMaxWorlds = 32;
+// 128 rows are ~180 KB, past the 64 KB a uniform buffer may be limited to, so
+// the table is a storage buffer; init() checks the device limit.
+constexpr int kMicroMaxWorlds = 128;
 // One bone: the segment it occupies, and its CHAINED transform - a rigid
 // one (R*p + t), because the composition of two pivot-rotations is not a
 // pivot-rotation, and a child that turns about a rest joint while the parent
@@ -229,7 +230,10 @@ bool MicroSvoPass::setMicroWorlds(const std::vector<voxel::MicroWorld>& worlds)
         // The bones: their segments and joints (static) and the identity
         // rotation, which the gait then drives.
         const size_t kMaxBones = sizeof(row.bone) / sizeof(row.bone[0]);
-        row.bones[0] = float(std::min(s.rig.bones.size(), kMaxBones));
+        // [1] = bones the rig has, [0] = bones the shader evaluates: none until
+        // a pose moves one, so a lantern or a railing costs no skeleton maths.
+        row.bones[0] = 0.0f;
+        row.bones[1] = float(std::min(s.rig.bones.size(), kMaxBones));
         for (size_t bi = 0; bi < s.rig.bones.size() && bi < kMaxBones; ++bi) {
             const auto& b = s.rig.bones[bi];
             MicroBoneRow& br = row.bone[bi];
@@ -296,6 +300,11 @@ bool MicroSvoPass::setMicroWorlds(const std::vector<voxel::MicroWorld>& worlds)
             static_cast<uint8_t*>(m_worldTable.mapped) +
             sizeof(MicroWorldRow) * kMicroMaxWorlds);
         *count = int32_t(rows.size());
+        // the finest voxel size, which the shader needs at every pixel
+        float finest = 1e30f;
+        for (const MicroWorldRow& r : rows)
+            finest = std::min(finest, r.geo[0]);
+        std::memcpy(count + 1, &finest, sizeof(finest));
     }
 
     size_t totalBricks = 0;
@@ -348,9 +357,14 @@ void MicroSvoPass::setBoneRotations(size_t worldIndex,
         return;
     auto* rows = reinterpret_cast<MicroWorldRow*>(m_worldTable.mapped);
     MicroWorldRow& row = rows[worldIndex];
-    const int count = int(row.bones[0]);
+    const int count = int(row.bones[1]);
     if (count <= 0 || int(rot.size()) < count)
         return;
+    bool posed = false;
+    for (int i = 0; i < count; ++i)
+        posed = posed || rot[size_t(i)] != glm::mat3(1.0f) ||
+                (size_t(i) < xform.size() && xform[size_t(i)] != glm::vec3(0.0f));
+    row.bones[0] = posed ? float(count) : 0.0f;
     for (int i = 0; i < count; ++i) {
         const glm::mat3& R = rot[size_t(i)];
         MicroBoneRow& br = row.bone[i];
@@ -391,7 +405,8 @@ void MicroSvoPass::setBoneSegments(size_t worldIndex,
 }
 
 void MicroSvoPass::setWorldAnimation(size_t worldIndex, glm::vec3 offset, glm::mat3 R,
-                                     glm::vec3 pivot, bool active)
+                                     glm::vec3 pivot, bool active,
+                                     bool softSun)
 {
     if (!m_worldTable.mapped || worldIndex >= size_t(m_worldCount))
         return;
@@ -404,6 +419,7 @@ void MicroSvoPass::setWorldAnimation(size_t worldIndex, glm::vec3 offset, glm::m
     row.arot0[0] = R[0][0]; row.arot0[1] = R[0][1]; row.arot0[2] = R[0][2];
     row.arot1[0] = R[1][0]; row.arot1[1] = R[1][1]; row.arot1[2] = R[1][2];
     row.arot2[0] = R[2][0]; row.arot2[1] = R[2][1]; row.arot2[2] = R[2][2];
+    row.arot0[3] = softSun ? 1.0f : 0.0f;
     row.apivot[0] = pivot.x;
     row.apivot[1] = pivot.y;
     row.apivot[2] = pivot.z;
@@ -496,7 +512,7 @@ bool MicroSvoPass::init(const Context& ctx)
     for (uint32_t i = 1; i < 7; ++i)
         b[n++] = { i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, gfx, nullptr };
     // 7: per-world scale table.
-    b[n++] = { 7, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, gfx, nullptr };
+    b[n++] = { 7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, gfx, nullptr };
     // 10: the dense signed-distance fields (one byte per cell, all worlds
     // concatenated). Separate from the bricks so the field is continuous
     // across brick boundaries - see MicroWorld::field.
@@ -755,11 +771,11 @@ bool MicroSvoPass::init(const Context& ctx)
     }
 
     // Pool sizes cover every binding above: STORAGE_IMAGE 8/9/12/13/14/41 (6),
-    // STORAGE_BUFFER 1-6 + 10 + 11 (8), UNIFORM_BUFFER 7/23/25 (3),
+    // STORAGE_BUFFER 1-7 + 10 + 11 + 25 (10), UNIFORM_BUFFER 23 (2 sized),
     // COMBINED_IMAGE_SAMPLER 22/26 (2).
     VkDescriptorPoolSize sizes[4] = { { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 6 },
-                                       { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 9 },
-                                       { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3 },
+                                       { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 10 },
+                                       { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 },
                                        { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 } };
     VkDescriptorPoolCreateInfo pi { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
     pi.maxSets = 1;
@@ -780,22 +796,22 @@ bool MicroSvoPass::init(const Context& ctx)
         VkPhysicalDeviceProperties props {};
         vkGetPhysicalDeviceProperties(ctx.physicalDevice(), &props);
         const size_t need = sizeof(MicroWorldRow) * kMicroMaxWorlds + 16;
-        if (props.limits.maxUniformBufferRange < need) {
-            spdlog::error("micro: world table needs {} B of uniform range, the device "
+        if (props.limits.maxStorageBufferRange < need) {
+            spdlog::error("micro: world table needs {} B of storage range, the device "
                           "offers {}",
-                          need, props.limits.maxUniformBufferRange);
+                          need, props.limits.maxStorageBufferRange);
             return false;
         }
     }
     m_worldTable = makeBuffer(ctx, sizeof(MicroWorldRow) * kMicroMaxWorlds + 16,
-                              VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                              VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                               VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
     if (!m_worldTable.buf || !m_worldTable.mapped)
         return false;
     memset(m_worldTable.mapped, 0, sizeof(MicroWorldRow) * kMicroMaxWorlds + 16);
     VkDescriptorBufferInfo wtInfo { m_worldTable.buf, 0, VK_WHOLE_SIZE };
     VkWriteDescriptorSet wwt { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 7, 0,
-                               1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &wtInfo,
+                               1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &wtInfo,
                                nullptr };
     vkUpdateDescriptorSets(dev, 1, &wwt, 0, nullptr);
 

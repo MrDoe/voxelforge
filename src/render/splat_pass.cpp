@@ -2555,9 +2555,13 @@ void SplatPass::record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D
             int oc[2] = { (occlOn && m_hiz.img != VK_NULL_HANDLE) ? 1 : 0, m_hizNumMips };
             memcpy(m_occlBuf.mapped, oc, sizeof(oc));
         }
-        // host-written selection/planes/OcclParams -> compute reads
+        // host-written selection/planes/OcclParams -> compute reads. The cull
+        // also rewrites the draw commands the prepass has just drawn from, so
+        // it waits for those draws to have fetched them.
         VkMemoryBarrier2 hb { VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
-        hb.srcStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+        hb.srcStageMask = VK_PIPELINE_STAGE_2_HOST_BIT |
+                          VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT |
+                          VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
         hb.srcAccessMask = VK_ACCESS_2_HOST_WRITE_BIT;
         hb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
         hb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT |

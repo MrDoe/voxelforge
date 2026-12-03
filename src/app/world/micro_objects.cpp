@@ -12,6 +12,7 @@
 // pool, no live-edit overlay. A carve through the base world cannot disturb it,
 // and it cannot be resampled onto the world lattice by accident (guarded in
 // layered_world.cpp).
+#include "game/player.hpp"
 #include "app/app.hpp"
 
 #include "voxel/micro_mesh.hpp"
@@ -511,6 +512,8 @@ void App::loadMicroObjects()
             if (b.kind == vf::voxel::MicroBehaviour::Kind::Grazer) {
                 b.pivot = layerPivotWorld(oc.layerFile, b.pivot) ? b.pivot
                                                                  : oc.aabbMin;
+            } else if (b.kind == vf::voxel::MicroBehaviour::Kind::Hinge) {
+                b.pivot = glm::vec3(b.hinge.x, oc.aabbMin.y, b.hinge.y);
             } else {
                 // rotors and flyers turn about the middle of their cells
                 const vf::voxel::MicroField& f = m_microFields[i];
@@ -539,6 +542,8 @@ void App::loadMicroObjects()
             b.rot = was.rot;
             b.angle = was.angle;
             b.airTime = was.airTime;
+            b.open = was.open; // a door stays as it was left
+            b.swing = was.swing;
         }
         // A manifest-issued POSE (rigged movement) overrides the gait: the
         // bones hold the authored rotations.
@@ -1056,6 +1061,33 @@ const std::map<std::string, FreezePose>& freezePoses()
 
 } // namespace
 
+int App::aimedDoor(glm::vec3 ro, glm::vec3 rd, float reach)
+{
+    for (float t = 0.1f; t <= reach; t += 0.04f) {
+        const glm::vec3 p = ro + rd * t;
+        for (size_t i = 0; i < m_microBehaviours.size(); ++i)
+            if (m_microBehaviours[i].active &&
+                m_microBehaviours[i].kind == vf::voxel::MicroBehaviour::Kind::Hinge &&
+                microFieldSolidAt(i, p))
+                return int(i);
+        if (worldSolidAt(p))
+            break;
+    }
+    return -1;
+}
+
+void App::toggleDoor(int door)
+{
+    if (door < 0 || size_t(door) >= m_microBehaviours.size())
+        return;
+    const std::string group = m_microBehaviours[size_t(door)].group;
+    const bool open = !m_microBehaviours[size_t(door)].open;
+    for (vf::voxel::MicroBehaviour& b : m_microBehaviours)
+        if (b.active && b.kind == vf::voxel::MicroBehaviour::Kind::Hinge && b.group == group)
+            b.open = open;
+    spdlog::info("door '{}' {}", group, open ? "opening" : "closing");
+}
+
 void App::updateMicroBehaviours(float dt)
 {
     // VF_TRACE_BEHAVIOUR cost accounting: cumulative milliseconds per frame
@@ -1087,6 +1119,7 @@ void App::updateMicroBehaviours(float dt)
     // A behaviour is SUSPENDED while the user manipulates that object (a
     // staged move or a staged rotation): then the transform is the user's,
     // not the animal's.
+    std::string shut; // the door group heard falling shut this frame
     for (size_t i = 0; i < m_microBehaviours.size(); ++i) {
         vf::voxel::MicroBehaviour& b = m_microBehaviours[i];
         if (!b.active)
@@ -1152,10 +1185,30 @@ void App::updateMicroBehaviours(float dt)
 
         // A rotor or a flyer meets neither the ground nor obstacles.
         if (b.kind != vf::voxel::MicroBehaviour::Kind::Grazer) {
+            const float was = b.swing;
+            const glm::mat3 wasRot = b.rot;
             if (!frozen)
                 b.update(dt);
+            // a door waits rather than closing on the player
+            if (b.kind == vf::voxel::MicroBehaviour::Kind::Hinge && b.swing != was &&
+                m_game.active &&
+                vf::game::boxBlocked(
+                    [this, i](const glm::vec3& p) { return microFieldSolidAt(i, p); },
+                    m_game.player.pos, m_game.data.player.radius,
+                    m_game.data.player.height)) {
+                b.swing = was;
+                b.rot = wasRot;
+            }
+            // one thud for all the leaves that close together
+            if (b.kind == vf::voxel::MicroBehaviour::Kind::Hinge && m_game.active &&
+                was > 0.f && b.swing <= 0.f && b.group != shut) {
+                shut = b.group;
+                m_game.audio.play("barn_shut");
+            }
             b.animateBones();
-            m_microSvoPass.setWorldAnimation(i, b.offset, b.rot, b.pivot, true);
+            m_microSvoPass.setWorldAnimation(
+                i, b.offset, b.rot, b.pivot, true,
+                b.kind == vf::voxel::MicroBehaviour::Kind::Hinge);
             if (!b.boneRot.empty())
                 m_microSvoPass.setBoneRotations(i, b.boneRot, b.boneXform);
             if (fi >= 0)

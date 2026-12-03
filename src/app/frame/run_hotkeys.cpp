@@ -131,6 +131,9 @@ void App::handleHotkeys(bool textCaptures, bool headlessRun)
             m_tonemapLook = (m_tonemapLook + 1) % 3;
             spdlog::info("tonemap look -> {}", m_tonemapLook);
         }
+        // O: open or close the door the camera looks at (the game uses E)
+        if (edge(GLFW_KEY_O, hw) && !m_game.active)
+            toggleDoor(aimedDoor(m_camera.pos, m_camera.forward(), 6.0f));
         if (edge(GLFW_KEY_F, hw)) {
             // Splats -> SVO -> 3DGS -> hybrid -> Splats. The OIT targets are
             // created on first use, so the default path pays nothing for them.

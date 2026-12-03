@@ -3,7 +3,7 @@
 isle_forest -31.35 -6.65 alder 4.00 1.00 1
 isle_forest -23.65 -10.25 alder 3.40 1.03 2
 isle_forest -22.75 0.45 beech 5.60 1.51 3
-isle_forest -19.35 -6.95 beech 5.70 1.50 4
+# (the moved cottage stands here) isle_forest -19.35 -6.95 beech 5.70 1.50 4
 isle_forest -16.75 16.45 oak 5.00 1.12 5
 isle_forest -16.35 0.55 beech 4.90 1.49 6
 isle_forest -10.55 8.15 oak 3.80 1.24 7

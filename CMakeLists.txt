@@ -362,6 +362,7 @@ add_executable(voxelforge
     src/app/frame/record_fx.cpp
     src/app/frame/record_studio.cpp
     src/app/frame/selftest.cpp
+    src/app/frame/screenshot.cpp
     src/app/frame/profiler.cpp
     src/app/game/game_mode.cpp
     src/app/game/game_hud.cpp

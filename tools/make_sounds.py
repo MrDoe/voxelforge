@@ -46,6 +46,21 @@ def effect(src, dst, peak=-3.0, filters="", fade=0.02):
            "-sample_fmt", "s16", dst)
 
 
+def barn_doors(sfx):
+    """The barn's doors: a creak slowed and deepened for the swing, and for
+    shutting a deep thud with the latch falling after it."""
+    low = "asetrate=%d,aresample=%d" % (int(RATE * 0.66), RATE)
+    effect(os.path.join(sfx, "creak_1.flac"), os.path.join(sfx, "barn_open.flac"), -6.0,
+           filters=low, fade=0.1)
+    tmp = os.path.join(sfx, "barn_shut.mix.wav")
+    ffmpeg("-i", os.path.join(sfx, "land_1.flac"), "-i", os.path.join(sfx, "click.flac"),
+           "-filter_complex", "[0:a]asetrate=%d,aresample=%d[t];[1:a]adelay=90,volume=0.5[c];"
+           "[t][c]amix=inputs=2:duration=longest:normalize=0" % (int(RATE * 0.6), RATE),
+           "-ac", "1", tmp)
+    effect(tmp, os.path.join(sfx, "barn_shut.flac"), -5.0)
+    os.remove(tmp)
+
+
 def waves_loop(waves, dst):
     """The shore recordings joined into one seamless loop: neighbours are
     cross-faded, and the tail is folded onto the start."""
@@ -117,6 +132,7 @@ def main():
     for i in range(1, 4):
         effect(rpg("creak%d" % i), os.path.join(sfx, "creak_%d.flac" % i), -6.0)
     effect(impact("impactMetal_heavy", 0), os.path.join(sfx, "cog_fit.flac"), -4.0)
+    barn_doors(sfx)
     effect(ui("click_001"), os.path.join(sfx, "click.flac"), -10.0)
 
     for i in range(1, 5):

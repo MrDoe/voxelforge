@@ -34,7 +34,9 @@ struct MicroBehaviour {
     // WHAT KIND of motion. A grazer walks the ground and minds obstacles (all
     // of the above); a spinner turns about an axis through its centre (a
     // windmill rotor); a soarer circles in the air, flapping now and then.
-    enum class Kind { Grazer, Spin, Soar };
+    // A hinge is a door: it turns about an upright axis between shut and open
+    // when told to, and otherwise stays where it is.
+    enum class Kind { Grazer, Spin, Soar, Hinge };
     Kind kind = Kind::Grazer;
     glm::vec3 spinAxis { 0.f, 0.f, 1.f };
     float turnRate = 0.f;   // Spin: radians per second
@@ -42,6 +44,13 @@ struct MicroBehaviour {
     float startAngle = 0.f; // Soar: where on the circle it starts (rad)
     float angle = 0.f;      // Spin / Soar: the current turn (rad)
     float airTime = 0.f;    // Spin / Soar: seconds in motion
+
+    std::string group;              // Hinge: leaves of one group move together
+    glm::vec2 hinge { 0.f };        // Hinge: the axis (world x, z)
+    float openAngle = 0.f;          // Hinge: the turn when fully open (rad)
+    float swingSeconds = 1.2f;      // Hinge: from shut to open
+    float swing = 0.f;              // Hinge: 0 shut .. 1 open
+    bool open = false;              // Hinge: where it is heading
 
     bool rigid = false;        // no skeleton: the body moves as one piece
     bool followGround = false; // walks down slopes as well as up
@@ -51,6 +60,7 @@ struct MicroBehaviour {
     //   scuttle speed radius       (a small rigid walker, e.g. a crab)
     //   spin ax ay az degreesPerSecond
     //   soar radius speed [startDegrees]
+    //   hinge group x z openDegrees [seconds]  (a door; starts shut)
     // False when it names no motion performed here.
     bool configure(const std::string& spec);
 

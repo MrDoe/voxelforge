@@ -182,6 +182,16 @@ private:
     // because A/D/S mean different things in the two states.
     void drawHotkeyBar();
     bool runSelftest();
+    // F12 (frame/screenshot.cpp): copy the composed frame, then write it.
+    void recordScreenshotCopy(VkCommandBuffer cmd, VkImage image);
+    void saveScreenshot();
+    bool m_screenshotPending = false;
+    bool m_screenshotKey = false; // F12 held last turn
+    Buffer m_screenshotBuf {};
+    // --selftest, frame 30 on: the still picture, then a turn whose very first
+    // frame must already hold what the settled view holds (kFrameDone = go on).
+    int selftestStep();
+    std::vector<uint8_t> m_selftestTurn; // that first frame, rgba8
     void syncWorldLayerList();
     bool uploadTerrainTexture();
     bool uploadObjVolTexture();
@@ -320,6 +330,10 @@ private:
     // micro pass. Called once per frame. A walker is GROUND-CLAMPED to the
     // terrain and refuses a step into an object; see world/collision.cpp.
     void updateMicroBehaviours(float dt);
+    // The hinged door the ray meets first, or -1; and open/close it together
+    // with the other leaves of its group.
+    int aimedDoor(glm::vec3 ro, glm::vec3 rd, float reach);
+    void toggleDoor(int door);
     // Tell a micro object what to do: "run", "walk", "graze", "stop",
     // "auto". `file` is a manifest file ("micro/alpaca.vxw") or a layer
     // NAME ("alpaca"). This is how the AI drives an animal ("let the alpaca

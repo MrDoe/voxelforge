@@ -170,13 +170,13 @@ Scenery-wide keys beside `layers` (all optional):
 
 Micro-actor keys (`role: "micro"` only). A micro layer is a **separate SVO
 world**, so it never enters the record merge, `VoxelField` or `ChunkStore`:
-At most 32 micro objects can be visible at once, a game's props included.
+At most 128 micro objects can be visible at once, a game's props included.
 Only emissive cells with air next to them glow and cast light.
 
 | key | meaning |
 |---|---|
 | `file` | the layer's `.vxw` on its own fine lattice; the `.skin` side-car is its sibling (`micro/alpaca.vxw` → `micro/alpaca.skin`) |
-| `behaviour` | `""` (static), or an autonomous per-frame transform: `grazer [speed radius stride]` (walks, stops to graze), `scuttle speed radius` (a small rigid walker), `spin ax ay az degreesPerSecond`, `soar radius speed [startDegrees]` (circles in the air; the model faces `+Z`) |
+| `behaviour` | `""` (static), or an autonomous per-frame transform: `grazer [speed radius stride]` (walks, stops to graze), `scuttle speed radius` (a small rigid walker), `spin ax ay az degreesPerSecond`, `soar radius speed [startDegrees]` (circles in the air; the model faces `+Z`), `hinge group x z openDegrees [seconds]` (a door: turns about the upright axis at world x, z; starts shut; the game's use key, or O in the editor, moves every leaf of the group) |
 | `scale` | grows the object about its base centre (1.0 = authored size) |
 | `command` | `""`/`"auto"` \| `"walk"` \| `"run"` \| `"graze"` \| `"stop"`, applied at load; the AI's `set_behaviour` writes the same field at runtime |
 | `pose` | flat `(bone, rx, ry, rz)` degrees triplets applied to the rig at load; empty = rest pose |

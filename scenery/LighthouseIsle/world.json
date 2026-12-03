@@ -72,6 +72,48 @@
    "enabled": true
   },
   {
+   "file": "isle_barn_tree.vxw",
+   "role": "object",
+   "name": "isle_barn_tree",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "isle_barn_yard.vxw",
+   "role": "object",
+   "name": "isle_barn_yard",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "isle_barn_bushes.vxw",
+   "role": "object",
+   "name": "isle_barn_bushes",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
    "file": "landscape.vxw",
    "role": "landscape",
    "name": "landscape",
@@ -386,21 +428,6 @@
    "meshUp": "y"
   },
   {
-   "file": "micro/isle_lamp_barn.vxw",
-   "role": "micro",
-   "name": "isle_lamp_barn",
-   "pos": [
-    -6.85,
-    3.55,
-    -6.53
-   ],
-   "rot": 0.0,
-   "rotX": 0.0,
-   "rotZ": 0.0,
-   "enabled": true,
-   "scale": 2.0
-  },
-  {
    "file": "micro/isle_lamp_jetty.vxw",
    "role": "micro",
    "name": "isle_lamp_jetty",
@@ -420,7 +447,7 @@
    "role": "micro",
    "name": "isle_vase_house",
    "pos": [
-    -12.0,
+    -16.5,
     2.0,
     -10.5
    ],
@@ -801,6 +828,271 @@
    "rotZ": 0.0,
    "enabled": true,
    "behaviour": "soar 8.5 4.0 140"
+  },
+  {
+   "file": "micro/isle_barn_stair.vxw",
+   "role": "micro",
+   "name": "isle_barn_stair",
+   "pos": [
+    -7.4985,
+    2.6015,
+    -4.6335
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_stair.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/isle_barn_rails.vxw",
+   "role": "micro",
+   "name": "isle_barn_rails",
+   "pos": [
+    -7.9185,
+    3.9565,
+    -4.6185
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_rails.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/isle_barn_gallery.vxw",
+   "role": "micro",
+   "name": "isle_barn_gallery",
+   "pos": [
+    -11.4985,
+    5.4015,
+    -3.3785
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_gallery.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/isle_barn_loft.vxw",
+   "role": "micro",
+   "name": "isle_barn_loft",
+   "pos": [
+    -5.6385,
+    3.7515,
+    -5.4485
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_loft.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/isle_barn_eaves.vxw",
+   "role": "micro",
+   "name": "isle_barn_eaves",
+   "pos": [
+    -12.977,
+    6.1542,
+    -6.4481
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_eaves.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/isle_barn_joints.vxw",
+   "role": "micro",
+   "name": "isle_barn_joints",
+   "pos": [
+    -11.6985,
+    2.6833,
+    -6.1045
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_joints.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/isle_barn_stones.vxw",
+   "role": "micro",
+   "name": "isle_barn_stones",
+   "pos": [
+    -10.4225,
+    2.3494,
+    -7.4435
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_stones.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/isle_barn_fence_left.vxw",
+   "role": "micro",
+   "name": "isle_barn_fence_left",
+   "pos": [
+    -3.0585,
+    2.0515,
+    -4.2585
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_fence_left.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/isle_barn_fence_back.vxw",
+   "role": "micro",
+   "name": "isle_barn_fence_back",
+   "pos": [
+    -10.4585,
+    2.0515,
+    2.3415
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_fence_back.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/isle_barn_cabinet.vxw",
+   "role": "micro",
+   "name": "isle_barn_cabinet",
+   "pos": [
+    -7.62,
+    2.6,
+    -2.34
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "micro/isle_barn_chain.vxw",
+   "role": "micro",
+   "name": "isle_barn_chain",
+   "pos": [
+    -8.262,
+    5.03,
+    -2.212
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "micro/isle_barn_lantern_front.vxw",
+   "role": "micro",
+   "name": "isle_lamp_barn",
+   "pos": [
+    -5.439,
+    4.845,
+    -6.3885
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "micro/isle_barn_lantern_back.vxw",
+   "role": "micro",
+   "name": "isle_lamp_back",
+   "pos": [
+    -7.452,
+    4.11,
+    -0.728
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "micro/isle_barn_lantern_hall.vxw",
+   "role": "micro",
+   "name": "isle_lamp_hall",
+   "pos": [
+    -8.3925,
+    4.6925,
+    -2.3425
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "micro/isle_barn_door_left.vxw",
+   "role": "micro",
+   "name": "isle_barn_door_left",
+   "pos": [
+    -7.8885,
+    2.6215,
+    -5.9685
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_door_left.stl",
+   "meshUp": "y",
+   "behaviour": "hinge barn_front -6.510 -5.920 -100 1.4"
+  },
+  {
+   "file": "micro/isle_barn_door_right.vxw",
+   "role": "micro",
+   "name": "isle_barn_door_right",
+   "pos": [
+    -9.2885,
+    2.6215,
+    -5.9685
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_door_right.stl",
+   "meshUp": "y",
+   "behaviour": "hinge barn_front -9.290 -5.920 100 1.4"
+  },
+  {
+   "file": "micro/isle_barn_door_back.vxw",
+   "role": "micro",
+   "name": "isle_barn_door_back",
+   "pos": [
+    -8.8885,
+    2.6215,
+    -0.2185
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_door_back.stl",
+   "meshUp": "y",
+   "behaviour": "hinge barn_back -7.910 -0.100 100 1.4"
   }
  ],
  "wind": {
@@ -1091,6 +1383,63 @@
    "file": "textures/isle_lantern_iron.png",
    "mat": 45,
    "scale": 0.5
+  },
+  {
+   "file": "textures/isle_barn_plank.png",
+   "mat": 46,
+   "scale": 1.8
+  },
+  {
+   "file": "textures/isle_barn_log.png",
+   "mat": 47,
+   "scale": 1.8
+  },
+  {
+   "file": "textures/isle_barn_beam.png",
+   "mat": 48,
+   "scale": 1.6
+  },
+  {
+   "file": "textures/isle_barn_post.png",
+   "mat": 49,
+   "scale": 1.2
+  },
+  {
+   "file": "textures/isle_barn_warm_v.png",
+   "mat": 50,
+   "scale": 1.8
+  },
+  {
+   "file": "textures/isle_barn_warm_h.png",
+   "mat": 51,
+   "scale": 1.8
+  },
+  {
+   "file": "textures/isle_barn_floor.png",
+   "mat": 52,
+   "scale": 1.5
+  },
+  {
+   "file": "textures/isle_barn_rubble.png",
+   "mat": 53,
+   "scale": 1.1
+  },
+  {
+   "file": "textures/isle_barn_shingle.png",
+   "mat": 54,
+   "scale": 1.2
+  },
+  {
+   "file": "textures/isle_barn_rug.png",
+   "mat": 55,
+   "scale": 3.2
+  },
+  {
+   "file": "textures/isle_barn_glow.png",
+   "mat": 56,
+   "scale": 1.0,
+   "emissive": true,
+   "emissiveScale": 1.1
   }
  ],
  "ui": {

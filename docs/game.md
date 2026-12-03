@@ -28,6 +28,7 @@ in fullscreen.
 | `L` | torch, once you have one |
 | `Esc` | pause menu: resume, options, main menu, return to the start, new game, quit |
 | `F11` | fullscreen on or off |
+| `F12` | screenshot: a PNG in your pictures folder under `Voxelforge` (also works in the editor) |
 
 **Options** has three pages. Changes apply at once and are remembered.
 
@@ -150,7 +151,7 @@ These are scenery features, visible in the editor too.
   small rigid walker), `spin ax ay az degreesPerSecond`, or
   `soar radius speed startDegrees` (circles in the air, flapping now and then;
   the model faces `+Z` with its wings along `X`).
-- At most 32 micro objects can be visible, counting those of `world.json` and
+- At most 128 micro objects can be visible, counting those of `world.json` and
   the game's props.
 
 LighthouseIsle's own micro objects are written by `tools/isle_micro.py`

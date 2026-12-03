@@ -512,6 +512,9 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
                             VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE);
     }
 
+    if (m_screenshotPending)
+        recordScreenshotCopy(fr.cmd, m_swapchain.image(imgIdx));
+
     vf::transitionImage(fr.cmd, m_swapchain.image(imgIdx), VK_IMAGE_ASPECT_COLOR_BIT,
                         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                         VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
@@ -536,6 +539,8 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
     }
 
     if (getenv("VF_TRACE")) fprintf(stderr, "[f%llu] submitted\n", (unsigned long long)m_frameIdx);
+    if (m_screenshotPending)
+        saveScreenshot();
     VkPresentInfoKHR pi { VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
     pi.waitSemaphoreCount = 1;
     pi.pWaitSemaphores = &m_presentSems[imgIdx];

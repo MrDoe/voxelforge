@@ -1,6 +1,10 @@
 // --selftest: the sky probe and the frame-coverage acceptance, with no window
 // interaction.
 #include "app/app.hpp"
+#include "app/frame/frame.hpp"
+
+#include <algorithm>
+#include <cstdlib>
 
 #include <spdlog/spdlog.h>
 
@@ -83,6 +87,52 @@ bool App::runSelftest()
     }
     spdlog::info("selftest PASSED");
     return true;
+}
+
+// A turn must not show holes. The surfel cull compacts each frame's visible
+// list, and a pass that reads the list before this frame's cull has written it
+// draws the PREVIOUS view: on the first frame after a turn the sky then shows
+// through whatever entered at the side of the picture.
+int App::selftestStep()
+{
+    constexpr float kTurn = -0.35f; // radians, 20 degrees to the left
+    constexpr uint64_t kStill = 30, kFirst = 31, kSettled = 34;
+    if (m_frameIdx == kStill) {
+        if (!runSelftest())
+            return 1;
+        m_camera.yaw += kTurn;
+        return kFrameDone;
+    }
+    if (m_frameIdx != kFirst && m_frameIdx != kSettled)
+        return kFrameDone;
+    vkDeviceWaitIdle(m_ctx.device());
+    std::vector<uint8_t> pixels;
+    if (!vf::readbackImage2D(m_ctx, m_offscreen.img, m_offscreen.extent.width,
+                             m_offscreen.extent.height, pixels)) {
+        spdlog::error("selftest: readback failed");
+        return 1;
+    }
+    if (m_frameIdx == kFirst) {
+        m_selftestTurn = std::move(pixels);
+        return kFrameDone;
+    }
+    size_t changed = 0;
+    const size_t total = std::min(pixels.size(), m_selftestTurn.size()) / 4;
+    for (size_t i = 0; i < total; ++i)
+        for (int c = 0; c < 3; ++c)
+            if (std::abs(int(pixels[i * 4 + c]) - int(m_selftestTurn[i * 4 + c])) > 40) {
+                ++changed;
+                break;
+            }
+    const float ratio = total ? float(changed) / float(total) : 1.0f;
+    spdlog::info("selftest[turn]: first frame differs from the settled one in {:.2f}%",
+                 ratio * 100.0f);
+    // a stale list left 0.4% of this view see-through; a still view differs in 0
+    if (ratio > 0.001f) {
+        spdlog::error("selftest FAILED: the view is incomplete right after a turn");
+        return 1;
+    }
+    return 0;
 }
 
 } // namespace app

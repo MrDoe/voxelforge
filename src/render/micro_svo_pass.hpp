@@ -58,7 +58,7 @@ public:
     // transform is applied when it is sampled, so a walk costs no re-bake.
     // `active` clears it (the object is static again).
     void setWorldAnimation(size_t worldIndex, glm::vec3 offset, glm::mat3 R,
-                           glm::vec3 pivot, bool active);
+                           glm::vec3 pivot, bool active, bool softSun = false);
 
     // Rewrite the SKELETON's bone rotations of one micro world. The gait
     // drives them every frame; the segments and the joints stay as they were

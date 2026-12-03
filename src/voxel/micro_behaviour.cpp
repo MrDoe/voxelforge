@@ -120,6 +120,21 @@ bool MicroBehaviour::configure(const std::string& spec)
         turnRate = glm::radians(degrees);
         return true;
     }
+    if (word == "hinge") {
+        glm::vec2 at(0.f);
+        float degrees = 0.f, seconds = 0.f;
+        std::string name;
+        if (!(in >> name >> at.x >> at.y >> degrees))
+            return false;
+        if (in >> seconds && seconds > 0.f)
+            swingSeconds = seconds;
+        kind = Kind::Hinge;
+        group = name;
+        hinge = at;
+        openAngle = glm::radians(degrees);
+        rigid = true;
+        return true;
+    }
     if (word == "soar") {
         float r = 0.f, s = 0.f, start = 0.f;
         if (!(in >> r >> s) || !(r > 0.f) || !(s > 0.f))
@@ -138,6 +153,15 @@ void MicroBehaviour::updateAirborne(float dt)
 {
     constexpr float kTau = 6.28318531f;
     airTime += dt;
+    if (kind == Kind::Hinge) {
+        const float step = dt / swingSeconds;
+        swing = glm::clamp(swing + (open ? step : -step), 0.f, 1.f);
+        offset = glm::vec3(0.f);
+        // eased: a heavy leaf starts and stops gently
+        rot = axisRotation(glm::vec3(0.f, 1.f, 0.f),
+                           openAngle * swing * swing * (3.f - 2.f * swing));
+        return;
+    }
     if (kind == Kind::Spin) {
         angle = std::fmod(angle + turnRate * dt, kTau);
         offset = glm::vec3(0.f);

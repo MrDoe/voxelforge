@@ -85,7 +85,13 @@ void main()
         gl_Position = vec4(ndc, 0.5, 1.0);
         return;
     }
-    Surfel s = uSurfels[uCompact[gl_InstanceIndex]];
+    // The depth prepass and the coverage pass (PASS_MODE 3) draw BEFORE this
+    // frame's cull has written uCompact, so the list there still describes the
+    // previous view: they read the whole chunk run instead. Through the list
+    // they missed what a turn had just brought into view, and the EQUAL-tested
+    // base pass then left the sky showing through it for a frame.
+    const uint index = PASS_MODE == 3 ? uint(gl_InstanceIndex) : uCompact[gl_InstanceIndex];
+    Surfel s = uSurfels[index];
     vec3 c = s.pos_rU.xyz;
     vec3 n = normalize(s.normal_rV.xyz);
 

@@ -34,21 +34,32 @@
     { "mat": 41, "name": "wood", "sound": "wood" },
     { "mat": 42, "name": "wood", "sound": "wood" },
     { "mat": 43, "name": "wood", "sound": "wood" },
-    { "mat": 44, "name": "cloth", "sound": "grass" }
+    { "mat": 44, "name": "cloth", "sound": "grass" },
+    { "mat": 46, "name": "wood", "sound": "wood" },
+    { "mat": 47, "name": "wood", "sound": "wood" },
+    { "mat": 48, "name": "wood", "sound": "wood" },
+    { "mat": 49, "name": "wood", "sound": "wood" },
+    { "mat": 50, "name": "wood", "sound": "wood" },
+    { "mat": 51, "name": "wood", "sound": "wood" },
+    { "mat": 52, "name": "wood", "sound": "wood" },
+    { "mat": 53, "name": "stone", "sound": "stone" },
+    { "mat": 54, "name": "tiles", "sound": "stone" },
+    { "mat": 55, "name": "cloth", "sound": "grass" },
+    { "mat": 56, "name": "stone", "sound": "stone" }
   ],
   "props": [
     { "id": "backpack", "file": "micro/isle_backpack.vxw", "pos": [-23.1, 0.5, -17.2], "scale": 2, "yaw": 20 },
     { "id": "compass", "file": "micro/isle_compass.vxw", "pos": [-4.0, 2.05, -12.8], "scale": 2 },
     // the keeper's cassette player (tools/isle_micro.py); the id stays "radio"
     // so saved games keep their progress
-    { "id": "radio", "file": "micro/isle_cassette.vxw", "pos": [-11.3, 2.38, -7.6], "scale": 2, "yaw": 180 },
-    { "id": "torch", "file": "micro/isle_torch.vxw", "pos": [-6.8, 2.5, -3.2], "scale": 2 },
+    { "id": "radio", "file": "micro/isle_cassette.vxw", "pos": [-15.8, 2.38, -7.6], "scale": 2, "yaw": 180 },
+    { "id": "torch", "file": "micro/isle_torch.vxw", "pos": [-7.85, 2.65, -2.6], "scale": 2 },
     { "id": "gascan", "file": "micro/isle_gascan.vxw", "pos": [6.0, -0.58, -26.62], "scale": 2, "tilt": 90 },
     { "id": "cog", "file": "micro/isle_cog.vxw", "pos": [25.2, 1.32, 12.0] },
     // hidden in the bedroom above the barn, out of sight on the far side
-    { "id": "genkey", "file": "micro/isle_genkey.vxw", "pos": [-6.65, 7.1, -3.55], "scale": 1.25, "yaw": 90 },
+    { "id": "genkey", "file": "micro/isle_genkey.vxw", "pos": [-11.3, 5.42, -0.5], "scale": 1.25, "yaw": 90 },
     // on the desk in the bedroom above the barn (tools/isle_buildings.py)
-    { "id": "note", "file": "micro/isle_note.vxw", "pos": [-9.32, 7.9, -0.74], "yaw": 15 }
+    { "id": "note", "file": "micro/isle_note.vxw", "pos": [-8.3, 6.12, -0.65], "yaw": 15 }
   ],
   // The wind pump powers the island through the dynamo in the generator house.
   // Until its cog is fitted the wheel is broken and still, and every lamp is
@@ -57,7 +68,9 @@
     { "layer": "isle_windmill_rotor", "runsWhen": "done:windmill",
       "brokenFile": "micro/isle_windmill_rotor_broken.vxw" },
     { "layer": "isle_lamp", "runsWhen": "done:windmill", "brokenFile": "micro/isle_lamp_off.vxw" },
-    { "layer": "isle_lamp_barn", "runsWhen": "done:windmill", "brokenFile": "micro/isle_lamp_barn_off.vxw" },
+    { "layer": "isle_lamp_barn", "runsWhen": "done:windmill", "brokenFile": "micro/isle_barn_lantern_front_off.vxw" },
+    { "layer": "isle_lamp_back", "runsWhen": "done:windmill", "brokenFile": "micro/isle_barn_lantern_back_off.vxw" },
+    { "layer": "isle_lamp_hall", "runsWhen": "done:windmill", "brokenFile": "micro/isle_barn_lantern_hall_off.vxw" },
     { "layer": "isle_lamp_jetty", "runsWhen": "done:windmill", "brokenFile": "micro/isle_lamp_jetty_off.vxw" },
     { "layer": "isle_genhouse_door", "runsWhen": "done:genhouse_door",
       "brokenFile": "micro/isle_genhouse_door_closed.vxw" },
@@ -109,7 +122,7 @@
   ],
   "interactables": [
     {
-      "id": "radio", "pos": [-11.3, 2.55, -7.6], "radius": 0.35,
+      "id": "radio", "pos": [-15.8, 2.55, -7.6], "radius": 0.35,
       "prompt": "Play the cassette",
       "needs": ["done:windmill"],
       "missingVoice": "radio_dead",
@@ -171,9 +184,9 @@
   // until the game lights them. The great lamp and the stairwell lanterns take
   // their positions from tools/isle_nature.py lighthouse_info().
   "regions": [
-    { "id": "barn_lamp", "min": [-6.0, 3.2, -5.0], "max": [-5.8, 3.4, -4.8], "lit": 10, "unlit": 16 },
-    { "id": "attic_lamp", "min": [-8.75, 8.48, -3.65], "max": [-8.45, 8.74, -3.35], "lit": 10, "unlit": 16 },
-    { "id": "house_lamp", "min": [-13.7, 3.9, -6.1], "max": [-13.5, 4.1, -5.9], "lit": 10, "unlit": 16 },
+    { "id": "barn_lamp", "min": [-8.35, 4.75, -2.35], "max": [-8.15, 4.95, -2.05], "lit": 56, "unlit": 16 },
+    { "id": "attic_lamp", "min": [-9.4, 6.7, -0.5], "max": [-9.2, 6.9, -0.4], "lit": 56, "unlit": 16 },
+    { "id": "house_lamp", "min": [-18.2, 3.9, -6.1], "max": [-18.0, 4.1, -5.9], "lit": 10, "unlit": 16 },
     { "id": "beacon", "min": [26.63, 16.7, -5.37], "max": [27.47, 17.7, -4.53], "lit": 10, "unlit": 16 },
     { "id": "stair_low", "min": [25.36, 7.2, -6.16], "max": [25.76, 7.5, -5.76], "lit": 10, "unlit": 16 },
     { "id": "stair_mid", "min": [27.95, 10.8, -6.17], "max": [28.35, 11.1, -5.77], "lit": 10, "unlit": 16 },
@@ -208,6 +221,8 @@
       "key": ["audio/sfx/key.flac"],
       "unlock": ["audio/sfx/unlock.flac"],
       "door": ["audio/sfx/door.flac"],
+      "barn_open": ["audio/sfx/barn_open.flac"],
+      "barn_shut": ["audio/sfx/barn_shut.flac"],
       "cog_fit": ["audio/sfx/cog_fit.flac"],
       "click": ["audio/sfx/click.flac"],
       "creak": ["audio/sfx/creak_1.flac", "audio/sfx/creak_2.flac", "audio/sfx/creak_3.flac"],

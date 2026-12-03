@@ -408,8 +408,11 @@ int App::recordHeadlessFrame(FrameSync& fr)
         // shot's camera across every later shot produces a full-frame smear
         // that looks exactly like motion blur firing on a still scene.
         advancePrevCam();
-        if ((args.selftest) && m_frameIdx == 30)
-            return runSelftest() ? 0 : 1;
+        if (args.selftest && m_frameIdx >= 30) {
+            const int status = selftestStep();
+            if (status != kFrameDone)
+                return status;
+        }
         if (shotMode && m_frameIdx == 3) {
             vkDeviceWaitIdle(m_ctx.device());
             // The meter's value lives only on the GPU until the device is idle,

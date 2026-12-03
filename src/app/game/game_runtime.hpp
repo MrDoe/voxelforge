@@ -86,6 +86,7 @@ struct GameRuntime {
     vf::game::PresentWatch presentWatch;
     bool fullscreenRefused = false;
     // crosshair targets, refreshed every playing frame
+    int targetDoor = -1; // a hinged micro object under the view
     std::string targetItem, targetInteract, prompt;
     std::string hint; // why the thing in view cannot be taken yet
     std::string noteTitle, noteText; // the paper being read
