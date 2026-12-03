@@ -529,6 +529,8 @@ void SvoPass::destroy()
     if (!m_ctx)
         return;
     VkDevice dev = m_ctx->device();
+    if (m_lightsBuf.buf)
+        destroyBuffer(*m_ctx, m_lightsBuf);
     destroySsbo(m_grid);
     destroySsbo(m_childBase);
     destroySsbo(m_payload);

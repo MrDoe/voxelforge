@@ -777,9 +777,16 @@ void App::destroy()
     m_splatPass.destroy();
     m_taaPass.destroy();
     m_postPass.destroy();
-    m_expoPass.destroy();  // owns an SSBO + descriptors (the other FX passes'
-                            // destroy() calls are a pre-existing shutdown gap)
+    m_expoPass.destroy();
     m_oitPass.destroy();
+    m_microSvoPass.destroy();
+    m_furPass.destroy();
+    m_ssrPass.destroy();
+    m_ssaoPass.destroy();
+    m_volFogPass.destroy();
+    m_motionBlurPass.destroy();
+    m_dofPass.destroy();
+    m_envPass.destroy();
     if (m_profPool)
         vkDestroyQueryPool(m_ctx.device(), m_profPool, nullptr);
     vf::destroyImage3D(m_ctx, m_objVolImg);

@@ -2833,6 +2833,8 @@ void SplatPass::destroy()
         destroyBuffer(*m_ctx, m_planesBuf);
     if (m_occlBuf.buf)
         destroyBuffer(*m_ctx, m_occlBuf);
+    if (m_lightsBuf.buf)
+        destroyBuffer(*m_ctx, m_lightsBuf);
     // occlusion culling (Hi-Z depth pyramid)
     for (uint32_t i = 0; i < kMaxHiZMips; ++i)
         if (m_hizViews[i])
