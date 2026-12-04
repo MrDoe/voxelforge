@@ -9,7 +9,7 @@
 int gRenderFlags = 31;
 
 vec3 kSunDir = normalize(vec3(0.42, 0.78, 0.30)); // set from push in main()
-const vec3 kSunCol = vec3(1.00, 0.95, 0.84) * 1.35;
+const vec3 kSunCol = vec3(1.00, 0.86, 0.76) * 2.5;
 const vec3 kZenith = vec3(0.20, 0.36, 0.62);
 const vec3 kHorizon = vec3(0.72, 0.80, 0.90);
 // The palette's length, named on both sides (src/voxel/common.hpp has the

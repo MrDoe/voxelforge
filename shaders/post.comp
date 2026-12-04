@@ -54,6 +54,7 @@ layout(push_constant) uniform PC {
     vec4 b; // worldSize, voxelSize, gridN, frameIdx
     vec4 sunDir;
     vec4 misc; // x=renderFlags, y=animTime, z=tonemapLook, w=exposure
+    vec4 skyGain; // x = ui "skyHdrGain": HDR multiplier on background hits
 } pc;
 
 // 2D distance from `p` to the segment [a,b], in pixels. Degenerate segments
@@ -164,7 +165,7 @@ float localToneGain(ivec2 pix, ivec2 ext, vec3 centre, float expo)
     }
     // stops: toward middle grey (0.18), at most +0.7; hardly any dimming, so
     // sunlit surfaces keep the daylight balance of common_base.glsl
-    float stops = clamp((log2(0.18) - sum / total) * 0.3, -0.12, 0.7);
+    float stops = clamp((log2(0.18) - sum / total) * 0.3, -0.12, 0.45);
     return exp2(stops * day);
 #endif
 }
@@ -202,6 +203,17 @@ void main()
     }
     bloom /= max(totalW, 1e-3);
     hdr += bloom * 0.6; // bloom strength
+
+    // ui "skyHdrGain" (the trailing PC vec4, x only): an HDR multiplier on
+    // BACKGROUND hits, before the tone curve. The barn reference's sky reads
+    // ~200 luma against sub-100 geometry; the analytic sky cannot reach that
+    // on the shared exposure without lifting every surface with it, so sky
+    // pixels ride through AgX's shoulder with an authored gain instead. The
+    // default 1.0 is IEEE-exact: an absent field, every other scenery and the
+    // whole pre-feature history stay bit-identical. localToneGain still reads
+    // the unscaled HDR below - this is a grade, not a re-light.
+    if (hitType < 0.5)
+        hdr *= max(pc.skyGain.x, 0.0);
 
     // The meter returns LOG2 stops, so exp2 turns it into the linear multiplier
     // the scene-referred tone map wants. Applying it where the manual exposure

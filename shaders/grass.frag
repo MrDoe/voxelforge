@@ -69,7 +69,7 @@ void main()
     const float ao = mix(0.55, 1.05, vUV.y);
     // The photo carries its own colour; a per-card tone keeps clumps from
     // looking like clones. Material id feeds the composite's palette lookup.
-    const vec3 alb = tex.rgb * (0.82 + 0.36 * vCard.w);
+    const vec3 alb = tex.rgb * (0.92 + 0.36 * vCard.w); // barn look-match 2026-12-04
 
     oA = vec4(alpha, alpha * ndl, alpha * ao, alpha * vCard.z);
     oB = vec4(alpha * vWorld, 0.0);

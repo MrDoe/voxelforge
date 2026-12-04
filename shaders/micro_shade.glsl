@@ -713,7 +713,8 @@ vec3 shadeMicroLit(int w, vec3 p, vec3 occlP, vec3 n, vec3 rd, vec3 alb, vec2 rr
     float skyIbl = mix(1.0, 0.04, enclosed);
 
     float ndl = max(dot(n, kSunDir), 0.0);
-    vec3 amb = skyIrradiance(bent) * (0.28 + 0.30 * ao) * skyAmb * dayAmbient(enclosed);
+    vec3 amb = skyIrradiance(bent) * (0.12 + 0.14 * ao)
+               * (1.0 + 0.8 * clamp(n.y, 0.0, 1.0)) * skyAmb * dayAmbient(enclosed);
     amb += moonLight(n, ao) * skyAmb;
     vec3 irr = irradianceVolume(p);
     float fold = clamp(-n.y, 0.0, 1.0);
@@ -730,7 +731,7 @@ vec3 shadeMicroLit(int w, vec3 p, vec3 occlP, vec3 n, vec3 rd, vec3 alb, vec2 rr
     vec3 F = fresnelSchlick(vec3(f0b), vdh);
     float fAvg = clamp((F.r + F.g + F.b) / 3.0, 0.0, 1.0);
     vec3 spec = pbrSpec(n, V, kSunDir, vec3(f0b), rough);
-    vec3 ibl = iblContribution(n, V, vec3(f0b), rough) * (0.28 + 0.30 * ao) * skyIbl;
+    vec3 ibl = iblContribution(n, V, vec3(f0b), rough) * (0.12 + 0.14 * ao) * skyIbl;
     vec3 col = alb * (1.0 - fAvg) * (sunCol() * ndl * sh + amb + bounce + ibl) +
                spec * sunCol() * ndl * sh +
                spec * alb * 0.30 * sunCol() * sh;

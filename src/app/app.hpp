@@ -1034,6 +1034,7 @@ private:
     bool m_scenePreview = false;
     float m_animTime = 0.0f;
     int m_tonemapLook = 2;
+    float m_skyHdrGain = 1.0f; // ui "skyHdrGain": background-hit HDR (post pass)
     // bit0 AO,bit1 shadows,bit2 flora,bit3 water,bit4 outline,bit5 SSR,bit6 SSAO
     // SSR+SSAO on by default (measured: +0.65 ms @720p / +1.34 ms @1080p hero;
     // visual_check black-in-silhouette 0.15-0.32 % vs the 5 % gate). Bit 7 =

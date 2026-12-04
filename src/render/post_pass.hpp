@@ -18,7 +18,16 @@ public:
     // storage buffer at binding 4; bit 10 of the render flags decides whether
     // the shader actually uses it, so the off-state needs no dummy buffer.
     void setExposureBuffer(VkBuffer buf);
-    void record(VkCommandBuffer cmd, const RaymarchPush& push) const;
+    // The post pass's PC block is RaymarchPush plus one trailing vec4 whose x
+    // carries the ui "skyHdrGain" (background-hit HDR multiplier). The extra
+    // 16 B rides past every other pass's 128 B layout (the dof_pass /
+    // motion_blur_pass pattern); post.comp is the only reader.
+    struct PC {
+        RaymarchPush base;
+        glm::vec4 skyGain;
+    };
+    void record(VkCommandBuffer cmd, const RaymarchPush& push,
+                float skyHdrGain = 1.0f) const;
 
     void setSelection(const glm::vec4& sel) { m_selFeed = sel; }
     void setHover(const glm::vec4& hov) { m_hovFeed = hov; }

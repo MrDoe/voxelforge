@@ -2705,7 +2705,7 @@ struct Server {
         } else
             o << "ui: (none - controls are at startup/env defaults)\\n";
         o << "keys: renderFlags backend taa volFog motionBlur dof linearFx "
-            "autoExposure exposure tonemapLook ssaoStrength ssaoRadius "
+            "autoExposure exposure tonemapLook skyHdrGain ssaoStrength ssaoRadius "
             "ssaoBlur ssaoDebug splatRadius edgeBlend edgeShrink edgeFill "
             "edgeBridgeSize cornerFill lightBudget lightK camSpeed camPos "
             "camYaw camPitch camTargetX/Y/Z furEnabled furPerCell furLength furWidth furCurl "
@@ -2748,6 +2748,7 @@ struct Server {
         num("motionBlur", p.motionBlur); num("dof", p.dof);
         num("linearFx", p.linearFx); num("autoExposure", p.autoExposure);
         num("exposure", p.exposure); num("tonemapLook", p.tonemapLook);
+        num("skyHdrGain", p.skyHdrGain);
         num("ssaoStrength", p.ssaoStrength); num("ssaoRadius", p.ssaoRadius);
         num("ssaoBlur", p.ssaoBlur); num("ssaoDebug", p.ssaoDebug);
         num("splatRadius", p.splatRadius); num("edgeBlend", p.edgeBlend);
@@ -3635,7 +3636,7 @@ std::string toolSchemas()
           obj(""), false);
     entry("set_ui",
           "Patch sidebar UI settings: any of renderFlags, backend, taa, volFog, motionBlur, dof, "
-          "linearFx, autoExposure, exposure, tonemapLook, ssaoStrength, ssaoRadius, ssaoBlur, "
+          "linearFx, autoExposure, exposure, tonemapLook, skyHdrGain, ssaoStrength, ssaoRadius, ssaoBlur, "
           "ssaoDebug, splatRadius, edgeBlend, edgeShrink, edgeFill, edgeBridgeSize, cornerFill, "
           "lightBudget, lightK, camSpeed, camPos, camYaw, camPitch, camTarget:[x,y,z] "
           "(look-at POINT in metres; wins over camYaw/camPitch), furEnabled, furPerCell, "
@@ -3650,7 +3651,7 @@ std::string toolSchemas()
               "\"taa\":{\"type\":\"integer\"},\"volFog\":{\"type\":\"integer\"},"
               "\"motionBlur\":{\"type\":\"integer\"},\"dof\":{\"type\":\"integer\"},"
               "\"linearFx\":{\"type\":\"integer\"},\"autoExposure\":{\"type\":\"integer\"},"
-              "\"exposure\":{\"type\":\"number\"},\"tonemapLook\":{\"type\":\"integer\"},"
+              "\"exposure\":{\"type\":\"number\"},\"tonemapLook\":{\"type\":\"integer\"},\"skyHdrGain\":{\"type\":\"number\"},"
               "\"ssaoStrength\":{\"type\":\"number\"},\"ssaoRadius\":{\"type\":\"number\"},"
               "\"ssaoBlur\":{\"type\":\"integer\"},\"ssaoDebug\":{\"type\":\"integer\"},"
               "\"splatRadius\":{\"type\":\"number\"},\"edgeBlend\":{\"type\":\"number\"},"

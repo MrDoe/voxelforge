@@ -385,11 +385,11 @@ int App::recordHeadlessFrame(FrameSync& fr)
                 // then let the tone map spend the gain it derived.
                 if (m_autoExposure)
                     m_expoPass.record(fr.cmd, uint32_t(push.a.z), uint32_t(push.a.w), push);
-                m_postPass.record(fr.cmd, push);
+                m_postPass.record(fr.cmd, push, m_skyHdrGain);
             } else {
                 if (m_autoExposure)
                     m_expoPass.record(fr.cmd, uint32_t(push.a.z), uint32_t(push.a.w), push);
-                m_postPass.record(fr.cmd, push);
+                m_postPass.record(fr.cmd, push, m_skyHdrGain);
                 profMark(2);
                 // ---- photorealism passes (G/H/J/K/L toggles, shared helper) --
                 recordPhotorealism(fr.cmd, push);

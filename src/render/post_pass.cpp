@@ -39,7 +39,8 @@ bool PostPass::init(const Context& ctx)
     if (vkCreateDescriptorSetLayout(dev, &li, nullptr, &m_setLayout) != VK_SUCCESS)
         return false;
 
-    VkPushConstantRange pc { VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(RaymarchPush) };
+    VkPushConstantRange pc { VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                             sizeof(RaymarchPush) + sizeof(glm::vec4) };
     VkPipelineLayoutCreateInfo pli { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
     pli.setLayoutCount = 1;
     pli.pSetLayouts = &m_setLayout;
@@ -137,8 +138,13 @@ void PostPass::setExposureBuffer(VkBuffer buf)
     }
 }
 
-void PostPass::record(VkCommandBuffer cmd, const RaymarchPush& push) const
+void PostPass::record(VkCommandBuffer cmd, const RaymarchPush& push,
+                      float skyHdrGain) const
 {
+    static_assert(sizeof(PC) == sizeof(RaymarchPush) + 16);
+    PC pcData;
+    pcData.base = push;
+    pcData.skyGain = glm::vec4(skyHdrGain, 0.f, 0.f, 0.f);
     if (m_selection.mapped) {
         glm::vec4 feeds[8] = { m_selFeed, m_hovFeed, m_depthHit, m_depthFar,
                                m_depthNear, m_depthTint, m_boxLo, m_boxHi };
@@ -147,7 +153,8 @@ void PostPass::record(VkCommandBuffer cmd, const RaymarchPush& push) const
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_layout, 0, 1, &m_set, 0,
                             nullptr);
-    vkCmdPushConstants(cmd, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+    vkCmdPushConstants(cmd, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                       sizeof(pcData), &pcData);
     vkCmdDispatch(cmd, uint32_t(push.a.z + 7) / 8, uint32_t(push.a.w + 7) / 8, 1);
 }
 

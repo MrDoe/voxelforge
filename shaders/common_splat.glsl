@@ -241,7 +241,8 @@ vec3 shadeSurfel(vec3 p, vec3 rd, vec3 alb, vec2 rr, vec3 ro, vec3 n,
     // not move at all (19.9 / 21.1). The baked bent is therefore NOT the
     // surviving dark term, and the two backends' twins must stay
     // textually identical, so the bent stays.
-    vec3 amb = skyIrradiance(bent) * (0.28 + 0.30 * ao) * skyAmb * dayAmbient(enclosed);
+    vec3 amb = skyIrradiance(bent) * (0.12 + 0.14 * ao)
+               * (1.0 + 0.8 * clamp(n.y, 0.0, 1.0)) * skyAmb * dayAmbient(enclosed);
     // Moon takes over from the sun at night; scaled by skyAmb so a cave still
     // gets almost none of it (the lamp inside is what should read).
     amb += moonLight(n, ao) * skyAmb;
@@ -281,7 +282,7 @@ vec3 col = alb * (1.0 - fAvg) * (sunCol() * ndl * sh + amb + bounce)
               + spec * alb * 0.30 * sunCol() * sh; // albedo-scale multi-scatter compensation
 
     // IBL: image-based lighting for realistic ambient fill
-    vec3 ibl = iblContribution(n, V, f0, rough) * (0.28 + 0.30 * ao) * skyIbl;
+    vec3 ibl = iblContribution(n, V, f0, rough) * (0.12 + 0.14 * ao) * skyIbl;
     col += ibl;
 
     // Enclosed-space fill: a dim, albedo-scaled bounce standing in for the

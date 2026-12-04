@@ -297,6 +297,7 @@ struct UiSettings {
     float taa = kUiAbsent, volFog = kUiAbsent, motionBlur = kUiAbsent;
     float dof = kUiAbsent, linearFx = kUiAbsent, autoExposure = kUiAbsent;
     float exposure = kUiAbsent, tonemapLook = kUiAbsent;
+    float skyHdrGain = kUiAbsent; // background-hit HDR multiplier (post pass)
     float ssaoStrength = kUiAbsent, ssaoRadius = kUiAbsent;
     float ssaoBlur = kUiAbsent, ssaoDebug = kUiAbsent;
     float splatRadius = kUiAbsent, edgeBlend = kUiAbsent;

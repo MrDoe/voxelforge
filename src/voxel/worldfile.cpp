@@ -1811,6 +1811,7 @@ std::string uiSettingsToJson(const UiSettings& u)
     uiNum(b, "autoExposure", u.autoExposure);
     uiNum(b, "exposure", u.exposure);
     uiNum(b, "tonemapLook", u.tonemapLook);
+    uiNum(b, "skyHdrGain", u.skyHdrGain);
     uiNum(b, "ssaoStrength", u.ssaoStrength);
     uiNum(b, "ssaoRadius", u.ssaoRadius);
     uiNum(b, "ssaoBlur", u.ssaoBlur);
@@ -1923,6 +1924,7 @@ bool loadUiManifest(const std::string& path, UiSettings& out)
             field("motionBlur", out.motionBlur) || field("dof", out.dof) ||
             field("linearFx", out.linearFx) || field("autoExposure", out.autoExposure) ||
             field("exposure", out.exposure) || field("tonemapLook", out.tonemapLook) ||
+            field("skyHdrGain", out.skyHdrGain) ||
             field("ssaoStrength", out.ssaoStrength) || field("ssaoRadius", out.ssaoRadius) ||
             field("ssaoBlur", out.ssaoBlur) || field("ssaoDebug", out.ssaoDebug) ||
             field("splatRadius", out.splatRadius) || field("edgeBlend", out.edgeBlend) ||
@@ -1978,6 +1980,7 @@ bool mergeUiManifest(const std::string& path, const UiSettings& patch)
     num(patch.motionBlur, cur.motionBlur); num(patch.dof, cur.dof);
     num(patch.linearFx, cur.linearFx); num(patch.autoExposure, cur.autoExposure);
     num(patch.exposure, cur.exposure); num(patch.tonemapLook, cur.tonemapLook);
+    num(patch.skyHdrGain, cur.skyHdrGain);
     num(patch.ssaoStrength, cur.ssaoStrength); num(patch.ssaoRadius, cur.ssaoRadius);
     num(patch.ssaoBlur, cur.ssaoBlur); num(patch.ssaoDebug, cur.ssaoDebug);
     num(patch.splatRadius, cur.splatRadius); num(patch.edgeBlend, cur.edgeBlend);
