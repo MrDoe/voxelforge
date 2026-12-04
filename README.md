@@ -24,6 +24,11 @@ sticks such as posts, rails and braces are the exception: they are drawn as
 voxel faces, so they keep their shape. The reference mode traces rays through
 the raw voxels, so you see every block. Press `F` to switch between them.
 
+Light is computed in high dynamic range and then tone-mapped. By day the sun
+stands out against the sky light, so leaf shadows read clearly on a wall.
+Indoors, in the default renderer, the edges of window and lamp shadows are
+soft.
+
 | Night lighting | Sculpting after dark |
 |---|---|
 | ![A night scene, adjusted from the Render panel](docs/images/light1.png) | ![Sculpting a burning roof at dusk with the voxel brush](docs/images/light2.png) |
@@ -36,9 +41,13 @@ the raw voxels, so you see every block. Press `F` to switch between them.
 |---|---|
 | ![LighthouseIsle from the air: beach, jungle, volcano, lighthouse and a ship at sea](docs/images/isle_day.png) | ![Sheep grazing in the tall grass between the trees](docs/images/castaway_animals.png) |
 
-| Thin timber on the windmill | Inside the barn at evening |
+| Thin timber on the windmill | The room at the top of the barn |
 |---|---|
-| ![The windmill's timber tower with crisp cross braces, the lighthouse behind it](docs/images/isle_windmill.png) | ![The barn's ground floor: hay bales, a workbench and the stairs, with low sun through the door](docs/images/isle_barn_inside.png) |
+| ![The windmill's timber tower with crisp cross braces, the lighthouse behind it](docs/images/isle_windmill.png) | ![A small timber room under the roof with a bed, a chest, windows and the stair, lit by a lantern](docs/images/castaway_room.jpg) |
+
+![The timber barn with both front doors open: weathered boards with leaf shadows, a stair with a railing, lit lanterns and the back door open to the garden](docs/images/castaway_barn.jpg)
+
+*The barn on LighthouseIsle, with its doors held open and the sun as at 15:00.*
 
 The [renderer comparison](docs/rendering-comparison.md) has close-up crops and
 timings for both modes.
@@ -79,6 +88,11 @@ The game has quiet music, spoken lines, and sounds that come from where things
 are: waves, animals, your own steps. With headphones they are placed all around
 you ([credits](scenery/LighthouseIsle/audio/CREDITS.md)).
 
+The timber barn has doors that open and close with a sound, and stairs that
+lead up to a gallery and a small room under the roof. In **Options → Time** you
+can pick any time of day; shadows follow a newly picked time the next time the
+game loads.
+
 | The main menu | Sound options |
 |---|---|
 | ![Castaway's main menu over the island](docs/images/castaway_title.png) | ![The Sound page of the options: volumes and 3D audio](docs/images/castaway_options.png) |
@@ -93,13 +107,24 @@ you ([credits](scenery/LighthouseIsle/audio/CREDITS.md)).
 |---|---|
 | `WASD` or arrows, mouse | walk, look |
 | `Shift` / `Space` | run / jump, swim up |
-| `E` or `Enter` | pick up, use |
+| `E` or `Enter` | pick up, use, open or close a door |
 | left mouse button (held) | dig, once you have the tool for it |
 | `L` | torch, once you have one |
 | `Esc` / `F11` | pause menu / fullscreen |
+| `F12` | screenshot, saved in your pictures folder under `Voxelforge` |
 
 The main menu also holds the display, rendering and sound options. Saves, options, the
 `game.json` format and testing are described in [Game mode](docs/game.md).
+
+### On an Android phone
+
+A phone version of the game, without the editor, is being developed on the
+branch `feature/android-port`; it is not part of this branch. Its build steps
+and current limits are in `docs/android-port.md` there.
+
+| Options on the phone | Loading |
+|---|---|
+| ![The options page on a phone, with the resolution slider](docs/images/phone_options.jpg) | ![The loading screen on a phone with a progress bar](docs/images/phone_loading.jpg) |
 
 ## Editor controls
 
@@ -116,6 +141,8 @@ The main menu also holds the display, rendering and sound options. Saves, option
 | `P` | switch between day and night |
 | `Ctrl+1` … `Ctrl+7` | open a sidebar section |
 | `Ctrl+B` | collapse the sidebar |
+| `O` | open or close the door you are looking at |
+| `F12` | screenshot, saved in your pictures folder under `Voxelforge` |
 
 You choose the brush type (Carve, Add, Delete, Paint, Smooth, Rotate, Move) in
 the sidebar's **Edit** section. `Esc` does not quit; close the window instead.

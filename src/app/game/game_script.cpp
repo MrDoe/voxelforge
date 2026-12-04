@@ -7,6 +7,7 @@
 //   walk X Z [TIMEOUT]     steer there on foot (jumps when stuck)
 //   teleport X Y Z         move the feet (set-up only)
 //   lookat X Y Z           aim the view at a point
+//   screenshot             what F12 does (VF_SCREENSHOT_DIR)
 //   use                    press the use key
 //   dig N                  N spade strokes
 //   clock HH:MM            set the time of day (expect clock FROM TO)
@@ -216,6 +217,11 @@ GameKeys App::gameScriptKeys(float dt)
     } else if (cmd == "newgame") {
         gameNewGame();
         done = true;
+    } else if (cmd == "screenshot") {
+        // what F12 does: the frame being made now (VF_SCREENSHOT_DIR)
+        if (s.tick == 0)
+            m_screenshotPending = true;
+        done = s.tick >= 1;
     } else if (cmd == "settle") {
         done = !g.reloadPending && g.worldReady && s.tick >= 10;
     } else if (cmd == "log") {

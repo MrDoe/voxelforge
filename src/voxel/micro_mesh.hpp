@@ -214,6 +214,19 @@ inline glm::vec4 meshVertexRecord(const MicroMesh& mesh, size_t vi,
                                               : meshVertexWord(-1, 255, 255)));
 }
 
+// Cut every triangle along a grid of `cell` metres, so that what is stored per
+// vertex (a baked sun shadow) has places to be on a door made of a few large
+// faces. For the drawn copy of a mesh.
+void subdivideMicroMesh(MicroMesh& mesh, float cell);
+
+// The reserved byte of the vertex word: the baked sun, 1 + 0..254, or 0 for
+// none (micro_mesh.vert decodes it).
+inline uint32_t meshVertexSun(uint32_t word, float lit)
+{
+    const uint32_t b = 1u + uint32_t(glm::clamp(lit, 0.0f, 1.0f) * 254.0f + 0.5f);
+    return (word & 0x00FFFFFFu) | (b << 24);
+}
+
 // What one appearance pass resolved, for the load log.
 struct MeshAppearanceStats {
     size_t vertices = 0;

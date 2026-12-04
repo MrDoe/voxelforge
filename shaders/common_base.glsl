@@ -690,9 +690,32 @@ float sunFade()
     return smoothstep(-0.06, 0.04, kSunDir.y);
 }
 
+// ---- daylight balance (scene-linear HDR, before the tone map) ----
+// Matched by measurement to the barn reference picture at its sun (15:00 on the
+// clock arc): a stronger, warmer sun against less sky fill outdoors, so sunlit
+// and shaded wood separate. The weight is EXACTLY 0 for kSunDir.y <= 0.27
+// (17:00 on the arc and later), so dusk and night are untouched by design.
+const float kDaySunGain = 1.65;
+const vec3 kDaySunTint = vec3(1.00, 0.955, 0.88);
+const float kDaySkyFill = 0.55;
+
+float dayLight()
+{
+    return smoothstep(0.27, 0.55, kSunDir.y);
+}
+
+// Multiplier on the surface sky-ambient term. Enclosed spaces keep their old
+// fill: they get no extra sun, so cutting their sky light would only darken.
+// Already a quarter enclosed counts as sheltered (a linear blend still took
+// light off the stair inside the barn door).
+float dayAmbient(float enclosed)
+{
+    return mix(mix(1.0, kDaySkyFill, dayLight()), 1.0, smoothstep(0.0, 0.25, enclosed));
+}
+
 vec3 sunCol()
 {
-    return kSunCol * sunFade();
+    return kSunCol * sunFade() * mix(vec3(1.0), kDaySunTint * kDaySunGain, dayLight());
 }
 
 // How much of the NOON sky is still lit, as a function of sun elevation.
@@ -1014,8 +1037,55 @@ float lampDepthByte(int at)
     return float((lights.lampDepth[at >> 2] >> ((at & 3) * 8)) & 255u);
 }
 
+// set by an indoor surface: its lamp shadows get a soft edge. The normal is the
+// surface's own, for the receiver-plane distance below.
+bool gSoftLampShadows = false;
+vec3 gSoftLampNormal = vec3(0.0, 1.0, 0.0);
+const float kSoftLampTan = 0.09; // half-width of the soft edge, about 5 degrees
+
+// The map's distance in direction `d` (nearest texel of whichever face it hits).
+float lampDepthToward(int slot, vec3 d, float radius)
+{
+    vec3 m = abs(d);
+    int major = m.x >= m.y ? (m.x >= m.z ? 0 : 2) : (m.y >= m.z ? 1 : 2);
+    int face = major * 2 + (d[major] < 0.0 ? 1 : 0);
+    float inv = 1.0 / max(m[major], 1e-6);
+    vec2 at = (vec2(d[(major + 1) % 3], d[(major + 2) % 3]) * inv + 1.0) *
+              0.5 * float(kShadowFace);
+    ivec2 t = clamp(ivec2(floor(at)), ivec2(0), ivec2(kShadowFace - 1));
+    float v = lampDepthByte((slot * 6 + face) * kShadowFace * kShadowFace +
+                            t.y * kShadowFace + t.x);
+    return v >= 254.5 ? 1e9 : v / 255.0 * radius;
+}
+
+// The same comparison over 16 directions around the surface point. Directions,
+// not texels of one face: a shadow edge can run right along a face border. Each
+// direction is compared with where it meets the receiving plane, so a floor
+// seen at a slant does not shadow itself.
+float lampMapVisibilitySoft(int slot, vec3 rel, float radius)
+{
+    float dist = length(rel);
+    vec3 d = rel / max(dist, 1e-6);
+    vec3 t = normalize(cross(abs(d.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), d));
+    vec3 b = cross(d, t);
+    float plane = dot(gSoftLampNormal, rel);
+    float lit = 0.0;
+    for (int k = 0; k < 16; ++k) {
+        float r = sqrt((float(k) + 0.5) / 16.0) * kSoftLampTan;
+        float a = float(k) * 2.39996323;
+        vec3 dir = normalize(d + t * (r * cos(a)) + b * (r * sin(a)));
+        float facing = dot(gSoftLampNormal, dir);
+        float at = plane / (abs(facing) > 1e-3 ? facing : 1e-3);
+        at = at > 0.0 ? clamp(at, dist - 0.5, dist + 0.5) : dist;
+        if (at <= lampDepthToward(slot, dir, radius) + kShadowBias)
+            lit += 1.0;
+    }
+    return lit / 16.0;
+}
+
 // How much of the lamp reaches `lamp + rel`: four map texels compared with the
-// distance (lampMapVisibility on the CPU is the same rule).
+// distance (lampMapVisibility on the CPU is the same rule). The soft variant is
+// a draw-time filter only.
 float lampMapVisibility(int slot, vec3 rel, float radius)
 {
     float dist = length(rel);
@@ -1142,7 +1212,10 @@ vec3 applyLights(vec3 p, vec3 n, vec3 V, vec2 reflRough, vec3 alb,
             float reach = max(dist - float(lights.lightBodyCm) * 0.01, 0.06);
             int slot = lights.lampShadowSlot[i];
             // the map sees every voxel, however thin
-            float mapped = slot >= 0 ? lampMapVisibility(slot, ro - lightPos, radius) : 1.0;
+            float mapped = slot < 0 ? 1.0
+                           : gSoftLampShadows
+                               ? lampMapVisibilitySoft(slot, ro - lightPos, radius)
+                               : lampMapVisibility(slot, ro - lightPos, radius);
 #ifdef SPLAT_BACKEND
             // the coarse march stands in only for a light without a map
             vis = slot >= 0 ? mapped : lightVisibilitySPlat(ro, l, reach);

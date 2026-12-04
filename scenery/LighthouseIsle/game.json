@@ -57,9 +57,9 @@
     { "id": "gascan", "file": "micro/isle_gascan.vxw", "pos": [6.0, -0.58, -26.62], "scale": 2, "tilt": 90 },
     { "id": "cog", "file": "micro/isle_cog.vxw", "pos": [25.2, 1.32, 12.0] },
     // hidden in the bedroom above the barn, out of sight on the far side
-    { "id": "genkey", "file": "micro/isle_genkey.vxw", "pos": [-11.3, 5.42, -0.5], "scale": 1.25, "yaw": 90 },
-    // on the desk in the bedroom above the barn (tools/isle_buildings.py)
-    { "id": "note", "file": "micro/isle_note.vxw", "pos": [-8.3, 6.12, -0.65], "yaw": 15 }
+    { "id": "genkey", "file": "micro/isle_genkey.vxw", "pos": [-6.15, 10.42, -1.95], "scale": 1.25, "yaw": 90 },
+    // on the desk in the bedroom above the barn (tools/isle_barn.py)
+    { "id": "note", "file": "micro/isle_note.vxw", "pos": [-6.55, 10.72, -0.9], "yaw": 15 }
   ],
   // The wind pump powers the island through the dynamo in the generator house.
   // Until its cog is fitted the wheel is broken and still, and every lamp is
@@ -70,6 +70,7 @@
     { "layer": "isle_lamp", "runsWhen": "done:windmill", "brokenFile": "micro/isle_lamp_off.vxw" },
     { "layer": "isle_lamp_barn", "runsWhen": "done:windmill", "brokenFile": "micro/isle_barn_lantern_front_off.vxw" },
     { "layer": "isle_lamp_back", "runsWhen": "done:windmill", "brokenFile": "micro/isle_barn_lantern_back_off.vxw" },
+    { "layer": "isle_lamp_room", "runsWhen": "done:windmill", "brokenFile": "micro/isle_barn_lantern_room_off.vxw" },
     { "layer": "isle_lamp_hall", "runsWhen": "done:windmill", "brokenFile": "micro/isle_barn_lantern_hall_off.vxw" },
     { "layer": "isle_lamp_jetty", "runsWhen": "done:windmill", "brokenFile": "micro/isle_lamp_jetty_off.vxw" },
     { "layer": "isle_genhouse_door", "runsWhen": "done:genhouse_door",
@@ -185,7 +186,7 @@
   // their positions from tools/isle_nature.py lighthouse_info().
   "regions": [
     { "id": "barn_lamp", "min": [-8.35, 4.75, -2.35], "max": [-8.15, 4.95, -2.05], "lit": 56, "unlit": 16 },
-    { "id": "attic_lamp", "min": [-9.4, 6.7, -0.5], "max": [-9.2, 6.9, -0.4], "lit": 56, "unlit": 16 },
+    { "id": "attic_lamp", "min": [-10.6, 6.7, -0.5], "max": [-10.4, 6.9, -0.4], "lit": 56, "unlit": 16 },
     { "id": "house_lamp", "min": [-18.2, 3.9, -6.1], "max": [-18.0, 4.1, -5.9], "lit": 10, "unlit": 16 },
     { "id": "beacon", "min": [26.63, 16.7, -5.37], "max": [27.47, 17.7, -4.53], "lit": 10, "unlit": 16 },
     { "id": "stair_low", "min": [25.36, 7.2, -6.16], "max": [25.76, 7.5, -5.76], "lit": 10, "unlit": 16 },

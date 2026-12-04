@@ -5,15 +5,16 @@
 
 Runs after isle_buildings.py. It replaces the barn shell with a timber barn
 whose open front, stair, gallery and back door are laid out in the proportions
-of the reference picture (tools/isle_barn_textures.py holds the viewpoint), and
-moves the cottage 4.5 m west so that the front stands free.
+of the reference picture, and moves the cottage 4.5 m west so that the front
+stands free. The reference's viewpoint is, in the world:
+--cam -9.543 3.802 -10.626 -5.486 6.010 -1.757
 
 Barn axes, metres: X to the right seen from the front (world -x), Y above the
 hall floor, Z into the barn (world +z). The front face of the wall is Z = 0 and
 the inner edge of the left door jamb is X = 0.
 
   isle_barn.vxw        walls, floors, stair, roof: 10 cm world voxels
-  micro/isle_barn_*    railings, eaves, plank joints, stones, fences (meshes
+  micro/isle_barn_*    railings, eaves, stones, fences (meshes
                        with their voxel fields) and the cabinet (voxels)
   isle_barn_tree.vxw   the tree over the front that dapples it
 
@@ -33,6 +34,7 @@ import tempfile
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import isle_buildings as old  # noqa: E402  the first barn's materials, kept upstairs
 from isle_buildings import (ROOT, frame_of, index, read_layer, to_cells,  # noqa: E402
                             world, write_layer)
 
@@ -71,9 +73,23 @@ LEFT, RIGHT, BACK = -3.3, 5.2, 5.7      # outer faces of the walls
 STAIR_Z, TREAD, RISE, STEPS, STAIR_X0, STAIR_X1 = 1.2, 0.3, 0.2, 14, -0.9, 0.8
 GALLERY = STEPS * RISE
 
+# the first barn's upper room, back on top: a house of its own over the gallery
+# with the old windows and thatch (X centred on the ridge)
+ROOM_HALF, ROOM_Z, ROOM_FLOOR = 2.3, 3.25, GALLERY + 4.5
+ROOM_EAVES, ROOM_PEAK = ROOM_FLOOR + 2.05, ROOM_FLOOR + 3.5
+# its windows: wall, centre along it from the room's middle, half width, sill, head
+# (front and back a hand higher than they were, to show above the barn's gable)
+ROOM_WINDOWS = (("front", -0.95, 0.38, 0.9, 1.75), ("front", 0.95, 0.38, 0.9, 1.75),
+                ("back", 0.55, 0.45, 0.9, 1.75), ("right", -0.7, 0.4, 0.75, 1.55),
+                ("right", 1.15, 0.35, 0.75, 1.55), ("left", -1.0, 0.4, 0.75, 1.55))
+# the flight up to it from the gallery: it starts at UP_Z and climbs forward
+UP_X0, UP_X1, UP_Z, UP_RISE, UP_TREAD, UP_STEPS = 1.9, 2.8, 5.0, 0.25, 0.2, 18
+UP_TOP = UP_Z - UP_STEPS * UP_TREAD              # the last riser's front
+UP_OPEN = UP_Z - 6 * UP_TREAD                    # the floor is open from here forward
+
 # where the game finds things (printed for game.json)
 HALL_LAMP = (1.75, 2.25, 3.6)
-ATTIC_LAMP = (2.8, 4.2, 5.4)
+ATTIC_LAMP = (4.0, 4.2, 5.4)
 
 
 def roof_under(X):
@@ -161,9 +177,6 @@ def shell(v):
               lambda X: roof_under(X) + 0.2, lambda X: roof_under(X) + 0.35, WARM_H)
     v.columns(ROOF_LEFT, ROOF_RIGHT, -0.2, BACK + 0.4,
               lambda X: roof_under(X) + 0.35, lambda X: roof_under(X) + 0.5, SHINGLE)
-    for z in (2.4, 4.4):
-        v.columns(LEFT + 0.2, RIGHT - 0.2, z, z + 0.2,
-                  lambda X: roof_under(X), lambda X: roof_under(X) + 0.2, BEAM)
 
 
 def ground_floor(v):
@@ -207,23 +220,175 @@ def upper(v):
     v.box(STAIR_X0, RIGHT - 0.2, 3.6, 3.9, 2.4, 2.6, BEAM)
     # the loft over the store
     v.box(LEFT + 0.2, STAIR_X0, 2.8, 3.0, 0.3, 2.4, WARM_H)
-    # the keeper's bed, desk and shelf on the gallery
-    g = GALLERY
-    v.box(3.0, 4.2, g, g + 0.3, 3.4, 5.1, BEAM)
-    v.box(3.1, 4.1, g + 0.3, g + 0.4, 3.5, 5.0, LINEN)
-    v.box(3.1, 4.1, g + 0.4, g + 0.5, 3.5, 4.5, CLOTH)
-    v.box(3.2, 4.0, g + 0.4, g + 0.5, 4.7, 5.0, LINEN)
-    v.box(3.0, 4.2, g, g + 0.9, 5.1, 5.2, BEAM)
-    for x in (1.4, 2.4):                                          # desk
-        for z in (5.0, 5.3):
-            v.box(x, x + 0.1, g, g + 0.6, z, z + 0.1, BEAM)
-    v.box(1.4, 2.5, g + 0.6, g + 0.7, 4.9, 5.4, FLOOR)
     # lamps: the cells the game lights and darkens (game.json "regions")
     for X, Y, Z in (ATTIC_LAMP,):
         v.box(X - 0.1, X + 0.1, Y - 0.1, Y + 0.1, Z - 0.1, Z, FLAME)
         v.box(X - 0.1, X + 0.1, Y + 0.1, Y + 0.2, Z - 0.1, Z + 0.1, IRON)
-    X, Y, Z = HALL_LAMP
-    v.box(X - 0.05, X + 0.05, Y - 0.05, Y + 0.05, Z - 0.05, Z + 0.05, FLAME)
+    X, Y, Z = HALL_LAMP                              # two cells: one rounded away
+    v.box(X - 0.05, X + 0.05, Y - 0.05, Y + 0.05, Z - 0.1, Z + 0.1, FLAME)
+
+
+def upper_room(v):
+    """The upper room as the first barn had it: board walls in a timber frame,
+    windows with glazing bars and sills, a thatched gable with barge boards."""
+    half, floor, eaves, peak = ROOM_HALF, ROOM_FLOOR, ROOM_EAVES, ROOM_PEAK
+    xc, zc = RIDGE_X, ROOM_Z
+    inner = half - 0.2
+
+    def put(k, mat):
+        v.cells[k] = cell(mat, k, old.TONE[mat])
+
+    def barn_box(X0, X1, Y0, Y1, Z0, Z1, mat):
+        # a hair off the lattice: an end exactly between two voxels would round
+        # to even, and a 10 cm sill or table leg came out empty
+        e = 1e-4
+        v.box(X0 + e, X1 + e, Y0 + e, Y1 + e, Z0 + e, Z1 + e, mat, old.TONE[mat])
+
+    def centres(X0, X1, Y0, Y1, Z0, Z1):
+        for k in Voxels.keys(X0, X1, Y0, Y1, Z0, Z1):
+            yield (k, ORIGIN_X - (world(k[0]) + 0.05), world(k[1]) + 0.05 - FLOOR_Y,
+                   world(k[2]) + 0.05 - ORIGIN_Z)
+
+    def roof_top(X):
+        return roof_under(X) + 0.5
+
+    # the barn's roof and rafters give way inside the room, and over the stair
+    v.clear(xc - half, xc + half, floor - 0.2, peak + 0.6, zc - half, zc + half)
+    for i in range(1, UP_STEPS + 1):
+        z = UP_Z - i * UP_TREAD
+        top = GALLERY + i * UP_RISE
+        # the player's height above each step (the roof slopes down across the
+        # flight), up to the floor boards; the body reaches back a step or two
+        v.clear(UP_X0, UP_X1, top, min(top + 2.0, floor - 0.2), z, z + UP_TREAD + 0.5)
+    # floor boards, the stairwell open
+    barn_box(xc - inner, xc + inner, floor - 0.2, floor, zc - inner, zc + inner, old.FLOOR)
+    v.clear(UP_X0, UP_X1, floor - 0.2, floor, UP_TOP, UP_OPEN)
+
+    # the walls, voxel by voxel: boards, frame, windows
+    def wall_cell(k, side, along, Y, gable):
+        rel = Y - floor
+        hole = trim = False
+        for wall, c, hw, sill, head in ROOM_WINDOWS:
+            if wall != side:
+                continue
+            d = abs(along - c)
+            if d <= hw and sill <= rel <= head:
+                hole = True
+                if d < 0.06 or abs(rel - 0.5 * (sill + head)) < 0.06:
+                    hole, trim = False, True                        # glazing bars
+            elif d <= hw + 0.14 and sill - 0.14 <= rel <= head + 0.14:
+                trim = True
+        if hole:
+            return
+        frame = (half - abs(along) < 0.2 or abs(rel + 0.05) < 0.11 or
+                 abs(rel - (eaves - floor)) < 0.11 or
+                 (gable and rel > eaves - floor and abs(along) < 0.1))
+        put(k, old.TRIM if trim else old.BEAM if frame else old.BOARDS)
+
+    low = floor - 1.2
+    for side, z0, z1 in (("front", zc - half, zc - inner), ("back", zc + inner, zc + half)):
+        for k, X, Y, Z in centres(xc - half, xc + half, low, peak, z0, z1):
+            along = X - xc
+            top = eaves + (peak - eaves) * max(0.0, 1.0 - abs(along) / half)
+            if min(roof_top(X), floor) - 0.35 <= Y <= top + 0.05:
+                wall_cell(k, side, along, Y, True)
+    for side, x0, x1 in (("left", xc - half, xc - inner), ("right", xc + inner, xc + half)):
+        for k, X, Y, Z in centres(x0, x1, low, eaves + 0.2, zc - half, zc + half):
+            if min(roof_top(X), floor) - 0.35 <= Y:
+                wall_cell(k, side, Z - zc, Y, False)
+    # sills proud of the wall
+    for wall, c, hw, sill, _ in ROOM_WINDOWS:
+        y0, y1 = floor + sill - 0.2, floor + sill - 0.1
+        a0, a1 = c - hw - 0.15, c + hw + 0.15
+        if wall in ("front", "back"):
+            z = zc - half - 0.1 if wall == "front" else zc + half
+            barn_box(xc + a0, xc + a1, y0, y1, z, z + 0.1, old.BEAM)
+        else:
+            x = xc - half - 0.1 if wall == "left" else xc + half
+            barn_box(x, x + 0.1, y0, y1, zc + a0, zc + a1, old.BEAM)
+    # thatch with barge boards, a ridge beam, two tie beams
+    over = 0.4
+    for k, X, Y, Z in centres(xc - half - over, xc + half + over, eaves - 0.5, peak + 0.4,
+                              zc - half - over, zc + half + over):
+        under = eaves + (peak - eaves) * (1.0 - abs(X - xc) / half)
+        if under <= Y < under + 0.3:
+            edge = half + over - abs(Z - zc) < 0.1
+            put(k, old.BEAM if edge and Y < under + 0.2 else old.THATCH)
+    barn_box(xc - 0.1, xc + 0.1, peak + 0.2, peak + 0.4, zc - half - over - 0.1,
+             zc + half + over + 0.1, old.BEAM)
+    for off in (-1.0, 0.9):
+        barn_box(xc - inner, xc + inner, eaves - 0.1, eaves + 0.1, zc + off - 0.05,
+                 zc + off + 0.05, old.BEAM)
+
+    # the keeper's bedroom, on the side away from the stair
+    y = floor
+
+    def fit(u0, u1, y0, y1, w0, w1, mat):
+        barn_box(xc + u0, xc + u1, y + y0, y + y1, zc + w0, zc + w1, mat)
+    fit(-1.9, -0.8, 0.0, 0.3, -1.9, 0.1, old.BEAM)                  # bed frame
+    fit(-1.8, -0.9, 0.3, 0.4, -1.8, 0.0, old.LINEN)                 # mattress
+    fit(-1.8, -0.9, 0.4, 0.5, -1.2, 0.1, old.CLOTH)                 # blanket
+    fit(-1.7, -1.0, 0.4, 0.5, -1.8, -1.5, old.LINEN)                # pillow
+    fit(-1.9, -0.8, 0.0, 0.9, -2.1, -1.9, old.BEAM)                 # headboard
+    fit(-1.7, -0.9, 0.0, 0.5, 0.4, 0.8, old.BOARDS)                 # chest
+    for lu in (-1.5, -0.6):                                         # desk
+        for lw in (1.4, 1.8):
+            fit(lu, lu + 0.1, 0.0, 0.7, lw, lw + 0.1, old.BEAM)
+    fit(-1.55, -0.45, 0.7, 0.8, 1.35, 1.95, old.FLOOR)
+    fit(-1.2, -0.9, 0.0, 0.4, 0.95, 1.2, old.TRIM)                  # stool
+    fit(-0.6, 0.6, -0.1, 0.0, -1.3, -0.1, old.CLOTH)                # rug
+
+
+def upper_stair():
+    """The flight from the gallery to the upper room: drawn boards, and the
+    hidden filling the player stands on (as stair_flight)."""
+    solids, fill = [], []
+    for i in range(1, UP_STEPS + 1):
+        z1 = UP_Z - (i - 1) * UP_TREAD
+        z0 = z1 - UP_TREAD
+        top = GALLERY + i * UP_RISE
+        solids.append(box(UP_X0 + 0.04, UP_X1 - 0.04, top - UP_RISE, top - 0.065,
+                          z1 - 0.045, z1 - 0.012, WARM_H))          # riser
+        solids.append(box(UP_X0, UP_X1, top - 0.065, top, z0, z1 + 0.035, FLOOR))
+        fill.append(box(UP_X0 + 0.05, UP_X1 - 0.05, max(GALLERY, top - 0.25), top - 0.015,
+                        z0, z1 - 0.05, WARM_H))
+    slope = UP_RISE / UP_TREAD
+    za, zb = UP_TOP + 0.05, UP_Z - 0.15
+    mid = lambda z: GALLERY + (UP_Z - z) * slope - 0.1
+    for x in (UP_X0, UP_X1):
+        solids.append(bar((x, mid(zb), zb), (x, mid(za), za), 0.08, 0.26, BEAM))
+    return solids, fill
+
+
+def room_rails():
+    """The rail round the stairwell upstairs, open where the stair arrives."""
+    g = ROOM_FLOOR
+    s = []
+    x, z0, z1 = UP_X0 - 0.06, UP_TOP + 0.6, UP_OPEN
+    s.append(box(x - 0.05, x + 0.05, g + 0.9, g + 0.98, z0, z1 + 0.05, BEAM))
+    z = z0 + 0.05
+    while z < z1:
+        s.append(box(x - 0.035, x + 0.035, g, g + 0.9, z - 0.035, z + 0.035, POST))
+        z += 0.27
+    s.append(box(UP_X0 - 0.1, UP_X1 + 0.05, g + 0.9, g + 0.98, z1 + 0.02, z1 + 0.12, BEAM))
+    x = UP_X0 + 0.15
+    while x < UP_X1:
+        s.append(box(x - 0.035, x + 0.035, g, g + 0.9, z1 + 0.035, z1 + 0.105, POST))
+        x += 0.27
+    return s
+
+
+def rafters():
+    """The rafters seen from the gallery: boards, up to the upper room's floor.
+    (The front right one would cross the second stair.)"""
+    x = RIDGE_X - (RIDGE_X - ((ROOM_FLOOR - 0.4 - ROOF_Y0) / ROOF_SLOPE + ROOF_X0))
+    left, right = LEFT + 0.2, RIGHT - 0.2
+    a = (left, roof_under(left))
+    b = (x, roof_under(x))
+    c = (2 * RIDGE_X - x, roof_under(x))
+    d = (right, roof_under(right))
+    return [slab(a, b, 0.18, 2.4, 2.56, BEAM), slab(a, b, 0.18, 4.4, 4.56, BEAM),
+            slab(c, d, 0.18, 4.4, 4.56, BEAM)]
 
 
 def forecourt(scenery):
@@ -256,6 +421,7 @@ def build_barn():
     front(v)
     stair(v)
     upper(v)
+    upper_room(v)
     return v.cells
 
 
@@ -537,35 +703,6 @@ def eaves():
         y = roof_under(x) - 0.42
         s.append(box(x - 0.13, x + 0.13, y - 0.14, y + 0.1, -0.46, 0.0, POST))
     s.append(box(-4.42, -4.18, ROOF_Y0 - 0.2, ROOF_Y0 - 0.08, -0.56, -0.46, DARK))
-    return s
-
-
-def joints():
-    """What the textures cannot give at 10 cm: deep joints between the boards
-    and between the logs."""
-    rng = random.Random(5)
-    s = []
-
-    def upright(x, y0, y1, z, w):
-        y = y0
-        while y < y1 - 0.02:                    # a joint is never ruled straight
-            h = min(rng.uniform(0.35, 0.7), y1 - y)
-            dx = rng.uniform(-0.007, 0.007)
-            s.append(box(x + dx - w / 2, x + dx + w / 2, y, y + h, z - 0.012, z, DARK))
-            y += h
-    x = -2.8
-    while x < -0.52:                            # the wall left of the door
-        upright(x, 0.4, 4.1, 0.0, 0.022)
-        x += rng.uniform(0.27, 0.36)
-    x = -3.0
-    while x < 5.0:                              # the gable
-        if not 3.15 < x < 3.75:
-            top = roof_under(x) - 0.02
-            if top > 4.7:
-                upright(x, 4.6, top, 0.0, 0.022)
-        x += rng.uniform(0.27, 0.37)
-    for y in (0.32, 0.77, 1.22, 1.67, 2.12, 2.57, 3.02, 3.47, 3.92):   # logs
-        s.append(box(3.7, RIGHT, y - 0.018, y + 0.018, -0.014, 0.0, DARK))
     return s
 
 
@@ -993,6 +1130,10 @@ def cottage_base(scenery):
 
 
 # --------------------------------------------------------------------- manifest --
+# layers an earlier version of this generator made: the dark strips on the walls
+RETIRED = ("isle_barn_joints",)
+
+
 def manifest(scenery, micro):
     path = os.path.join(scenery, "world.json")
     with open(path, encoding="utf-8") as fh:
@@ -1005,7 +1146,7 @@ def manifest(scenery, micro):
             entry.update(emissive=True, emissiveScale=GLOW_STRENGTH)
         keep.append(entry)
     man["textures"] = keep
-    names = {e["name"] for e in micro}
+    names = {e["name"] for e in micro} | set(RETIRED)
     layers = []
     for layer in man["layers"]:
         if layer["name"] in names:
@@ -1036,9 +1177,11 @@ def main():
         write_micro(scenery, "isle_barn_stair", stair_flight()[0], 0.025, fill=stair_flight()[1]),
         write_micro(scenery, "isle_barn_rails", balusters(), 0.025),
         write_micro(scenery, "isle_barn_gallery", gallery_rails(), 0.025),
+        write_micro(scenery, "isle_barn_upstair", upper_stair()[0], 0.025, fill=upper_stair()[1]),
+        write_micro(scenery, "isle_barn_roomrail", room_rails(), 0.025),
+        write_micro(scenery, "isle_barn_rafters", rafters(), 0.04),
         write_micro(scenery, "isle_barn_loft", loft_rail(), 0.025),
         write_micro(scenery, "isle_barn_eaves", eaves(), 0.04),
-        write_micro(scenery, "isle_barn_joints", joints(), 0.04),
         write_micro(scenery, "isle_barn_stones", stones(), 0.03),
         write_micro(scenery, "isle_barn_fence_left", fence(-7.2, -3.5, 1.6, -0.35, 4), 0.03),
         write_micro(scenery, "isle_barn_fence_back", fence(0.2, 3.9, 8.2, -0.35, 4), 0.03),
@@ -1048,14 +1191,23 @@ def main():
              name="isle_lamp_barn"),
         dict(write_lantern(scenery, "isle_barn_lantern_back", (0.8, 1.55, BACK - 0.2), True, 0.8),
              name="isle_lamp_back"),
+        dict(write_lantern(scenery, "isle_barn_lantern_room",      # over the desk
+                           (RIDGE_X - 1.0, ROOM_FLOOR + 1.2, ROOM_Z + ROOM_HALF - 0.2), True, 0.7),
+             name="isle_lamp_room"),
         dict(write_lantern(scenery, "isle_barn_lantern_hall",
                            (HALL_LAMP[0], HALL_LAMP[1] - 0.12, HALL_LAMP[2]), False, 0.75),
              name="isle_lamp_hall"),
     ]
     micro += doors(scenery)
     manifest(scenery, micro)
-    for name, p in (("torch", (1.35, 0.05, 3.2)), ("genkey", (4.8, GALLERY + 0.02, 5.3)),
-                    ("note", (1.8, GALLERY + 0.72, 5.15)),
+    for name in RETIRED:
+        for ext in (".vxw", ".stl", ".rig"):
+            old = os.path.join(scenery, "micro", name + ext)
+            if os.path.exists(old):
+                os.remove(old)
+    for name, p in (("torch", (1.35, 0.05, 3.2)),
+                    ("genkey", (RIDGE_X - 1.3, ROOM_FLOOR + 0.52, ROOM_Z + 0.6)),
+                    ("note", (RIDGE_X - 0.9, ROOM_FLOOR + 0.82, ROOM_Z + 1.65)),
                     ("hall lamp cell", HALL_LAMP), ("attic lamp cell", ATTIC_LAMP)):
         print("%-16s world %s" % (name, [round(v, 2) for v in to_world(*p)]))
 

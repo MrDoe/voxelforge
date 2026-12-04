@@ -34,7 +34,7 @@
 //   bits  0..7   bone + 1        (0 = unskinned; the `.skin` fallback)
 //   bits  8..15  material        (255 = "no per-vertex material; look it up")
 //   bits 16..23  ambient occlusion (255 = open)
-//   bits 24..31  reserved (per-vertex sun shadow, for a posed mover)
+//   bits 24..31  baked sun, 1 + 0..254; 0 = none (doors have it)
 //
 // The layout is written by `meshVertexWord` (src/voxel/micro_mesh.hpp) and
 // must not drift from it: a shader that decodes the bytes in another order
@@ -55,6 +55,8 @@ layout(location = 1) out vec3 vWorld; // the posed world point (m)
 // is interpolated like any other vertex attribute.
 layout(location = 2) flat out uint vWord;
 layout(location = 3) out float vAo;
+// the baked sun of a door (CPU, from the exact world); -1 = none baked
+layout(location = 4) out float vSun;
 
 // The depth attachment is this pass's own (the main backend's depth is not
 // touched): it exists only so the mesh occludes ITSELF, and the world/micro
@@ -76,6 +78,8 @@ void main()
     const uint word = floatBitsToUint(v.w);
     vWord = word;
     vAo = float((word >> 16) & 0xFFu) * (1.0 / 255.0);
+    const uint sunByte = word >> 24;
+    vSun = sunByte == 0u ? -1.0 : float(sunByte - 1u) * (1.0 / 254.0);
 
     // THE SKINNING: a weighted sum of each bone's rigid transform, evaluated
     // at the REST vertex. The weights are the kernel's, not a stored array, so

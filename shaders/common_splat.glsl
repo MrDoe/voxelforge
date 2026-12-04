@@ -209,7 +209,13 @@ vec3 shadeSurfel(vec3 p, vec3 rd, vec3 alb, vec2 rr, vec3 ro, vec3 n,
     // the house at its baseline while still rescuing the 44% of object disks
     // the volume wrongly sealed. The cost is that the per-fragment march
     // stays for object disks (the perf win of skipping it is given up).
-    const float skyOpen = surfelIsObject(packedAo)
+    // INDOOR disks take neither: the march leaks through a plank roof (hard
+    // patches on the walls), and the bake has already looked all round.
+    const bool indoors = surfelIsObject(packedAo) && surfelIndoor(shRaw);
+    gSoftLampShadows = indoors;
+    gSoftLampNormal = n;
+    const float skyOpen = indoors ? 0.05
+        : surfelIsObject(packedAo)
         ? max(surfelBakedSky(shRaw), skyVisibilitySPlat(p, bent))
         : skyVisibilitySPlat(p, bent);
     float enclosed = 1.0 - ((gRenderFlags & 256) != 0 ? skyOpen : 1.0);
@@ -235,7 +241,7 @@ vec3 shadeSurfel(vec3 p, vec3 rd, vec3 alb, vec2 rr, vec3 ro, vec3 n,
     // not move at all (19.9 / 21.1). The baked bent is therefore NOT the
     // surviving dark term, and the two backends' twins must stay
     // textually identical, so the bent stays.
-    vec3 amb = skyIrradiance(bent) * (0.28 + 0.30 * ao) * skyAmb;
+    vec3 amb = skyIrradiance(bent) * (0.28 + 0.30 * ao) * skyAmb * dayAmbient(enclosed);
     // Moon takes over from the sun at night; scaled by skyAmb so a cave still
     // gets almost none of it (the lamp inside is what should read).
     amb += moonLight(n, ao) * skyAmb;

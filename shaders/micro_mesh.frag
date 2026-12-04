@@ -70,13 +70,16 @@ layout(location = 1) in vec3 vWorld; // the posed world point (m)
 // byte 1 is read here. vAo (byte 2) replaces the shader's own microAO march
 // where VF_MICRO_CHEAP_LIGHT is set.
 layout(location = 2) flat in uint vWord;
-#ifdef VF_MICRO_CHEAP_LIGHT
 layout(location = 3) in float vAo; // baked occlusion, 1 = open
-#endif
+layout(location = 4) in float vSun; // a door's baked sun; -1 = none
 
 void main()
 {
     const int w = int(pc.b.z + 0.5);
+    // the triangle's own normal, in both frames (before any discard, while all
+    // four pixels of the quad are there for the derivatives)
+    const vec3 faceRest = cross(dFdx(vRest), dFdy(vRest));
+    const vec3 faceWorld = cross(dFdx(vWorld), dFdy(vWorld));
     kSunDir = normalize(pc.sunDir.xyz);
     gRenderFlags = int(pc.misc.x + 0.5);
     gTexOv = 0.0;
@@ -110,7 +113,11 @@ void main()
 
     // The REST-POSE normal, from the field's own gradient - the normal the
     // traced path uses, so the coat and the body under it agree at the seam.
-    const vec3 restN = microNormal(vRest, 1.0 * vs);
+    // A door is flat boards: its face's normal is the exact one and costs
+    // nothing (turned to the viewer; the mesh is drawn from both sides).
+    const bool door = wt.uWorlds[w].arot0.w > 0.5;
+    const vec3 restN = door ? normalize(faceRest) * (dot(faceWorld, rd) > 0.0 ? -1.0 : 1.0)
+                            : microNormal(vRest, 1.0 * vs);
 
     // THE APPEARANCE. The packed per-vertex material is PRIMARY when it is
     // present (`assignMicroMeshAppearance` resolves it against the rest field
@@ -168,6 +175,8 @@ void main()
     }
     const vec3 n = microDirFromBaked(w, bakedN);
 
+    gMeshSun = vSun;
+    gMeshAo = vAo;
     const vec3 col = shadeMicroLit(w, p, vRest, n, rd, alb, rr, mId);
     if (any(isnan(col)) || any(isinf(col))) {
         // DIAGNOSTIC: paint yellow for NaN/Inf (proves the speckle source).

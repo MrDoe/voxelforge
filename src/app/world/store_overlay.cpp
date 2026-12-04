@@ -6,8 +6,10 @@
 
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 
 namespace vf {
 namespace app {
@@ -57,6 +59,63 @@ std::string backupOverlayFile(const std::string& path, const char* tag, bool mov
         return {};
     }
     return dst;
+}
+
+// The files the world is built from (not the micro objects, which the saved
+// blocks never hold).
+uint64_t App::worldFingerprint() const
+{
+    std::vector<std::string> files { "heightmap.png" };
+    for (const vf::voxel::worldfile::WorldLayer& l : m_layers.layers())
+        if (l.enabled && l.role != "micro")
+            files.push_back(l.file);
+    std::sort(files.begin(), files.end());
+    const std::filesystem::path dir =
+        std::filesystem::path(m_manifestPath).parent_path();
+    uint64_t h = 1469598103934665603ull; // FNV-1a
+    auto mix = [&h](const char* p, size_t n) {
+        for (size_t i = 0; i < n; ++i)
+            h = (h ^ uint8_t(p[i])) * 1099511628211ull;
+    };
+    std::vector<char> buf(1 << 16);
+    for (const std::string& f : files) {
+        mix(f.data(), f.size());
+        std::ifstream in(dir / f, std::ios::binary);
+        while (in.read(buf.data(), std::streamsize(buf.size())) || in.gcount() > 0)
+            mix(buf.data(), size_t(in.gcount()));
+    }
+    return h;
+}
+
+// Stored blocks replace whole 6.4 m cubes. Replayed over an island that has
+// been rebuilt since, they paste the old one back into it (a block-shaped hole
+// in a new wall). So the save notes which world it was made in, and blocks of
+// another one are set aside: the game then puts its own lamps and marks back
+// (a save without its blocks file), and only dug holes are filled again.
+void App::gameCheckSavedBlocks(const std::string& path)
+{
+    const std::string mark = path + ".world";
+    const std::string now = fmt::format("{:016x}", worldFingerprint());
+    std::string then;
+    std::ifstream(mark) >> then;
+    std::error_code ec;
+    if (!then.empty() && then != now && std::filesystem::exists(path, ec)) {
+        const std::string bak = backupOverlayFile(path, "stale-rebuild", true);
+        if (bak.empty())
+            return; // keep the old mark: try again at the next load
+        spdlog::warn("game: the island has changed since this save's blocks were "
+                     "stored; they are kept in '{}' and not replayed",
+                     bak);
+        gameMessage("The island has changed: holes you dug are filled again.");
+    }
+    if (then == now)
+        return;
+    std::filesystem::create_directories(std::filesystem::path(mark).parent_path(), ec);
+    const std::string tmp = vf::voxel::worldfile::tempPathFor(mark);
+    std::ofstream(tmp) << now << '\n';
+    std::filesystem::rename(tmp, mark, ec);
+    if (ec)
+        spdlog::warn("game: cannot write '{}': {}", mark, ec.message());
 }
 
 void App::queueOverlaySave()
@@ -113,6 +172,8 @@ void App::loadStoreOverlay()
                      m_overlaySaveBlocked ? ", saving disabled" : "");
         return;
     }
+    if (m_game.active)
+        gameCheckSavedBlocks(path);
     if (!std::filesystem::exists(path, ec))
         return;
     auto& store = m_layers.store();

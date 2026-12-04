@@ -647,7 +647,7 @@ vec3 shadeTerrain(vec3 p, vec3 rd, vec3 alb, vec2 rr, vec3 ro)
 
     float ndl = max(dot(n, kSunDir), 0.0);
 
-    vec3 amb = skyIrradiance(bent) * (0.28 + 0.30 * ao) * skyAmb;
+    vec3 amb = skyIrradiance(bent) * (0.28 + 0.30 * ao) * skyAmb * dayAmbient(enclosed);
     // Moon takes over from the sun at night; scaled by skyAmb so a cave still
     // gets almost none of it (the lamp inside is what should read).
     amb += moonLight(n, ao) * skyAmb;

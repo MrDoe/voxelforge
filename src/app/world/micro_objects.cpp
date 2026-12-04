@@ -16,8 +16,10 @@
 #include "app/app.hpp"
 
 #include "voxel/micro_mesh.hpp"
+#include "voxel/surfelize.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -58,6 +60,25 @@ uint64_t fileStamp(const std::string& path)
 
 } // namespace
 
+
+// Each corner's sun, as the surfel bake would see it at that place, into the
+// reserved byte of its record. Corners within 4 cm share the answer.
+void App::bakeMeshSun(std::vector<glm::vec4>& verts) const
+{
+    const glm::vec3 sun = glm::vec3(m_sunDir);
+    std::map<std::array<int, 3>, float> known;
+    for (glm::vec4& v : verts) {
+        const glm::vec3 p = glm::vec3(v);
+        const glm::ivec3 q = glm::ivec3(glm::round(p * 25.0f));
+        const std::array<int, 3> key { q.x, q.y, q.z };
+        auto it = known.find(key);
+        if (it == known.end())
+            it = known.emplace(key, vf::voxel::bakedSunVisibility(m_layers.field(), p, sun))
+                     .first;
+        v.w = glm::uintBitsToFloat(
+            vf::voxel::meshVertexSun(glm::floatBitsToUint(v.w), it->second));
+    }
+}
 
 // Load every enabled micro layer and hand the resulting worlds to the GPU pass.
 // Called at startup and on every world reload (a manifest edit can add, remove
@@ -284,8 +305,17 @@ void App::loadMicroObjects()
                         // a mesh world), which renders flat grey. Resolve the
                         // material and AO once per vertex at load, where the
                         // search can be widened and a miss counted.
+                        // A DOOR takes the sun as the wall beside it does:
+                        // baked from the exact world, per vertex. The coarse
+                        // volume the shader can march (0.4 m) only painted
+                        // blobs on it. The drawn copy is cut finer for that.
+                        const bool bakeSun = l.behaviour.rfind("hinge", 0) == 0 &&
+                                             m_layers.loaded();
+                        vf::voxel::MicroMesh drawn = mesh;
+                        if (bakeSun)
+                            vf::voxel::subdivideMicroMesh(drawn, 0.09f);
                         vf::voxel::MeshAppearanceStats ast;
-                        vf::voxel::assignMicroMeshAppearance(field, mesh, &ast);
+                        vf::voxel::assignMicroMeshAppearance(field, drawn, &ast);
                         if (ast.missed > 0)
                             spdlog::warn("micro: '{}' {} of {} mesh vertices had "
                                          "no rest solid within 2 cells - they keep "
@@ -300,9 +330,11 @@ void App::loadMicroObjects()
                         // were shifted into above, so `microRebone` (R*p + t)
                         // poses a vertex against the same joints the shading
                         // lookups use.
-                        std::vector<glm::vec4> verts(mesh.rest.size());
-                        for (size_t vi = 0; vi < mesh.rest.size(); ++vi)
-                            verts[vi] = vf::voxel::meshVertexRecord(mesh, vi, offset);
+                        std::vector<glm::vec4> verts(drawn.rest.size());
+                        for (size_t vi = 0; vi < drawn.rest.size(); ++vi)
+                            verts[vi] = vf::voxel::meshVertexRecord(drawn, vi, offset);
+                        if (bakeSun)
+                            bakeMeshSun(verts);
                         pendingMeshes.emplace_back(size_t(microWorldCount),
                                                    std::move(verts));
                         md.deformedVerts = mesh.rest;
@@ -1063,7 +1095,9 @@ const std::map<std::string, FreezePose>& freezePoses()
 
 int App::aimedDoor(glm::vec3 ro, glm::vec3 rd, float reach)
 {
-    for (float t = 0.1f; t <= reach; t += 0.04f) {
+    // steps of half a leaf's thickness (2.5 cm): longer ones pass through an
+    // open door seen at an angle, and the prompt came and went
+    for (float t = 0.1f; t <= reach; t += 0.012f) {
         const glm::vec3 p = ro + rd * t;
         for (size_t i = 0; i < m_microBehaviours.size(); ++i)
             if (m_microBehaviours[i].active &&

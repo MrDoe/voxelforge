@@ -61,13 +61,15 @@ bool surfelIsObject(float packedAo)
     return packedAo >= 7.5;
 }
 
-// bent_sh.w packs TWO baked fields: the smoothed sun shadow (0..1) and the
-// exact per-surfel sky verdict (0/1) as  w = shadow + 2*sky. OBJECT surfels
-// carry the sky bit (the CPU bake resolves the SVO's own sky ray against the
-// records field); terrain and water leave it 0 and keep the fragment test.
-// ALWAYS decode before reading a shadow - the packed value reaches 3.
-float surfelBakedShadow(float packedSh) { return packedSh - 2.0 * step(1.5, packedSh); }
-float surfelBakedSky(float packedSh) { return step(1.5, packedSh); }
+// bent_sh.w packs TWO baked fields: the sun shadow (0..1) and a per-surfel
+// state as  w = shadow + 2*state.  State 1 = the exact sky ray gets out, 2 =
+// indoors (surfelize.cpp, indoorSpot), 0 = under cover otherwise. OBJECT
+// surfels carry it; terrain and water leave it 0 and keep the fragment test.
+// ALWAYS decode before reading a shadow - the packed value reaches 5.
+float surfelState(float packedSh) { return floor((packedSh + 0.5) * 0.5); }
+float surfelBakedShadow(float packedSh) { return packedSh - 2.0 * surfelState(packedSh); }
+float surfelBakedSky(float packedSh) { return surfelState(packedSh) == 1.0 ? 1.0 : 0.0; }
+bool surfelIndoor(float packedSh) { return surfelState(packedSh) > 1.5; }
 
 uint surfelLayerId(float packedAo)
 {

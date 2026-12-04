@@ -878,6 +878,54 @@
    "meshUp": "y"
   },
   {
+   "file": "micro/isle_barn_upstair.vxw",
+   "role": "micro",
+   "name": "isle_barn_upstair",
+   "pos": [
+    -9.3385,
+    5.359,
+    -4.3985
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_upstair.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/isle_barn_roomrail.vxw",
+   "role": "micro",
+   "name": "isle_barn_roomrail",
+   "pos": [
+    -9.3485,
+    9.9015,
+    -3.7985
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_roomrail.stl",
+   "meshUp": "y"
+  },
+  {
+   "file": "micro/isle_barn_rafters.vxw",
+   "role": "micro",
+   "name": "isle_barn_rafters",
+   "pos": [
+    -11.6143,
+    7.0935,
+    -3.3985
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_rafters.stl",
+   "meshUp": "y"
+  },
+  {
    "file": "micro/isle_barn_loft.vxw",
    "role": "micro",
    "name": "isle_barn_loft",
@@ -907,22 +955,6 @@
    "rotZ": 0.0,
    "enabled": true,
    "meshSource": "micro/isle_barn_eaves.stl",
-   "meshUp": "y"
-  },
-  {
-   "file": "micro/isle_barn_joints.vxw",
-   "role": "micro",
-   "name": "isle_barn_joints",
-   "pos": [
-    -11.6985,
-    2.6833,
-    -6.1045
-   ],
-   "rot": 0.0,
-   "rotX": 0.0,
-   "rotZ": 0.0,
-   "enabled": true,
-   "meshSource": "micro/isle_barn_joints.stl",
    "meshUp": "y"
   },
   {
@@ -1023,6 +1055,20 @@
     -7.452,
     4.11,
     -0.728
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
+   "file": "micro/isle_barn_lantern_room.vxw",
+   "role": "micro",
+   "name": "isle_lamp_room",
+   "pos": [
+    -6.583,
+    11.065,
+    -0.8245
    ],
    "rot": 0.0,
    "rotX": 0.0,

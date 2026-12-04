@@ -853,6 +853,84 @@ float skyMarch(const FieldT& f, glm::vec3 p, glm::vec3 bent)
     return shadowMarch(f, p + dir * 0.25f, dir, 24.0f, 1e-4f);
 }
 
+// ---- indoor disks -----------------------------------------------------------
+// A room, as opposed to a spot merely shaded by an eave or a crown: nearly every
+// direction the surface faces runs into something close. The single sky ray
+// cannot tell the two apart, and where it says "covered" the fragment shader
+// falls back to a march over the 0.4 m object volume, which leaks through a
+// plank roof and draws hard-edged patches on the walls. Indoor disks skip that
+// march and get soft sun and lamp shadows; every other disk is as before.
+constexpr int kIndoorRays = 32;
+constexpr int kIndoorEscapes = 4; // windows and door gaps
+constexpr float kIndoorReach = 6.0f;
+constexpr int kSoftSunRays = 16;
+constexpr float kSoftSunTan = 0.07f; // a 4 degree cone
+
+void basisAbout(const glm::vec3& n, glm::vec3& t, glm::vec3& b)
+{
+    const glm::vec3 other = std::fabs(n.y) < 0.99f ? glm::vec3(0.0f, 1.0f, 0.0f)
+                                                   : glm::vec3(1.0f, 0.0f, 0.0f);
+    t = safeNormalize(glm::cross(other, n));
+    b = glm::cross(n, t);
+}
+
+// point k of a golden-angle spiral filling the unit disk in the (t, b) plane
+glm::vec3 spiralDisk(const glm::vec3& t, const glm::vec3& b, int k, int count)
+{
+    const float r = std::sqrt((float(k) + 0.5f) / float(count));
+    const float a = float(k) * 2.39996323f;
+    return t * (r * std::cos(a)) + b * (r * std::sin(a));
+}
+
+// leaves and flora are neither indoors nor a roof or wall: a trunk under a
+// thick crown stands outside
+bool leafMaterial(int mat) { return mat >= 8 && mat <= 15; }
+
+template <typename FieldT>
+struct LeavesOpen {
+    const FieldT& f;
+    VoxelField::Sample sampleWorld(glm::vec3 p) const
+    {
+        VoxelField::Sample s = f.sampleWorld(p);
+        if (s.d < 0.0f && leafMaterial(s.mat))
+            s.d = 0.05f;
+        return s;
+    }
+};
+
+template <typename FieldT>
+bool indoorSpot(const FieldT& f, glm::vec3 p, glm::vec3 n)
+{
+    n = safeNormalize(n);
+    glm::vec3 t, b;
+    basisAbout(n, t, b);
+    int escaped = 0;
+    for (int i = 0; i < kIndoorRays; ++i) {
+        // scattered order, so an open spot gives up after a few rays
+        const glm::vec3 disk = spiralDisk(t, b, (i * 13) % kIndoorRays, kIndoorRays);
+        const float up = std::sqrt(std::max(0.0f, 1.0f - glm::dot(disk, disk)));
+        if (shadowMarch(LeavesOpen<FieldT>{ f }, p + n * 0.1f, disk + n * up, kIndoorReach,
+                        1e-4f) > 0.5f &&
+            ++escaped > kIndoorEscapes)
+            return false;
+    }
+    return true;
+}
+
+// The share of a narrow cone about the sun that `visible` says gets through, so
+// the patch a window throws fades at its edge instead of stopping at one cell.
+template <typename Visible>
+float softSun(glm::vec3 sunDir, const Visible& visible)
+{
+    sunDir = safeNormalize(sunDir);
+    glm::vec3 t, b;
+    basisAbout(sunDir, t, b);
+    float lit = 0.0f;
+    for (int k = 0; k < kSoftSunRays; ++k)
+        lit += visible(safeNormalize(sunDir + spiralDisk(t, b, k, kSoftSunRays) * kSoftSunTan));
+    return lit / float(kSoftSunRays);
+}
+
 // Which direction should the sky ray use? Measured, do not re-litigate:
 //
 //   direction                  open disks       tree mask (640)  house black
@@ -1048,6 +1126,28 @@ void emitMicroSurfelsForCell(int x, int y, int z, const Surfel& b,
 namespace {
 std::atomic<uint64_t> g_microShadowed { 0 };
 } // namespace
+
+float bakedSunVisibility(const VoxelField& field, glm::vec3 p, glm::vec3 sunDir)
+{
+    sunDir = glm::normalize(sunDir);
+    const glm::vec3 other = std::fabs(sunDir.y) < 0.99f ? glm::vec3(0.f, 1.f, 0.f)
+                                                        : glm::vec3(1.f, 0.f, 0.f);
+    const glm::vec3 a = glm::normalize(glm::cross(sunDir, other));
+    const glm::vec3 b = glm::cross(a, sunDir);
+    // start points over a small disk, about what a surfel's shadow is
+    // smoothed over: it gives the edges their softness
+    constexpr int kRays = 7;
+    constexpr float kRadius = 0.07f;
+    int lit = 0;
+    for (int s = 0; s < kRays; ++s) {
+        const float r = s == 0 ? 0.0f : kRadius;
+        const float t = float(s) * (6.2831853f / float(kRays - 1));
+        const glm::vec3 o =
+            p + sunDir * 0.1f + (a * std::cos(t) + b * std::sin(t)) * r;
+        lit += shadowMarch(field, o, sunDir) > 0.5f ? 1 : 0;
+    }
+    return float(lit) / float(kRays);
+}
 
 float microShadow(const std::vector<MicroOccluder>& occ, glm::vec3 ro, glm::vec3 rd)
 {
@@ -1831,16 +1931,17 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
     // disks that it turns into a roof.
     //
     // Packing contract (shared with shaders/common_surfel.glsl):
-    //   w = shadow + 2*sky,  shadow in [0,1],  sky in {0,1}.
+    //   w = shadow + 2*state,  shadow in [0,1],  state 0 = covered,
+    //   1 = open sky, 2 = indoors (see indoorSpot).
     {
-        std::atomic<int> open{ 0 }, tested{ 0 };
+        std::atomic<int> open{ 0 }, tested{ 0 }, indoor{ 0 };
         std::atomic<int> next{ 0 };
         unsigned hc = std::max(1u, std::thread::hardware_concurrency());
         std::vector<std::thread> threads;
         constexpr int kSkyBatch = 256;
         for (unsigned t = 0; t < hc; ++t)
             threads.emplace_back([&] {
-                int lo = 0, lt = 0;
+                int lo = 0, lt = 0, li = 0;
                 for (;;) {
                     const int begin = next.fetch_add(kSkyBatch);
                     if (begin >= n)
@@ -1852,24 +1953,42 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
                         if (!isObj[order[i]])
                             continue;
                         ++lt;
-                        const float sky = skyMarch(
-                            field, glm::vec3(surfels[i].pos_rU),
-                            glm::vec3(surfels[i].bent_sh));
-                        if (sky > 0.5f) {
-                            surfels[i].bent_sh.w += 2.0f;
+                        Surfel& s = surfels[i];
+                        const glm::vec3 pos(s.pos_rU);
+                        if (skyMarch(field, pos, glm::vec3(s.bent_sh)) > 0.5f) {
+                            s.bent_sh.w += 2.0f;
                             ++lo;
+                            continue;
                         }
+                        const glm::vec3 nrm(s.normal_rV);
+                        if (leafMaterial(int(std::floor(s.mat_ao.x + 0.5f))) ||
+                            !indoorSpot(field, pos, nrm))
+                            continue;
+                        ++li;
+                        float shadow = s.bent_sh.w;
+                        if (glm::dot(nrm, sunDir) > 0.02f && sunDir.y > -0.06f)
+                            shadow = softSun(sunDir, [&](glm::vec3 d) {
+                                float v = shadowMarch(field, pos + nrm * 0.3f, d);
+                                if (v > 0.0f && params.microOccluders &&
+                                    !params.microOccluders->empty())
+                                    v *= microShadow(*params.microOccluders,
+                                                     pos + nrm * 0.01f, d);
+                                return v;
+                            });
+                        s.bent_sh.w = shadow + 4.0f;
                     }
                 }
                 open.fetch_add(lo);
                 tested.fetch_add(lt);
+                indoor.fetch_add(li);
             });
         for (auto& th : threads)
             th.join();
         spdlog::info(
-            "surfel exact sky: {} of {} object disks see open sky ({:.1f}%)",
+            "surfel exact sky: {} of {} object disks see open sky ({:.1f}%), {} indoors",
             open.load(), tested.load(),
-            100.0f * float(open.load()) / float(std::max(tested.load(), 1)));
+            100.0f * float(open.load()) / float(std::max(tested.load(), 1)),
+            indoor.load());
     }
 
     // ---- hard-edge bridges -------------------------------------------------
@@ -2829,11 +2948,22 @@ void shadeCandidates(const ChunkStore& store, const std::vector<SurfelCand>& can
         float ao = 1.0f;
         glm::vec3 bent = cd.n;
         aoBake(store, pos + cd.n * 0.02f, cd.n, ao, bent);
-        // Exact sky verdict: the SAME ray and the SAME packing as the bake
-        // (bent_sh.w = shadow + 2*sky), so a live-rebuilt disk keeps the
+        // Exact sky verdict: the SAME rays and the SAME packing as the bake
+        // (bent_sh.w = shadow + 2*state), so a live-rebuilt disk keeps the
         // canopy ambient its neighbours have. Terrain cells pack 0 and keep
         // the fragment's GPU test, same split as the bake.
-        const float sky = cd.cell.obj ? skyMarch(store, pos, bent) : 0.0f;
+        float state = cd.cell.obj && skyMarch(store, pos, bent) > 0.5f ? 1.0f : 0.0f;
+        if (cd.cell.obj && state == 0.0f && !leafMaterial(cd.cell.mat) &&
+            indoorSpot(store, pos, cd.n)) {
+            state = 2.0f;
+            if (glm::dot(cd.n, sunDir) > 0.02f && sunDir.y > -0.06f)
+                shadow = softSun(sunDir, [&](glm::vec3 d) {
+                    float v = shadowMarch(store, pos + cd.n * 0.3f, d);
+                    if (v > 0.0f && params.microOccluders && !params.microOccluders->empty())
+                        v *= microShadow(*params.microOccluders, pos + cd.n * 0.01f, d);
+                    return v;
+                });
+        }
 
         const uint8_t mat = cd.cell.mat;
         const float refl = kMaterialReflection[std::min(int(mat), kPaletteN - 1)].x;
@@ -2877,7 +3007,7 @@ void shadeCandidates(const ChunkStore& store, const std::vector<SurfelCand>& can
         Surfel sl;
         sl.pos_rU = glm::vec4(pos, rU);
         sl.normal_rV = glm::vec4(cd.n, rV);
-        sl.bent_sh = glm::vec4(bent, shadow + 2.0f * sky);
+        sl.bent_sh = glm::vec4(bent, shadow + 2.0f * state);
         // mat_ao.x fraction +0.25 = single-face disk (shader face clip); every
         // existing reader rounds or tests abs(x-8)<0.5, so the material is
         // unchanged. Mirror of the bake's pack.

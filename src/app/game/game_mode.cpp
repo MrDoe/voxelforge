@@ -110,6 +110,13 @@ bool App::initGame()
     if (!gameRefreshProps())
         return false;
     g.state.advanceClock(g.data.clock, 0.f); // pull an odd saved time into the day
+    const char* slot = getenv("VF_SAVE_DIR");
+    g.settingsFile = (slot && *slot ? g.saveDir : g.root + "/saves") + "/settings.json";
+    // the player's own time of day, if any, before the first load bakes the
+    // shadows (the other settings are applied once the engine is up)
+    vf::game::Settings saved = g.settings;
+    vf::game::loadSettings(g.settingsFile, saved);
+    g.settings.timeOfDay = saved.timeOfDay;
     if (g.data.clock.enabled)
         gameApplyClock(); // before the first load, which bakes the shadows
     else if (g.state.night)
@@ -120,8 +127,6 @@ bool App::initGame()
     g.active = true;
     g.started = !fresh;
     g.screen = g.scripted ? GameScreen::Playing : GameScreen::Title;
-    const char* slot = getenv("VF_SAVE_DIR");
-    g.settingsFile = (slot && *slot ? g.saveDir : g.root + "/saves") + "/settings.json";
     m_editActive = false;
     if (!gameLoadAudio())
         return false;

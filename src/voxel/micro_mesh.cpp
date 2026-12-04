@@ -223,6 +223,72 @@ void assignMicroMeshAppearance(const MicroField& field, MicroMesh& mesh,
         *stats = st;
 }
 
+void subdivideMicroMesh(MicroMesh& mesh, float cell)
+{
+    if (mesh.tris.size() * 3 != mesh.rest.size() || !(cell > 0.0f))
+        return;
+    std::vector<MeshTri> tris;
+    std::vector<int32_t> bone;
+    // Cut by the planes of a grid: the cost follows a face's area (a long thin
+    // one is not squared), and faces that share an edge cut it at the same
+    // points, so no seam opens between them.
+    std::vector<std::vector<glm::vec3>> pieces, next;
+    for (size_t t = 0; t < mesh.tris.size(); ++t) {
+        const MeshTri& src = mesh.tris[t];
+        const int32_t b = t * 3 < mesh.bone.size() ? mesh.bone[t * 3] : -1;
+        pieces.assign(1, { src.v[0], src.v[1], src.v[2] });
+        for (int axis = 0; axis < 3; ++axis) {
+            const float lo = std::min({ src.v[0][axis], src.v[1][axis], src.v[2][axis] });
+            const float hi = std::max({ src.v[0][axis], src.v[1][axis], src.v[2][axis] });
+            for (int k = int(std::floor(lo / cell)) + 1; float(k) * cell < hi; ++k) {
+                const float at = float(k) * cell;
+                next.clear();
+                for (const std::vector<glm::vec3>& poly : pieces) {
+                    std::vector<glm::vec3> under, over;
+                    for (size_t i = 0; i < poly.size(); ++i) {
+                        const glm::vec3 p = poly[i], q = poly[(i + 1) % poly.size()];
+                        const float dp = p[axis] - at, dq = q[axis] - at;
+                        if (dp <= 0.0f)
+                            under.push_back(p);
+                        if (dp >= 0.0f)
+                            over.push_back(p);
+                        if (dp * dq < 0.0f) {
+                            const glm::vec3 x = p + (q - p) * (dp / (dp - dq));
+                            under.push_back(x);
+                            over.push_back(x);
+                        }
+                    }
+                    if (under.size() >= 3)
+                        next.push_back(std::move(under));
+                    if (over.size() >= 3)
+                        next.push_back(std::move(over));
+                }
+                pieces.swap(next);
+            }
+        }
+        for (const std::vector<glm::vec3>& poly : pieces)
+            for (size_t i = 1; i + 1 < poly.size(); ++i) {
+                MeshTri out = src; // a fan keeps the winding
+                out.v[0] = poly[0];
+                out.v[1] = poly[i];
+                out.v[2] = poly[i + 1];
+                if (glm::length(glm::cross(out.v[1] - out.v[0], out.v[2] - out.v[0])) <
+                    1e-8f)
+                    continue; // a sliver of no area
+                tris.push_back(out);
+                bone.insert(bone.end(), 3, b);
+            }
+    }
+    mesh.tris = std::move(tris);
+    mesh.rest.clear();
+    for (const MeshTri& t : mesh.tris)
+        mesh.rest.insert(mesh.rest.end(), t.v, t.v + 3);
+    mesh.bone = std::move(bone);
+    mesh.mat.clear(); // resolved again by assignMicroMeshAppearance
+    mesh.ao.clear();
+    mesh.word.clear();
+}
+
 bool orientMeshWinding(std::vector<MeshTri>& tris, MeshWindingStats* stats)
 {
     MeshWindingStats st;

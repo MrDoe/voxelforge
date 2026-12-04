@@ -61,6 +61,7 @@
 #include "voxel/mesh_import.hpp"
 #include "voxel/mesh_voxel.hpp"
 #include "voxel/micro_behaviour.hpp"
+#include "voxel/micro_mesh.hpp"
 #include "voxel/picking.hpp"
 #include "voxel/scenery.hpp"
 #include "voxel/surfelize.hpp"
@@ -273,6 +274,8 @@ private:
     // Load "role":"micro" manifest layers into SEPARATE micro SVO worlds and
     // hand them to the GPU overlay pass. They never enter the world record set,
     // the VoxelField, the ChunkStore or the live-edit overlay.
+    // a door mesh gets its sun from the world, per vertex (micro_objects.cpp)
+    void bakeMeshSun(std::vector<glm::vec4>& verts) const;
     void loadMicroObjects();
     // Pick a MICRO object under a ray. The micro objects are separate SVO
     // worlds, so the world's store march cannot see them; without this a
@@ -1403,6 +1406,10 @@ private:
     // re-upload that sub-rect (see the definition).
     void patchHeightTexture(int x0, int z0, int x1, int z1, int riseCells);
     void loadStoreOverlay();
+    // A game save's stored blocks belong to the island they were dug in
+    // (store_overlay.cpp).
+    uint64_t worldFingerprint() const;
+    void gameCheckSavedBlocks(const std::string& path);
     // The ONE way to persist the live-edit store: honours the VF_NO_OVERLAY
     // save block and backs the file up before a save that would shrink it.
     void queueOverlaySave();

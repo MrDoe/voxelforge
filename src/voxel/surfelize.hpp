@@ -54,6 +54,13 @@ struct MicroOccluder {
 float microShadow(const std::vector<MicroOccluder>& occ, glm::vec3 ro,
                   glm::vec3 rd);
 
+// The sun as the surfel bake sees it, for geometry that is not in the field (a
+// micro mesh): the share, 0..1, of a few exact rays from the place `p` that
+// reach the sun. It depends on the place alone, not on which way a face turns:
+// the world's shade is the same on a plank and in the groove beside it (the
+// object's own shadows and N.L do the rest).
+float bakedSunVisibility(const VoxelField& field, glm::vec3 p, glm::vec3 sunDir);
+
 struct SurfelParams {
     // In-plane radius (m). Sets the Gaussian kernel footprint: baseRadius
     // 0.14 (1.4 cells) makes the cell corner (0.0707 m off-centre) sit at
@@ -193,10 +200,10 @@ struct Surfel {
     glm::vec4 pos_rU;     // xyz = world position (m), w = radiusU (m, along tangent)
     glm::vec4 normal_rV;  // xyz = geometric surface normal, w = radiusV (m)
     glm::vec4 bent_sh;    // xyz = baked bent (AO) normal;
-                          // w  = baked shadow + 2*exactSky (see surfelize.cpp:
-                          //      object disks carry a 0/1 sky verdict so the
-                          //      fragment can skip the 0.4 m object-volume
-                          //      march; terrain/water leave it 0 and w < 1.5)
+                          // w  = baked shadow + 2*state (see surfelize.cpp:
+                          //      object disks carry 1 = sees open sky, 2 =
+                          //      indoors, 0 = under cover; terrain/water leave
+                          //      it 0 and w < 1.5)
     glm::vec4 mat_ao;     // x=mat(float), y=refl, z=rough, w=packed AO metadata
     glm::vec4 tan_aspect; // xyz = in-plane tangent (unit; radiusU runs along it),
                           // w = per-cell texture override (integer part), plus

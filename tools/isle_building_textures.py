@@ -34,13 +34,13 @@ TEXTURES = {
 }
 
 
-def download(asset):
+def download(asset, size="1K"):
     os.makedirs(CACHE, exist_ok=True)
-    path = os.path.join(CACHE, asset + "_1K-JPG.zip")
+    path = os.path.join(CACHE, "%s_%s-JPG.zip" % (asset, size))
     if not (os.path.exists(path) and os.path.getsize(path) > 10000):
-        url = "https://ambientcg.com/get?file=%s_1K-JPG.zip" % asset
+        url = "https://ambientcg.com/get?file=%s_%s-JPG.zip" % (asset, size)
         print("  downloading", url)
-        req = urllib.request.Request(url, headers={"User-Agent": "voxelforge-isle/1.0"})
+        req = urllib.request.Request(url, headers={"User-Agent": "texture-fetch/1.0"})
         with urllib.request.urlopen(req, timeout=180) as r:
             data = r.read()
         with open(path, "wb") as fh:

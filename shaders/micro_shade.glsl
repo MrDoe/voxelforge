@@ -636,6 +636,9 @@ void microAO(vec3 p, vec3 n, out float ao, out vec3 bent)
     bent = normalize(bd);
 }
 
+float gMeshSun = -1.0; // set by micro_mesh.frag; -1 = march the coarse world
+float gMeshAo = -1.0;  // the vertex occlusion baked at load; -1 = none
+
 // The LIGHTING of a micro surface, from what the path already resolved: the
 // visible world point `p`, the point the FIELD's occlusion queries are made at
 // (`occlP` - the rest point for a rasterised mesh, `p` for a traced one), the
@@ -648,6 +651,12 @@ vec3 shadeMicroLit(int w, vec3 p, vec3 occlP, vec3 n, vec3 rd, vec3 alb, vec2 rr
                    uint mId)
 {
     const float vs = microVoxelSize();
+    // A DOOR is a large flat thing standing in the open, and from before it, it
+    // fills the screen: marching for each of its pixels cost 40 ms a frame at
+    // 2560x1600. It takes what is baked instead - the sun from the world and
+    // the occlusion by its own braces. (Its own cast shadows changed under 1%
+    // of its pixels and cost 10 ms.)
+    const bool door = wt.uWorlds[w].arot0.w > 0.5;
     // The sun is occluded by BOTH worlds: the micro worlds (self-shadow and
     // micro-to-micro) and the main world's coarse heightfield + object volume.
     // Two binary contributions multiplied is the same verdict the splat
@@ -656,31 +665,18 @@ vec3 shadeMicroLit(int w, vec3 p, vec3 occlP, vec3 n, vec3 rd, vec3 alb, vec2 rr
     float sh = 1.0;
     if ((gRenderFlags & 2) != 0)
 #ifdef VF_MICRO_CHEAP_LIGHT
-        sh = worldShadow(p + n * (1.0 * vs), kSunDir);
+        sh = gMeshSun >= 0.0 ? gMeshSun : worldShadow(p + n * (1.0 * vs), kSunDir);
 #else
     {
-        sh = softShadow(occlP + n * (1.0 * vs), kSunDir);
-        const bool door = wt.uWorlds[w].arot0.w > 0.5;
-        if (door)
-            sh = mix(1.0, sh, 0.3); // braces and straps only hint at a shadow
+        sh = door ? 1.0 : softShadow(occlP + n * (1.0 * vs), kSunDir);
         const vec3 from = p + n * (1.0 * vs);
-        // A DOOR is a large flat face right against the wall: one ray through
-        // the coarse world painted it with hard blotches the wall does not
-        // have. Many rays spread about the sun give it soft flecks instead.
-        if (door) {
-            const vec3 a = normalize(cross(kSunDir, vec3(0.0, 1.0, 0.0)));
-            const vec3 b = cross(a, kSunDir);
-            float lit = 0.0;
-            for (int s = 0; s < 24; ++s) {
-                const float r = 0.4 * sqrt((float(s) + 0.5) / 24.0);
-                const float t = 2.39996 * float(s);
-                lit += worldShadow(from + n * 0.05,
-                                   normalize(kSunDir + r * (cos(t) * a + sin(t) * b)));
-            }
-            sh *= mix(0.35, 1.0, lit / 24.0); // never fully dark
-        } else {
+        // A door is right against the wall: the coarse world this can march
+        // painted it with blobs the wall does not have. Its mesh carries the
+        // sun baked from the exact world instead.
+        if (door && gMeshSun >= 0.0)
+            sh *= gMeshSun;
+        else
             sh *= worldShadow(from, kSunDir);
-        }
     }
 #endif
 
@@ -692,16 +688,23 @@ vec3 shadeMicroLit(int w, vec3 p, vec3 occlP, vec3 n, vec3 rd, vec3 alb, vec2 rr
 
     float enclosed = 0.0;
 #else
-        microAO(occlP, n, ao, bent);
+        if (door && gMeshAo >= 0.0)
+            ao = gMeshAo;
+        else
+            microAO(occlP, n, ao, bent);
 
-    float enclosed = 1.0 - ((gRenderFlags & 256) != 0 ? skyVisibilitySvo(p, bent) : 1.0);
+    float enclosed =
+        1.0 - ((gRenderFlags & 256) != 0 && !door ? skyVisibilitySvo(p, bent) : 1.0);
 #endif
-    enclosed = max(enclosed, aoShEnclosure(ao, sh));
+    // A door stands in the open: its fine grain's occlusion in shade is not a
+    // cave, and counting it as one took the blue sky out of the wall's shadow.
+    if (!door)
+        enclosed = max(enclosed, aoShEnclosure(ao, sh));
     float skyAmb = mix(1.0, 0.16, enclosed);
     float skyIbl = mix(1.0, 0.04, enclosed);
 
     float ndl = max(dot(n, kSunDir), 0.0);
-    vec3 amb = skyIrradiance(bent) * (0.28 + 0.30 * ao) * skyAmb;
+    vec3 amb = skyIrradiance(bent) * (0.28 + 0.30 * ao) * skyAmb * dayAmbient(enclosed);
     amb += moonLight(n, ao) * skyAmb;
     vec3 irr = irradianceVolume(p);
     float fold = clamp(-n.y, 0.0, 1.0);
