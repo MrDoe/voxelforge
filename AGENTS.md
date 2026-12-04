@@ -801,23 +801,46 @@ one costs a whole turn, because the bad call is rejected before any work runs.
   (`src/app/world/collision.cpp`) reads the **LIVE `ChunkStore`** (terrain +
   objects + edits), not `VoxelField`, plus every micro field at its current
   transform — undo the staged Move, the behaviour, the staged rotation, then
-  `worldOffset`; that order must match the renderer. The fly camera is a
-  0.25 m sphere and `updateCamera` resolves its input DELTA only: spawn /
-  `--cam` / `--shot` placement is never collided. `VF_NO_COLLIDE=1` disables
-  it. A walking micro object is a **circumscribed** cylinder (the behaviour
+  `worldOffset`; that order must match the renderer. The WORLD EDITOR's fly
+  camera is FREE by default (no collision, no terrain eject): a world editor
+  must reach a sealed interior, and a closed door must not lock the user out.
+  `VF_NO_COLLIDE=0` opts into the 0.25 m sphere sweep, which resolves the
+  input DELTA only; spawn / `--cam` / `--shot` placement is never collided
+  either way. Game mode is unaffected: the player body always collides. A
+  walking micro object is a **circumscribed** cylinder (the behaviour
   turns it about its base) that ignores terrain (it is ground-clamped to it)
   but blocks world `cell.obj` cells, other micro fields and water below
-  `WATER_LEVEL + 0.01`; a blocked step is withdrawn and retried at
-  `{1.2,-1.2,2.2,-2.2,3.0,-3.0}` rad, then grazes, and the body is lifted to
+  `WATER_LEVEL + 0.01`; a blocked step is withdrawn and a throttled scan picks
+  a clear heading (16 directions, its FIRST rung is the frame's own step,
+  cached until the pose moved / the body swung / the direction was reached /
+  0.4 s passed), and the body is lifted to
   the max terrain (the CPU mirror of the SHADED height texture, patched after
   every live stamp, so an added mound lifts it) under the footprint's four
   corners + 0.002 m (lift-only, so an authored platform height survives). The
   response lives in
   `App::updateMicroBehaviours`, not `MicroBehaviour` (a pure transform).
-  `VF_TEST_COLLISION=1` drives the shipping paths headlessly and logs
-  `PASS`/`FAIL` (600 walker steps; `VF_TEST_COLLISION_STEPS=N` overrides).
-  Not covered: static placement/Move-Apply overlap, and a walker placed inside
-  geometry grazes instead of escaping. See `.opencode/wiki/concepts/collision.md`.
+  **A walker whose STANDING pose is already inside geometry** has no clear
+  direction to turn to (all 16 scan rungs start inside the same solid): the
+  response probes that pose, finds the nearest free footprint
+  (`App::microNearestFreeOffset`, 16 directions × 0.1 m rings to 3 m) and
+  `MicroBehaviour::update` walks there at 1.4 m/s with the gait running, the
+  heading facing out and the probe suppressed. Measured on LighthouseIsle:
+  `isle_goat_1` is authored inside the barn tree's hollow interior
+  (`isle_interiors`); the old response pinned `Graze` with `stateT=0` every
+  frame (181/181 blocked, 0 m travelled), now it escapes 2.76 m and 0 walkers
+  are embedded at the end. The GAIT is a four-beat lateral sequence (LH, LF,
+  RH, RF) whose stance hip sweep is matched to the stride so the rigid hoof
+  plants; a turn banks the body, leads with the head and shortens the inside
+  legs; the auto graze lasts 12-20 s. See
+  `.opencode/wiki/concepts/animal-gait.md` and
+  `.opencode/wiki/concepts/collision.md`.
+  `VF_TEST_COLLISION=1` drives the collision oracle and the shipping walker
+  response headlessly and logs `PASS`/`FAIL` (600 walker steps;
+  `VF_TEST_COLLISION_STEPS=N` overrides). It runs regardless of the editor
+  camera's collision setting; the walker section counts only Grazers, ignores
+  water, and fails on a long consecutive sunken/embedded run or a walker still
+  embedded at the end.
+  Not covered: static placement/Move-Apply overlap.
 
 ## Tests & verification
 

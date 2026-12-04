@@ -370,6 +370,13 @@ private:
     // object - a trace only, the verdict is identical without it.
     bool microFootprintBlocked(int microIndex, glm::vec3 offset,
                                int* why = nullptr);
+    // The nearest horizontal offset to `from` whose walker footprint is FREE,
+    // using the same probe. A walker whose own pose is blocked cannot turn out
+    // of it (every candidate step is inside the same shape), so the response
+    // walks it to this pose instead of grazing forever. `from` itself is tried
+    // first. Returns false when every spot within `maxRadius` is blocked.
+    bool microNearestFreeOffset(int microIndex, glm::vec3 from, glm::vec3& out,
+                                float maxRadius = 3.0f);
     // A conservative world AABB for ONE micro object at the transform
     // microFieldSolidAt applies to it (behaviour offset + rotation about the
     // pivot; a staged Move/Rotate preview is NOT included - the footprint
@@ -384,6 +391,8 @@ private:
     // shadow. Filled by loadMicroObjects and consumed by rebuildSurfels, which
     // is why a world reload loads the micro objects FIRST.
     std::vector<vf::voxel::MicroOccluder> m_microOccluders;
+    // objects marked "baked indoors": they stop lamp light (lampBlocker)
+    std::vector<size_t> m_microFurniture;
     // The fields the occluders point at; owning storage for the pointers.
     std::vector<vf::voxel::MicroField> m_microFields;
     // MESH-AS-GROUND-TRUTH: when a micro layer has a meshSource, the field is
@@ -653,10 +662,11 @@ private:
     void setupCameraAndShots();
     // The one-shot env overrides (render flags, photorealism, SSAO, TAA).
     void applyStartupEnvOverrides(FrameInputs& fx);
-    // VF_TEST_COLLISION=1: drive the SHIPPING camera sweep and the walker
-    // response headlessly and log what they did (PASS/FAIL), so a script can
-    // assert that the camera stops and no walker sinks or overlaps. See
-    // frame/run_startup.cpp.
+    // VF_TEST_COLLISION=1: drive the collision oracle (a direct sphere sweep)
+    // and the SHIPPING walker response headlessly and log what they did
+    // (PASS/FAIL), so a script can assert that the sweep stops and no walker
+    // sinks or overlaps. It does not depend on the editor camera's collision
+    // setting (off by default). See frame/run_startup.cpp.
     void runCollisionSelfCheck();
     // ImGui context, theme, backends, fonts, and the HUD's linear sampler.
     void initImGui();
@@ -711,7 +721,7 @@ private:
             return;
         }
         const auto& field = m_layers.field();
-        if (ejectEmbedded && m_collisionEnabled &&
+        if (ejectEmbedded && m_cameraCollision &&
             std::getenv("VF_NO_CAMERA_EJECT") == nullptr) {
             const int n = field.latN();
             const auto& tops = field.colTops();
@@ -1002,11 +1012,14 @@ private:
     std::vector<VkSemaphore> m_presentSems;
 
     vf::Camera m_camera;
-    // The camera is a collision sphere in interactive flight (VF_NO_COLLIDE=1
-    // disables it, e.g. to inspect a sealed interior). Camera placement from
-    // --cam/--shot is never collided: a test that pins a camera inside a wall
-    // must still be able to render it.
-    bool m_collisionEnabled = true;
+    // The WORLD EDITOR's fly camera is FREE by default: a world editor has to
+    // reach sealed interiors (a closed door must not lock the user out), so
+    // interactive flight is not collided and is not lifted out of terrain.
+    // `VF_NO_COLLIDE=0` opts into the 0.25 m sphere sweep for an inspection
+    // A/B. Game mode is unaffected: the player body always collides through
+    // gameSolid()/Player::step(). Camera placement from --cam/--shot is never
+    // collided either way, so a test can pin a camera inside a wall.
+    bool m_cameraCollision = false;
     float m_lastFrameMs = 16.7f;
     double m_avgMs = 16.7f;
     float m_minMs = 1e9f, m_maxMs = 0.0f;

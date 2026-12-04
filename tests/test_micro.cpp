@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <string>
 #include <vector>
 
 using namespace vf::voxel;
@@ -588,6 +589,191 @@ TEST_CASE("micro rig: the weight kernel sums to 1, is smooth, and is rigid past 
         CHECK(inf.count == 0);
         CHECK(empty.boneAt({ 0.f, 0.f, 0.f }) == -1);
     }
+}
+
+namespace {
+
+// A synthetic quadruped: one spine bone plus four legs at the AABB corners
+// (front = +Z, the rig's forward; side = +X). The gait reads the leg's own
+// position, so this is enough to pin the beat order and the sweep.
+vf::voxel::MicroRig testQuadRig()
+{
+    using namespace vf::voxel;
+    MicroRig r;
+    r.center = glm::vec3(0.f);
+    r.up = glm::vec3(0.f, 1.f, 0.f);
+    r.forward = glm::vec3(0.f, 0.f, 1.f);
+    r.length = 1.f;
+    MicroBone spine;
+    spine.a = { 0.f, 0.f, -0.5f };
+    spine.b = { 0.f, 0.f, 0.5f };
+    spine.role = BoneRole::Spine;
+    spine.radius = 0.2f;
+    r.bones.push_back(spine);
+    for (float z : { -0.3f, 0.3f })
+        for (float x : { -0.2f, 0.2f }) {
+            MicroBone leg;
+            leg.a = { x, 0.f, z };
+            leg.b = { x, -0.4f, z };
+            leg.role = BoneRole::Leg;
+            leg.radius = 0.08f;
+            leg.parent = 0;
+            r.bones.push_back(leg);
+        }
+    r.legCount = 4;
+    return r;
+}
+
+// The signed rotation a bone applies about the rig's side axis (+X for the
+// test rig). axisRotation(X, a) puts cos in column 1 row 1 and sin in column
+// 1 row 2, so atan2 recovers the sign that `acos` would lose.
+float boneAngleX(const glm::mat3& R)
+{
+    return std::atan2(R[1][2], R[1][1]);
+}
+
+} // namespace
+
+TEST_CASE("micro behaviour: the four hooves take four beats and the stance "
+          "sweep is monotone")
+{
+    using namespace vf::voxel;
+    MicroBehaviour b;
+    REQUIRE(b.configure("grazer 0.2 2 0.5"));
+    b.rig = testQuadRig();
+    b.reset(glm::vec3(0.f), 0.f);
+    b.command = MicroBehaviour::Command::Walk;
+
+    // (1) All four legs do not share a phase: at gait 0 the beats are 0, 1/4,
+    // 1/2, 3/4, so their local angles span a wide range and no two are
+    // exactly equal (a pace/trot would pair them).
+    b.gait = 0.f;
+    b.animateBones();
+    float lo = 1e9f, hi = -1e9f;
+    for (size_t i = 1; i < b.rig.bones.size(); ++i) {
+        const float a = boneAngleX(b.boneRot[i]);
+        lo = std::min(lo, a);
+        hi = std::max(hi, a);
+    }
+    CHECK(hi - lo > 0.15f); // four distinct beats, not one shared swing
+
+    // (2) STANCE: the leg's angle advances monotonically from -A to +A while
+    // the body covers the stride, i.e. the hoof sweeps backwards at constant
+    // speed and stays planted. The leg with beat 0 is the back-left one
+    // (constructed second: z=-0.3, x=+0.2).
+    const size_t leg = 2;
+    float prev = -1e9f;
+    bool increasing = true;
+    for (int k = 0; k <= 10; ++k) {
+        const float u = 0.05f + 0.05f * float(k); // 0.05 .. 0.60 (inside stance)
+        b.gait = u * 6.28318531f;
+        b.animateBones();
+        const float a = boneAngleX(b.boneRot[leg]);
+        if (a < prev - 1e-4f)
+            increasing = false;
+        prev = a;
+    }
+    CHECK(increasing);
+    // (3) SWING: the return is fast and monotone the other way.
+    prev = 1e9f;
+    bool decreasing = true;
+    for (int k = 0; k <= 6; ++k) {
+        const float u = 0.70f + 0.045f * float(k); // 0.70 .. 0.97 (inside swing)
+        b.gait = u * 6.28318531f;
+        b.animateBones();
+        const float a = boneAngleX(b.boneRot[leg]);
+        if (a > prev + 1e-4f)
+            decreasing = false;
+        prev = a;
+    }
+    CHECK(decreasing);
+
+    // (4) A longer stride asks for a larger sweep (up to the clamp), so the
+    // planted foot matches the distance actually travelled.
+    auto sweepFor = [](float stride) {
+        MicroBehaviour c;
+        c.configure("grazer 0.2 2 " + std::to_string(stride));
+        c.rig = testQuadRig();
+        c.reset(glm::vec3(0.f), 0.f);
+        c.command = MicroBehaviour::Command::Walk;
+        c.gait = 0.35f * 6.28318531f;
+        c.animateBones();
+        return std::abs(boneAngleX(c.boneRot[2]));
+    };
+    CHECK(sweepFor(0.8f) > sweepFor(0.3f) + 1e-3f);
+}
+
+TEST_CASE("micro behaviour: a grazer holds its head down far longer than it walks")
+{
+    using namespace vf::voxel;
+    MicroBehaviour b;
+    REQUIRE(b.configure("grazer 0.2 2 0.5"));
+    b.reset(glm::vec3(0.f), 3.7f);
+    b.command = MicroBehaviour::Command::Auto;
+
+    float t = 0.f;
+    while (t < 30.f && b.state == MicroBehaviour::State::Walk) {
+        b.update(1.f / 60.f);
+        t += 1.f / 60.f;
+    }
+    REQUIRE(b.state == MicroBehaviour::State::Graze);
+    CHECK(t <= 11.1f); // the walk phase is 5-11 s
+    // The new graze is a long one: 12-20 s, not the old 3-8 s.
+    CHECK(b.grazeSeconds() >= 12.f);
+    CHECK(b.grazeSeconds() <= 20.f);
+
+    float held = 0.f;
+    float maxBlend = 0.f;
+    while (held < 30.f && b.state == MicroBehaviour::State::Graze) {
+        b.update(1.f / 60.f);
+        held += 1.f / 60.f;
+        maxBlend = std::max(maxBlend, b.grazeBlend());
+    }
+    CHECK(b.state == MicroBehaviour::State::Walk);
+    CHECK(held >= 11.9f);
+    CHECK(held <= 20.2f);
+    CHECK(maxBlend > 0.9f); // it really does put its head down
+}
+
+TEST_CASE("micro behaviour: a turn banks the body and leads with the head")
+{
+    using namespace vf::voxel;
+    MicroBehaviour b;
+    REQUIRE(b.configure("grazer 0.2 2 0.5"));
+    b.rig = testQuadRig();
+    b.reset(glm::vec3(0.f), 0.f);
+    b.command = MicroBehaviour::Command::Walk;
+    b.heading = 0.f;
+    b.headingTarget = 1.0f;
+    b.hasHeadingTarget = true;
+    // The turn is rate limited (2 rad/s), so give the lean/head smoothing a
+    // moment to build. A single frame would only show a fraction.
+    for (int i = 0; i < 15; ++i)
+        b.update(1.f / 60.f);
+    CHECK(std::abs(b.turnLean) > 1e-3f);   // the body leans into the corner
+    CHECK(std::abs(b.headTurnCur) > 1e-3f); // and the head leads it
+}
+
+TEST_CASE("micro behaviour: an escape re-homes without moving the animal")
+{
+    using namespace vf::voxel;
+    MicroBehaviour b;
+    REQUIRE(b.configure("grazer 0.2 2 0.5"));
+    b.reset(glm::vec3(0.f), 0.f);
+    b.command = MicroBehaviour::Command::Walk;
+    b.offset = { 0.5f, 0.f, 0.5f };
+    b.escapeValid = true;
+    b.escapeTarget = { 1.5f, 0.f, 0.5f }; // 1 m out along +X
+    for (int i = 0; i < 300 && b.escapeValid; ++i)
+        b.update(1.f / 60.f);
+    CHECK(b.escapeValid == false);
+    // The animal STAYS where it walked: `offset` is the world transform, so
+    // it must remain at the reached pose (resetting it would teleport the
+    // animal back). Only the wander home follows it, so the pull cannot drag
+    // it back into the shape.
+    CHECK(b.offset.x == doctest::Approx(1.5f).epsilon(0.05));
+    CHECK(b.offset.z == doctest::Approx(0.5f).epsilon(0.05));
+    CHECK(glm::length(b.homeOffset - b.offset) < 0.01f);
 }
 
 TEST_CASE("micro behaviour: the gait bob never overwrites the ground clamp")

@@ -56,10 +56,10 @@
     { "id": "torch", "file": "micro/isle_torch.vxw", "pos": [-7.85, 2.65, -2.6], "scale": 2 },
     { "id": "gascan", "file": "micro/isle_gascan.vxw", "pos": [6.0, -0.58, -26.62], "scale": 2, "tilt": 90 },
     { "id": "cog", "file": "micro/isle_cog.vxw", "pos": [25.2, 1.32, 12.0] },
-    // hidden in the bedroom above the barn, out of sight on the far side
-    { "id": "genkey", "file": "micro/isle_genkey.vxw", "pos": [-6.15, 10.42, -1.95], "scale": 1.25, "yaw": 90 },
+    // on the sea chest in the bedroom above the barn
+    { "id": "genkey", "file": "micro/isle_genkey.vxw", "pos": [-7.07, 10.35, -0.73], "scale": 1.25, "yaw": 90 },
     // on the desk in the bedroom above the barn (tools/isle_barn.py)
-    { "id": "note", "file": "micro/isle_note.vxw", "pos": [-6.55, 10.72, -0.9], "yaw": 15 }
+    { "id": "note", "file": "micro/isle_note.vxw", "pos": [-5.77, 10.65, -2.97], "yaw": 105 }
   ],
   // The wind pump powers the island through the dynamo in the generator house.
   // Until its cog is fitted the wheel is broken and still, and every lamp is

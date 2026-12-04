@@ -2,7 +2,7 @@
 title: Terrain "slits" seen from a buried camera
 tags: [splat, terrain, holes, water, camera, collision, measurement, debugging]
 sourceRefs: [src/app/app.hpp, src/app/frame/record_interactive.cpp, src/app/frame/record_headless.cpp, src/render/splat_pass.cpp, shaders/splat.vert, shaders/splat.frag, src/voxel/surfelize.cpp]
-lastReviewed: 2026-11-20
+lastReviewed: 2026-12-04
 ---
 
 # Terrain "slits" seen from a buried camera
@@ -58,7 +58,9 @@ an embedded camera out of the heightfield before the frame is recorded:
   margin lifted the view enough to expose the 10 cm heightfield staircase;
   measured 0.05 m above the top already seals the slit, and y = top + 0.12 m
   rendered 0 bright pixels at the repro camera);
-- gated by `m_collisionEnabled` and `VF_NO_CAMERA_EJECT`;
+- gated by `m_cameraCollision` (the editor camera's **opt-in** collision,
+  OFF by default since 2026-12-04, so free flight is never lifted out of an
+  interior) and `VF_NO_CAMERA_EJECT`;
 - called with `ejectEmbedded=true` **only from `recordInteractiveFrame`**.
   Headless `--cam` placement is intentionally uncollided and every gate relies
   on exact cameras — applying the eject there broke `live_edit_check`

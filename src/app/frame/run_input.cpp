@@ -64,13 +64,14 @@ bool App::updateCamera(float dt)
         double _dx, _dy;
         m_window.getMouseDelta(_dx, _dy);
     } else {
-        // The camera is a sphere in flight: fly it, then resolve the delta
-        // against the live world + micro geometry. Resolving the DELTA (not
-        // clamping the result) keeps the camera's own look/roll handling out
-        // of it and lets a blocked diagonal glide along the wall.
+        // The world editor flies FREELY: no collision, no terrain eject, so a
+        // closed door can never keep the user out of an interior. Opt in to
+        // the sphere sweep (`VF_NO_COLLIDE=0`) for an inspection A/B; when it
+        // is on, resolve the DELTA (not the result) so look/roll stays out of
+        // it and a blocked diagonal glides along the wall.
         const glm::vec3 before = m_camera.pos;
         m_camera.update(m_window, dt);
-        if (m_collisionEnabled)
+        if (m_cameraCollision)
             m_camera.pos =
                 resolveCameraMove(before, m_camera.pos - before);
     }

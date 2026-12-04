@@ -1,18 +1,22 @@
 ---
-title: Collision — the fly camera and the walking alpaca
+title: Collision — the free-fly editor camera, the game player and the walking alpaca
 tags: [collision, camera, micro, walker, chunk-store, testing]
-sourceRefs: [src/voxel/collision.hpp, src/voxel/collision.cpp, src/app/world/collision.cpp, src/app/frame/run_input.cpp, src/app/frame/run_startup.cpp, src/app/world/micro_objects.cpp, src/voxel/micro_field.hpp, tests/test_collision.cpp, AGENTS.md]
-lastReviewed: 2026-10-21
+sourceRefs: [src/voxel/collision.hpp, src/voxel/collision.cpp, src/app/world/collision.cpp, src/app/frame/run_input.cpp, src/app/frame/run_startup.cpp, src/app/app.hpp, src/app/world/micro_objects.cpp, src/voxel/micro_field.hpp, tests/test_collision.cpp, AGENTS.md]
+lastReviewed: 2026-12-04
 ---
 
-# Collision — the fly camera and the walking alpaca
+# Collision — the free-fly editor camera, the game player and the walking alpaca
 
-Two consumers, **one oracle**: the fly camera is a 0.25 m sphere and a walking
-micro object (the alpaca) is a short vertical cylinder. Both ask a
-caller-supplied `bool solid(worldPoint)` and the sweep itself is pure geometry
-(`src/voxel/collision.{hpp,cpp}`), which is why the same unit tests pin the
-camera and the animal against an analytic wall. The live wiring is
-`src/app/world/collision.cpp`.
+Three consumers, **one oracle**: the game player's body is a box/cylinder, a
+walking micro object (the alpaca) is a short vertical cylinder, and the world
+editor's fly camera is a 0.25 m sphere — but that last one is **OPT-IN**
+(`VF_NO_COLLIDE=0`). The editor flies free by default because a world editor
+has to reach sealed interiors, and a closed door must not lock the user out.
+All shapes ask a caller-supplied `bool solid(worldPoint)` and the sweep itself
+is pure geometry (`src/voxel/collision.{hpp,cpp}`), which is why the same unit
+tests pin the camera and the animal against an analytic wall. The live wiring
+is `src/app/world/collision.cpp`; the game player's `Player::step` is separate
+and always collides.
 
 ## The oracle is the LIVE store, not the load-time field
 
@@ -50,17 +54,25 @@ camera and the animal against an analytic wall. The live wiring is
   This is the escape hatch, not a collision failure.
 - `cylinderBlocked` is the walker shape: centre + ring at `sides` angles ×
   `y0..y1` layers. The caller chooses the heights, so terrain is excluded by
-  construction (see below).
+  construction (see below). The walker passes **32 sides** (the helper's
+  default is 10): at a 0.65 m footprint the default ring spaces its points
+  0.41 m apart, so a 1-3 cell tree trunk could sit inside the footprint
+  without touching a sample — the animal walked through the trunk (and could
+  end up inside a hollow one). 32 sides → 0.13 m spacing, and 3 height layers
+  because the band is only 0.1-0.45 m tall.
 
 ## Camera wiring
 
-`App::updateCamera` saves `m_camera.pos`, lets `Camera::update` apply the
-input, then resolves the **delta** through `resolveCameraMove(before, pos -
-before)`. Resolving the delta (not clamping the result) keeps look/roll out of
-it and lets a diagonal move slide along a wall. The **initial** placement
-(`--cam`, `--shot`, the spawn) is never collided: a saved camera inside a
-mountain must still open the view. `VF_NO_COLLIDE=1` turns it off;
-`VF_NO_COLLIDE=0` keeps it on.
+`App::updateCamera` saves `m_camera.pos` and lets `Camera::update` apply the
+input. When the opt-in `m_cameraCollision` is on, it then resolves the
+**delta** through `resolveCameraMove(before, pos - before)`; resolving the
+delta (not clamping the result) keeps look/roll out of it and lets a diagonal
+move slide along a wall. The **editor default is free flight** (no collision,
+no terrain eject): `m_cameraCollision = false`, so `VF_NO_COLLIDE` only opts
+*in* — `VF_NO_COLLIDE=0` enables the sweep. The **initial** placement (`--cam`,
+`--shot`, the spawn) is never collided either way: a saved camera inside a
+mountain must still open the view. Game mode does not use this path; its
+player body always collides.
 
 ## Walker wiring
 
@@ -88,13 +100,22 @@ The response lives in `App::updateMicroBehaviours`, **not** in
 `MicroBehaviour` (a pure transform with no notion of geometry):
 
 1. snapshot `offset`, `heading`, `gait`; run `b.update(dt)`;
-2. if the candidate footprint is blocked, withdraw the step and retry turns
-   `{+1.2, −1.2, +2.2, −2.2, +3.0, −3.0}` rad; the first free one becomes the
-   new heading;
-3. if every retry is blocked, restore the pose and switch to `Graze`
-   (`stateT = 0`) — the only state that cannot walk into the obstacle next
-   frame;
-4. if it moved, **ground clamp**: `max` terrain height under the footprint's
+2. if the candidate footprint is blocked, withdraw the step and run the
+   **escape scan** (16 directions from the current heading, first rung = the
+   frame's own step, later rungs = the footprint; a cached answer is reused
+   until the pose moved / the body swung / the direction was reached / it
+   timed out). A clear direction becomes a rate-limited `headingTarget`;
+3. if every direction is blocked, `Graze` (`stateT = 0`) — retried when the
+   state machine next chooses Walk;
+4. **embedded recovery** (added 2026-12-04): if the pose the animal is
+   STANDING in is blocked too — a spawn inside a hollow trunk, or a shape
+   that closed around it — turning cannot help and the old step 3 pinned
+   `Graze` every frame, so the animal froze forever. `microNearestFreeOffset`
+   finds the nearest free pose (current pose, then 16 directions on 0.1 m
+   rings up to 3 m) and the behaviour walks there at 1.4 m/s with the gait
+   running, the heading facing out, and the probe suppressed until the
+   footprint clears. See [[animal-gait]] for the measurement;
+5. if it moved, **ground clamp**: `max` terrain height under the footprint's
    four corners plus the centre, read from the CPU mirror of the **shaded
    height texture** (`terrainTopAt`; `patchHeightTexture` keeps the mirror in
    sync after every live stamp, so an added mound is ground the animal
@@ -115,9 +136,11 @@ The response lives in `App::updateMicroBehaviours`, **not** in
    bottom transforms AABB corners that are **already in the anchored frame**,
    because the loader shifted the derived rig by `worldOffset`.
 
-A walker placed inside geometry is not special-cased yet: it grazes rather
-than escaping. The shipped alpaca starts clear, and the headless check would
-catch a regression (a frozen walker fails the "moved" assertion).
+A walker placed inside geometry IS special-cased now (step 4 above): the
+nearest free pose is found and the animal walks out instead of grazing
+forever. The headless check catches a regression twice over — a frozen walker
+fails the "moved" assertion, and a walker still embedded at the end fails the
+embedded check. See [[animal-gait]].
 
 ## What this does NOT cover
 
@@ -132,7 +155,15 @@ catch a regression (a frozen walker fails the "moved" assertion).
 ## Headless evidence
 
 `VF_TEST_COLLISION=1` (implemented in `applyStartupEnvOverrides`, before the
-first frame) drives the shipping paths and logs `PASS`/`FAIL`:
+first frame) drives the collision oracle and the shipping walker response and
+logs `PASS`/`FAIL`. It does not require the editor camera's opt-in collision:
+the camera-drop arm calls `moveSphere` directly, so the check is meaningful
+with free flight as the default. The walker section counts only
+`Kind::Grazer` as a walker (doors/rotors/flyers are mounted in the openings
+they overlap), excludes water (the no-buoyancy rule, not an overlap), and
+fails on the longest CONSECUTIVE sunken/embedded run plus any walker still
+embedded at the end — a frame or two low on a slope is the clamp's rate limit
+working:
 
 ```
 collision check: camera drop from y=2.00: stopped at y=0.12
@@ -148,13 +179,18 @@ collision check: PASS
 
 The moved distance is gait-dependent (0.45–0.65 m across rig revisions); the
 assertion is only that the walker *advanced*, so a frozen body still fails.
-**Current shipped state (2026-11-29):** `LakesideHamlet/world.json` gives the
+**Current shipped state (2026-12-04):** `LakesideHamlet/world.json` gives the
 alpaca `behaviour: "stop"` plus a static `pose`, so this check legitimately
 logs `moved 0.00 m` / FAIL on the default scenery; the evidence block above is
-historical. On LighthouseIsle the 16 walkers run, but the shore crabs are
-blocked by the water rule (540 overlapping frames over 180 steps), so that
-gate is red for a different, pre-existing reason. Neither is caused by the
-ground-clamp fix.
+historical. On LighthouseIsle the walker section is now clean — 600 steps,
+`isle_goat_1` (authored inside the barn tree's hollow interior) escapes 2.76 m,
+0 walkers embedded at the end, worst embedded run 45 frames (an escape
+crossing the shell), worst sunken run 6 frames (the clamp's rate limit). The
+page-level `FAIL` there comes from the **micro approach** arm, unrelated to
+the walkers: the airborne gulls' and swinging doors' rest AABB centre is not
+inside the object at its live behaviour pose, and the concave stair/gallery
+meshes have a void at the AABB centre, so the camera sweep "fails to stop".
+Do not read that as a walker failure.
 A run with **zero active walkers now FAILS** instead of passing vacuously —
 see the gotcha at the end of this page.
 

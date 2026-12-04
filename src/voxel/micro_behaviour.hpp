@@ -134,6 +134,10 @@ struct MicroBehaviour {
     // the App's ground clamp accumulates in). Mixing either pair used to wipe
     // the clamp's lift every frame or seed a studio keyframe with a bob.
     float gaitBob = 0.f;
+    // The body's lean INTO a turn (a roll about the forward axis, radians),
+    // eased from the yaw rate. A turning quadruped banks into the corner;
+    // without it a turn reads as a spin about a vertical pole.
+    float turnLean = 0.f;
     // Scratch for the clip sample, so playback does not allocate each frame.
     std::vector<glm::mat3> clipLocalRot;
 
@@ -170,10 +174,27 @@ struct MicroBehaviour {
     glm::vec3 scanOffset { 0.f }; // the pose it was taken at
     float scanHeading = 0.f;    // the heading it was taken at
 
+    // EMBEDDED RECOVERY. A walker whose OWN footprint already overlaps solid
+    // geometry cannot turn out of it: every candidate step lies inside the
+    // same shape, and the old response pinned it to Graze forever. The App's
+    // geometry oracle finds the nearest free pose and stores it here; update()
+    // walks there (geometry-free, like the rest of this transform) while the
+    // App suppresses the normal probe. Cleared on arrival, on reset, and by
+    // pinPose so a screenshot is never on an escape path.
+    bool escapeValid = false;
+    glm::vec3 escapeTarget { 0.f };
+
     float wander = 0.f;       // the wander phase (drives the heading)
     float seed = 0.f;         // the per-object phase offset
-    glm::vec3 anchor { 0.f }; // the home position (the placed position)
-    glm::vec3 offset { 0.f }; // the animated offset from the anchor
+    glm::vec3 anchor { 0.f }; // the placed AABB min (world), for diagnostics
+    glm::vec3 offset { 0.f }; // the animated displacement from the placement
+    // The WANDER HOME, as a displacement from the authored placement. It
+    // starts at zero (the animal is placed at home) and moves to the pose an
+    // embedded recovery reached: the pull must not drag the animal back into
+    // the shape it just walked out of (an authored anchor can be INSIDE a
+    // hollow trunk). Kept separate from `offset` because `offset` is also the
+    // world transform - zeroing it would teleport the animal back.
+    glm::vec3 homeOffset { 0.f };
     glm::mat3 rot { 1.f };    // the animated rotation about the pivot
     glm::vec3 pivot { 0.f };  // the rotation pivot (the bottom-centre)
     bool active = false;      // the layer asked for a behaviour
@@ -227,6 +248,17 @@ struct MicroBehaviour {
     void update(float dt);
     // The Spin / Soar part of update().
     void updateAirborne(float dt);
+
+    // The STATE MACHINE's durations (seconds), one source for the timer AND
+    // the bow blend. A grazer eats for a good stretch (12-20 s), walks 5-11 s;
+    // shares `seed`, so two animals never graze in lockstep.
+    float walkSeconds() const;
+    float grazeSeconds() const;
+    // The current graze bow (0 = standing, 1 = fully down). Respects a pinned
+    // override, holds for a told-to-graze animal, and otherwise eases in and
+    // out over the state's own duration. `update()` and `animateBones()` both
+    // call this, so the neck cannot straighten while the state says Graze.
+    float grazeBlend() const;
 
     // The GAIT: the legs swing in diagonal pairs, the head nods, the tail
     // sways. It is driven by the rig's roles, so it works on any rig - an

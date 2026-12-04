@@ -406,7 +406,7 @@ void MicroSvoPass::setBoneSegments(size_t worldIndex,
 
 void MicroSvoPass::setWorldAnimation(size_t worldIndex, glm::vec3 offset, glm::mat3 R,
                                      glm::vec3 pivot, bool active,
-                                     bool softSun)
+                                     float light)
 {
     if (!m_worldTable.mapped || worldIndex >= size_t(m_worldCount))
         return;
@@ -419,7 +419,7 @@ void MicroSvoPass::setWorldAnimation(size_t worldIndex, glm::vec3 offset, glm::m
     row.arot0[0] = R[0][0]; row.arot0[1] = R[0][1]; row.arot0[2] = R[0][2];
     row.arot1[0] = R[1][0]; row.arot1[1] = R[1][1]; row.arot1[2] = R[1][2];
     row.arot2[0] = R[2][0]; row.arot2[1] = R[2][1]; row.arot2[2] = R[2][2];
-    row.arot0[3] = softSun ? 1.0f : 0.0f;
+    row.arot0[3] = light;
     row.apivot[0] = pivot.x;
     row.apivot[1] = pivot.y;
     row.apivot[2] = pivot.z;

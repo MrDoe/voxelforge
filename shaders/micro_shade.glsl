@@ -657,6 +657,10 @@ vec3 shadeMicroLit(int w, vec3 p, vec3 occlP, vec3 n, vec3 rd, vec3 alb, vec2 rr
     // the occlusion by its own braces. (Its own cast shadows changed under 1%
     // of its pixels and cost 10 ms.)
     const bool door = wt.uWorlds[w].arot0.w > 0.5;
+    // The furniture of the barn's room takes the doors' path too (arot0.w = 2),
+    // and is lit as indoors with soft lamp shadows, like the walls round it.
+    const bool indoorProp = wt.uWorlds[w].arot0.w > 1.5;
+    gSoftLampShadows = indoorProp;
     // The sun is occluded by BOTH worlds: the micro worlds (self-shadow and
     // micro-to-micro) and the main world's coarse heightfield + object volume.
     // Two binary contributions multiplied is the same verdict the splat
@@ -696,6 +700,9 @@ vec3 shadeMicroLit(int w, vec3 p, vec3 occlP, vec3 n, vec3 rd, vec3 alb, vec2 rr
     float enclosed =
         1.0 - ((gRenderFlags & 256) != 0 && !door ? skyVisibilitySvo(p, bent) : 1.0);
 #endif
+    if (indoorProp)
+        enclosed = 0.95;
+    gSoftLampNormal = n;
     // A door stands in the open: its fine grain's occlusion in shade is not a
     // cave, and counting it as one took the blue sky out of the wall's shadow.
     if (!door)

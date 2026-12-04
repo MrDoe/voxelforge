@@ -187,7 +187,7 @@ things that do not need voxel fidelity.
   existing `ai_edits`/object-layer model already is "authored overlays").
 - LOD transitions: pop-in vs. morphing. The surfel LOD already switches at
   fixed distances; chunk LOD needs the same hysteresis to avoid flicker.
-- Collision over streamed chunks: the fly camera's 27-sample sphere sweep
+- Collision over streamed chunks: the collision oracle's 27-sample sphere sweep
   (`collision.md`) must query the resident store; unloaded chunks are
   treated as "unknown/solid" or the player is clamped to the loaded region.
 

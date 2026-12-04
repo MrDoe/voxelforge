@@ -861,10 +861,11 @@ float skyMarch(const FieldT& f, glm::vec3 p, glm::vec3 bent)
 // plank roof and draws hard-edged patches on the walls. Indoor disks skip that
 // march and get soft sun and lamp shadows; every other disk is as before.
 constexpr int kIndoorRays = 32;
-constexpr int kIndoorEscapes = 4; // windows and door gaps
+constexpr int kIndoorEscapes = 4; // gaps, with no roof straight overhead
+constexpr int kRoofedEscapes = 12; // under a roof: a room's windows may be big
 constexpr float kIndoorReach = 6.0f;
-constexpr int kSoftSunRays = 16;
-constexpr float kSoftSunTan = 0.07f; // a 4 degree cone
+constexpr int kSoftSunRays = 32;
+constexpr float kSoftSunTan = 0.16f; // a 9 degree cone: wide, soft edges
 
 void basisAbout(const glm::vec3& n, glm::vec3& t, glm::vec3& b)
 {
@@ -902,6 +903,16 @@ template <typename FieldT>
 bool indoorSpot(const FieldT& f, glm::vec3 p, glm::vec3 n)
 {
     n = safeNormalize(n);
+    // A roof straight overhead (five rays, up and 25 degrees about it) is what
+    // tells a room with big windows from a wall under an eave or beside a crown.
+    bool roofed = true;
+    const glm::vec3 above[5] = { { 0.0f, 1.0f, 0.0f }, { 0.42f, 0.906f, 0.0f },
+                                 { -0.42f, 0.906f, 0.0f }, { 0.0f, 0.906f, 0.42f },
+                                 { 0.0f, 0.906f, -0.42f } };
+    for (int i = 0; i < 5 && roofed; ++i)
+        roofed = shadowMarch(LeavesOpen<FieldT>{ f }, p + n * 0.1f, above[i], kIndoorReach,
+                             1e-4f) <= 0.5f;
+    const int allowed = roofed ? kRoofedEscapes : kIndoorEscapes;
     glm::vec3 t, b;
     basisAbout(n, t, b);
     int escaped = 0;
@@ -911,7 +922,7 @@ bool indoorSpot(const FieldT& f, glm::vec3 p, glm::vec3 n)
         const float up = std::sqrt(std::max(0.0f, 1.0f - glm::dot(disk, disk)));
         if (shadowMarch(LeavesOpen<FieldT>{ f }, p + n * 0.1f, disk + n * up, kIndoorReach,
                         1e-4f) > 0.5f &&
-            ++escaped > kIndoorEscapes)
+            ++escaped > allowed)
             return false;
     }
     return true;
@@ -1179,6 +1190,48 @@ float microShadow(const std::vector<MicroOccluder>& occ, glm::vec3 ro, glm::vec3
         }
     }
     return 1.0f;
+}
+
+// What furniture standing close above takes from a floor's ambient light, so a
+// table and a chair sit on the floor even with every lamp dark: the share of
+// the sky-ward directions that meet a detail object within 1.2 m.
+float contactShade(const std::vector<MicroOccluder>& occ, glm::vec3 p)
+{
+    constexpr int kRays = 24;
+    constexpr float kReach = 1.2f;
+    std::vector<MicroOccluder> near;
+    for (const MicroOccluder& o : occ) {
+        if (!o.field || !o.castsBaked)
+            continue;
+        const glm::vec3 lo = o.aabbMin - p, hi = o.aabbMax - p;
+        if (lo.x < 0.5f && hi.x > -0.5f && lo.z < 0.5f && hi.z > -0.5f &&
+            lo.y < kReach && hi.y > 0.05f)
+            near.push_back(o);
+    }
+    if (near.empty())
+        return 1.0f;
+    int blocked = 0;
+    for (int k = 0; k < kRays; ++k) {
+        const float u = (float(k) + 0.5f) / float(kRays);
+        const float r = std::sqrt(u), a = float(k) * 2.39996323f;
+        const glm::vec3 d(r * std::cos(a), std::sqrt(1.0f - u), r * std::sin(a));
+        bool hit = false;
+        for (const MicroOccluder& o : near) {
+            const float step = 0.5f * o.field->voxel;
+            if (!(step > 0.0f))
+                continue;
+            for (float t = 0.04f; t < kReach && !hit; t += step) {
+                const glm::vec3 q = p + d * t;
+                if (glm::all(glm::greaterThanEqual(q, o.aabbMin)) &&
+                    glm::all(glm::lessThanEqual(q, o.aabbMax)))
+                    hit = o.field->sampleSdf(q - o.worldOffset) < 0.0f;
+            }
+            if (hit)
+                break;
+        }
+        blocked += hit ? 1 : 0;
+    }
+    return 1.0f - 0.75f * float(blocked) / float(kRays);
 }
 
 SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
@@ -1976,6 +2029,12 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
                                 return v;
                             });
                         s.bent_sh.w = shadow + 4.0f;
+                        if (nrm.y > 0.5f && params.microOccluders) {
+                            const float base = 8.0f + 16.0f * std::floor((s.mat_ao.w - 8.0f) / 16.0f + 0.5f);
+                            s.mat_ao.w = base + (s.mat_ao.w - base) *
+                                                    contactShade(*params.microOccluders,
+                                                                 pos + nrm * 0.02f);
+                        }
                     }
                 }
                 open.fetch_add(lo);
@@ -2963,6 +3022,8 @@ void shadeCandidates(const ChunkStore& store, const std::vector<SurfelCand>& can
                         v *= microShadow(*params.microOccluders, pos + cd.n * 0.01f, d);
                     return v;
                 });
+            if (cd.n.y > 0.5f && params.microOccluders)
+                ao *= contactShade(*params.microOccluders, pos + cd.n * 0.02f);
         }
 
         const uint8_t mat = cd.cell.mat;

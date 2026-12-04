@@ -76,12 +76,15 @@ GALLERY = STEPS * RISE
 # the first barn's upper room, back on top: a house of its own over the gallery
 # with the old windows and thatch (X centred on the ridge)
 ROOM_HALF, ROOM_Z, ROOM_FLOOR = 2.3, 3.25, GALLERY + 4.5
-ROOM_EAVES, ROOM_PEAK = ROOM_FLOOR + 2.05, ROOM_FLOOR + 3.5
-# its windows: wall, centre along it from the room's middle, half width, sill, head
-# (front and back a hand higher than they were, to show above the barn's gable)
-ROOM_WINDOWS = (("front", -0.95, 0.38, 0.9, 1.75), ("front", 0.95, 0.38, 0.9, 1.75),
-                ("back", 0.55, 0.45, 0.9, 1.75), ("right", -0.7, 0.4, 0.75, 1.55),
-                ("right", 1.15, 0.35, 0.75, 1.55), ("left", -1.0, 0.4, 0.75, 1.55))
+ROOM_EAVES, ROOM_PEAK = ROOM_FLOOR + 2.3, ROOM_FLOOR + 3.75
+# its windows: wall, centre along it from the room's middle, half width, sill, head.
+# "left" looks east at the lighthouse (the desk stands under it), "right" west at
+# the open sea and the sunset, "back" north at the volcano. The eaves sit high
+# enough that the thatch does not cut the lighthouse off for someone standing.
+ROOM_WINDOWS = (("front", -0.95, 0.42, 0.76, 2.0), ("front", 0.95, 0.42, 0.76, 2.0),
+                ("back", 0.0, 0.95, 0.72, 2.12), ("back", 0.0, 0.3, 2.48, 2.98),
+                ("right", -0.9, 0.45, 0.76, 2.1), ("right", 1.2, 0.65, 0.66, 2.1),
+                ("left", 0.0, 1.25, 0.76, 2.1))
 # the flight up to it from the gallery: it starts at UP_Z and climbs forward
 UP_X0, UP_X1, UP_Z, UP_RISE, UP_TREAD, UP_STEPS = 1.9, 2.8, 5.0, 0.25, 0.2, 18
 UP_TOP = UP_Z - UP_STEPS * UP_TREAD              # the last riser's front
@@ -274,8 +277,6 @@ def upper_room(v):
             d = abs(along - c)
             if d <= hw and sill <= rel <= head:
                 hole = True
-                if d < 0.06 or abs(rel - 0.5 * (sill + head)) < 0.06:
-                    hole, trim = False, True                        # glazing bars
             elif d <= hw + 0.14 and sill - 0.14 <= rel <= head + 0.14:
                 trim = True
         if hole:
@@ -283,7 +284,7 @@ def upper_room(v):
         frame = (half - abs(along) < 0.2 or abs(rel + 0.05) < 0.11 or
                  abs(rel - (eaves - floor)) < 0.11 or
                  (gable and rel > eaves - floor and abs(along) < 0.1))
-        put(k, old.TRIM if trim else old.BEAM if frame else old.BOARDS)
+        put(k, old.BEAM if trim or frame else old.BOARDS)
 
     low = floor - 1.2
     for side, z0, z1 in (("front", zc - half, zc - inner), ("back", zc + inner, zc + half)):
@@ -320,23 +321,244 @@ def upper_room(v):
         barn_box(xc - inner, xc + inner, eaves - 0.1, eaves + 0.1, zc + off - 0.05,
                  zc + off + 0.05, old.BEAM)
 
-    # the keeper's bedroom, on the side away from the stair
-    y = floor
+    # the rug in the middle of the floor; the furniture is fine objects (room_*)
+    for u0, u1, mat in ((-0.95, 0.55, old.CLOTH), (-0.8, 0.4, old.TRIM), (-0.65, 0.25, old.CLOTH)):
+        wide = (u1 - u0 - 1.5) / 2
+        barn_box(xc + u0, xc + u1, floor - 0.1, floor, zc - 0.8 - wide, zc + 0.6 + wide, mat)
 
-    def fit(u0, u1, y0, y1, w0, w1, mat):
-        barn_box(xc + u0, xc + u1, y + y0, y + y1, zc + w0, zc + w1, mat)
-    fit(-1.9, -0.8, 0.0, 0.3, -1.9, 0.1, old.BEAM)                  # bed frame
-    fit(-1.8, -0.9, 0.3, 0.4, -1.8, 0.0, old.LINEN)                 # mattress
-    fit(-1.8, -0.9, 0.4, 0.5, -1.2, 0.1, old.CLOTH)                 # blanket
-    fit(-1.7, -1.0, 0.4, 0.5, -1.8, -1.5, old.LINEN)                # pillow
-    fit(-1.9, -0.8, 0.0, 0.9, -2.1, -1.9, old.BEAM)                 # headboard
-    fit(-1.7, -0.9, 0.0, 0.5, 0.4, 0.8, old.BOARDS)                 # chest
-    for lu in (-1.5, -0.6):                                         # desk
-        for lw in (1.4, 1.8):
-            fit(lu, lu + 0.1, 0.0, 0.7, lw, lw + 0.1, old.BEAM)
-    fit(-1.55, -0.45, 0.7, 0.8, 1.35, 1.95, old.FLOOR)
-    fit(-1.2, -0.9, 0.0, 0.4, 0.95, 1.2, old.TRIM)                  # stool
-    fit(-0.6, 0.6, -0.1, 0.0, -1.3, -0.1, old.CLOTH)                # rug
+
+# ------------------------------------------------------ the room, finely made --
+def rb(u0, u1, y0, y1, w0, w1, mat, rgb=None):
+    """A box in the upper room: u across from the ridge (negative is the
+    lighthouse side), y above its floor, w along from its middle."""
+    return box(RIDGE_X + u0, RIDGE_X + u1, ROOM_FLOOR + y0, ROOM_FLOOR + y1,
+               ROOM_Z + w0, ROOM_Z + w1, mat, rgb)
+
+
+def on_wall(wall, along0, along1, y0, y1, d0, d1, mat, rgb=None):
+    """A box against a wall: `along` runs along it, d from its inner face into
+    the room (negative reaches out through the wall)."""
+    inner = ROOM_HALF - 0.2
+    if wall == "left":
+        return rb(-inner + d0, -inner + d1, y0, y1, along0, along1, mat, rgb)
+    if wall == "right":
+        return rb(inner - d1, inner - d0, y0, y1, along0, along1, mat, rgb)
+    if wall == "front":
+        return rb(along0, along1, y0, y1, -inner + d0, -inner + d1, mat, rgb)
+    return rb(along0, along1, y0, y1, inner - d1, inner - d0, mat, rgb)
+
+
+# A drawn mesh takes its colour from the material, so these are textured ids of
+# the island whose own colour fits (a painted rgb would come out blue-grey).
+BRASS, RED_CLOTH, SHEET, PAPER, BLACK = 26, 44, 16, 37, 45
+BLUE_CLOTH, GREEN_CLOTH, TAN = 24, 18, 43
+BOOKS = (44, 6, 18, 36, 43, 28, 24)
+
+
+ROOM_OBJECTS = ("isle_barn_desk", "isle_barn_desktop", "isle_barn_bed", "isle_barn_shelves",
+                "isle_barn_scope", "isle_barn_roomtrim", "isle_barn_roomrail")
+
+
+def room_windows(side):
+    """The joinery of one wall's windows: frame, slim glazing bars, a deep
+    inner sill, shutters outside the small ones, curtains inside the big ones."""
+    s = []
+    for wall, c, hw, sill, head in ROOM_WINDOWS:
+        if wall != side:
+            continue
+        a0, a1 = c - hw, c + hw
+        def q(x0, x1, y0, y1, d0, d1, mat=BEAM, rgb=None):
+            s.append(on_wall(side, x0, x1, y0, y1, d0, d1, mat, rgb))
+        d0, d1 = -0.13, -0.07                            # set back in the reveal
+        q(a0, a0 + 0.055, sill, head, d0, d1)
+        q(a1 - 0.055, a1, sill, head, d0, d1)
+        q(a0, a1, sill, sill + 0.055, d0, d1)
+        q(a0, a1, head - 0.055, head, d0, d1)
+        panes = max(2, int(round(2 * hw / 0.5)))
+        for i in range(1, panes):
+            x = a0 + (a1 - a0) * i / panes
+            q(x - 0.016, x + 0.016, sill, head, d0 + 0.015, d1 - 0.015)
+        if head - sill > 0.8:                            # transom light on top
+            t = head - 0.34
+            q(a0, a1, t - 0.022, t + 0.022, d0, d1)
+        q(a0 - 0.07, a1 + 0.07, sill - 0.045, sill, -0.12, 0.09, FLOOR)      # inner sill
+        q(a0 - 0.07, a1 + 0.07, head, head + 0.075, -0.02, 0.035)            # lintel
+        for x in (a0 - 0.065, a1 + 0.015):                                   # jambs
+            q(x, x + 0.05, sill, head, -0.02, 0.025)
+        small = hw < 0.5 and sill < 1.0
+        if small:                                        # open shutters outside
+            for x0 in (a0 - 0.40, a1 + 0.02):
+                for k in range(3):
+                    q(x0 + k * 0.128, x0 + k * 0.128 + 0.118, sill, head, -0.255, -0.215, PLANK)
+                for y in (sill + 0.12, head - 0.17):
+                    q(x0, x0 + 0.374, y, y + 0.06, -0.285, -0.255)
+        if hw >= 0.6 and sill < 1.0:                     # rod and tied curtains
+            y = head + 0.1
+            q(a0 - 0.28, a1 + 0.28, y, y + 0.025, 0.07, 0.095, IRON)
+            for x in (a0 - 0.3, a1 + 0.28):
+                q(x, x + 0.035, y - 0.005, y + 0.035, 0.065, 0.1, BRASS)
+            for edge, step in ((a0 - 0.24, 1), (a1 + 0.24, -1)):
+                for k in range(5):
+                    x = edge + step * (0.05 * k + 0.025)
+                    deep = 0.05 + 0.022 * (k % 2)
+                    tie = sill + 0.42
+                    # full below the rod, gathered at the tie, loose to the sill
+                    q(x - 0.026, x + 0.026, tie + 0.1, y, 0.03, deep, RED_CLOTH)
+                    xt = edge + step * (0.026 * k + 0.02)
+                    q(xt - 0.02, xt + 0.02, tie - 0.06, tie + 0.1, 0.03, deep, RED_CLOTH)
+                    q(x - 0.024, x + 0.024, sill - 0.16, tie - 0.06, 0.03, deep - 0.01, RED_CLOTH)
+                x = edge + step * 0.075
+                q(x - 0.075, x + 0.075, sill + 0.42, sill + 0.47, 0.025, 0.1, BRASS)
+    return s
+
+
+def room_desk():
+    """The keeper's desk under the lighthouse window, and the chair."""
+    s = [rb(-2.09, -1.44, 0.69, 0.735, -0.8, 0.8, FLOOR)]
+    for u in (-2.07, -1.52):
+        for w in (-0.76, 0.7):
+            s.append(rb(u, u + 0.06, 0.0, 0.69, w, w + 0.06, BEAM))
+    s.append(rb(-2.05, -2.02, 0.45, 0.69, -0.7, 0.7, PLANK))                  # back board
+    s.append(rb(-2.03, -1.48, 0.12, 0.69, 0.34, 0.7, PLANK))                  # drawers
+    for y in (0.15, 0.33, 0.51):
+        s.append(rb(-1.48, -1.465, y, y + 0.15, 0.36, 0.68, BEAM))
+        s.append(rb(-1.465, -1.45, y + 0.06, y + 0.09, 0.49, 0.55, BRASS))
+    for u in (-1.29, -0.95):                                                  # chair
+        for w in (-0.2, 0.15):
+            s.append(rb(u, u + 0.045, 0.0, 0.44, w, w + 0.045, BEAM))
+    s.append(rb(-1.31, -0.89, 0.44, 0.48, -0.22, 0.22, FLOOR))
+    s.append(rb(-1.27, -0.95, 0.48, 0.505, -0.17, 0.17, RED_CLOTH))           # cushion
+    for w in (-0.2, 0.15):
+        s.append(rb(-0.94, -0.89, 0.48, 1.02, w, w + 0.05, BEAM))
+    for y in (0.7, 0.9):
+        s.append(rb(-0.935, -0.905, y, y + 0.1, -0.15, 0.15, PLANK))
+    return s
+
+
+def room_desktop():
+    """What lies on the desk: an open book, ink and quill, candle, spyglass."""
+    top = 0.735
+    s = []
+    def q(u0, u1, y0, y1, w0, w1, mat):
+        s.append(rb(u0, u1, top + y0, top + y1, w0, w1, mat))
+    q(-1.78, -1.52, 0.0, 0.012, -0.22, 0.2, 6)                     # open book
+    for w0, w1 in ((-0.205, -0.015), (-0.005, 0.185)):
+        q(-1.765, -1.535, 0.012, 0.032, w0, w1, PAPER)
+        for k in range(6):
+            u = -1.745 + 0.034 * k
+            q(u, u + 0.01, 0.032, 0.037, w0 + 0.025, w1 - 0.025, BLACK)
+    q(-1.9, -1.83, 0.0, 0.07, 0.2, 0.27, BLACK)                        # inkwell
+    q(-1.885, -1.845, 0.07, 0.085, 0.215, 0.255, BRASS)
+    for k in range(14):                                                       # quill
+        t = k / 13.0
+        u, w = -1.865 + 0.05 * t, 0.235 + 0.09 * t
+        q(u - 0.008, u + 0.008, 0.08 + 0.15 * t, 0.095 + 0.15 * t, w - 0.008, w + 0.008, SHEET)
+    q(-1.96, -1.84, 0.0, 0.012, 0.52, 0.64, BRASS)                            # candlestick
+    q(-1.92, -1.88, 0.012, 0.06, 0.56, 0.6, BRASS)
+    q(-1.915, -1.885, 0.06, 0.2, 0.565, 0.595, PAPER)
+    q(-1.906, -1.894, 0.2, 0.228, 0.574, 0.586, BLACK)
+    for k, tone in enumerate((BOOKS[1], BOOKS[0], BOOKS[3])):                 # books
+        q(-1.99 + 0.01 * k, -1.74, 0.045 * k, 0.045 * k + 0.04, -0.74, -0.5 - 0.02 * k, tone)
+    q(-1.72, -1.66, 0.0, 0.06, 0.28, 0.54, BRASS)                             # spyglass
+    q(-1.73, -1.65, 0.0, 0.072, 0.5, 0.56, BLACK)
+    q(-1.71, -1.67, 0.01, 0.05, 0.22, 0.28, BLACK)
+    q(-2.05, -1.97, 0.0, 0.055, -0.2, 0.3, PAPER)                         # rolled chart
+    q(-2.053, -1.967, -0.001, 0.058, 0.02, 0.07, RED_CLOTH)
+    return s
+
+
+def room_bed():
+    """The bed along the front wall, its head in the lighthouse corner."""
+    s = []
+    for u, high in ((-2.08, 0.98), (-0.09, 0.66)):
+        for w in (-2.08, -1.15):
+            s.append(rb(u, u + 0.09, 0.0, high, w, w + 0.09, POST))
+            s.append(rb(u - 0.012, u + 0.102, high, high + 0.04, w - 0.012, w + 0.102, BEAM))
+    s.append(rb(-2.05, -2.01, 0.34, 0.85, -2.0, -1.14, PLANK))
+    s.append(rb(-0.06, -0.02, 0.2, 0.55, -2.0, -1.14, PLANK))
+    for w in (-2.08, -1.12):
+        s.append(rb(-1.99, -0.09, 0.18, 0.34, w, w + 0.05, BEAM))
+    s.append(rb(-1.99, -0.09, 0.28, 0.42, -2.03, -1.12, SHEET))
+    s.append(rb(-1.97, -1.6, 0.42, 0.53, -1.92, -1.22, SHEET))                  # pillow
+    s.append(rb(-1.92, -1.65, 0.53, 0.555, -1.86, -1.28, SHEET))
+    quilt = (RED_CLOTH, TAN, RED_CLOTH, BLUE_CLOTH)
+    for k in range(10):
+        u = -1.52 + 0.142 * k
+        s.append(rb(u, u + 0.142, 0.42, 0.47 + 0.008 * (k % 3), -2.045, -1.095, quilt[k % 4]))
+        s.append(rb(u, u + 0.142, 0.24, 0.45, -1.095, -1.07, quilt[k % 4]))
+    return s
+
+
+def room_shelves():
+    """Back wall: a sea chest under the volcano window and a bookshelf."""
+    s = [rb(-0.95, -0.15, 0.02, 0.36, 1.68, 2.07, PLANK)]
+    s.append(rb(-0.97, -0.13, 0.36, 0.43, 1.66, 2.09, FLOOR))
+    for u in (-0.88, -0.58, -0.27):
+        s.append(rb(u, u + 0.05, 0.0, 0.435, 1.65, 2.08, IRON))
+    s.append(rb(-0.59, -0.51, 0.26, 0.37, 1.64, 1.665, BRASS))
+    for u in (1.12, 2.02):
+        s.append(rb(u, u + 0.05, 0.0, 1.72, 1.82, 2.09, BEAM))
+    rng = random.Random(11)
+    for y in (0.08, 0.5, 0.92, 1.34, 1.7):
+        s.append(rb(1.12, 2.07, y, y + 0.04, 1.82, 2.09, FLOOR))
+        if y > 1.6:
+            continue
+        u = 1.19
+        while u < 1.96:
+            wide, high = rng.uniform(0.035, 0.065), rng.uniform(0.22, 0.34)
+            if rng.random() < 0.14:                       # a gap, a jar in it
+                s.append(rb(u + 0.02, u + 0.12, y + 0.04, y + 0.18, 1.9, 2.0, 20))
+                s.append(rb(u + 0.04, u + 0.1, y + 0.18, y + 0.21, 1.92, 1.98, TAN))
+                u += 0.15
+                continue
+            s.append(rb(u, min(u + wide, 2.0), y + 0.04, y + 0.04 + high, 1.88, 2.06, rng.choice(BOOKS)))
+            s.append(rb(u, min(u + wide, 2.0), y + 0.09, y + 0.11, 1.872, 1.88, BRASS))
+            u += wide + 0.006
+    return s
+
+
+def room_scope():
+    """A brass telescope on three legs at the sunset window."""
+    s = []
+    cu, cw = 1.42, 1.2
+    for du, dw in ((-0.3, -0.22), (-0.3, 0.22), (0.28, 0.0)):
+        for k in range(24):
+            t = k / 23.0
+            u, w = cu + du * (1 - t), cw + dw * (1 - t)
+            s.append(rb(u - 0.022, u + 0.022, 1.18 * t, 1.18 * t + 0.06, w - 0.022, w + 0.022, BEAM))
+    s.append(rb(cu - 0.05, cu + 0.05, 1.18, 1.27, cw - 0.05, cw + 0.05, IRON))
+    for k in range(30):                                    # the tube, tipped up a little
+        t = k / 29.0
+        u, y = cu - 0.34 + 0.8 * t, 1.29 + 0.1 * t
+        r = 0.035 + 0.022 * t
+        ring = k in (0, 1, 13, 27, 28, 29)
+        s.append(rb(u - 0.016, u + 0.016, y - r, y + r, cw - r, cw + r,
+                    BLACK if ring else BRASS))
+    return s
+
+
+def room_trim():
+    """A framed sea chart between the front windows and the rafters overhead."""
+    s = [on_wall("front", -0.42, 0.42, 1.08, 1.68, 0.0, 0.025, BEAM),
+         on_wall("front", -0.37, 0.37, 1.13, 1.63, 0.025, 0.035, PAPER)]
+    rng = random.Random(7)
+    x, y = -0.16, 1.4
+    for _ in range(60):                                    # a coastline on the chart
+        x += rng.uniform(-0.035, 0.04)
+        y += rng.uniform(-0.03, 0.03)
+        x, y = max(-0.3, min(0.3, x)), max(1.2, min(1.56, y))
+        s.append(on_wall("front", x, x + 0.022, y, y + 0.018, 0.035, 0.043, BLACK))
+    s.append(on_wall("front", 0.17, 0.2, 1.3, 1.33, 0.035, 0.046, RED_CLOTH))
+    inner = ROOM_HALF - 0.2
+    eaves, peak = ROOM_EAVES - 0.02, ROOM_PEAK - 0.02
+    slope = (ROOM_PEAK - ROOM_EAVES) / ROOM_HALF
+    for w in (-1.6, -0.55, 0.45, 1.55):
+        for side in (-1, 1):
+            a = (RIDGE_X + side * inner, eaves + slope * 0.2 - 0.09)
+            b = (RIDGE_X, peak - 0.09)
+            a, b = (a, b) if side < 0 else (b, a)
+            s.append(slab(a, b, 0.09, ROOM_Z + w - 0.045, ROOM_Z + w + 0.045, BEAM))
+    return s
 
 
 def upper_stair():
@@ -1179,6 +1401,16 @@ def main():
         write_micro(scenery, "isle_barn_gallery", gallery_rails(), 0.025),
         write_micro(scenery, "isle_barn_upstair", upper_stair()[0], 0.025, fill=upper_stair()[1]),
         write_micro(scenery, "isle_barn_roomrail", room_rails(), 0.025),
+        write_micro(scenery, "isle_barn_win_front", room_windows("front"), 0.015),
+        write_micro(scenery, "isle_barn_win_back", room_windows("back"), 0.015),
+        write_micro(scenery, "isle_barn_win_east", room_windows("left"), 0.015),
+        write_micro(scenery, "isle_barn_win_west", room_windows("right"), 0.015),
+        write_micro(scenery, "isle_barn_desk", room_desk(), 0.015),
+        write_micro(scenery, "isle_barn_desktop", room_desktop(), 0.008),
+        write_micro(scenery, "isle_barn_bed", room_bed(), 0.025),
+        write_micro(scenery, "isle_barn_shelves", room_shelves(), 0.015),
+        write_micro(scenery, "isle_barn_scope", room_scope(), 0.012),
+        write_micro(scenery, "isle_barn_roomtrim", room_trim(), 0.025),
         write_micro(scenery, "isle_barn_rafters", rafters(), 0.04),
         write_micro(scenery, "isle_barn_loft", loft_rail(), 0.025),
         write_micro(scenery, "isle_barn_eaves", eaves(), 0.04),
@@ -1191,14 +1423,23 @@ def main():
              name="isle_lamp_barn"),
         dict(write_lantern(scenery, "isle_barn_lantern_back", (0.8, 1.55, BACK - 0.2), True, 0.8),
              name="isle_lamp_back"),
-        dict(write_lantern(scenery, "isle_barn_lantern_room",      # over the desk
-                           (RIDGE_X - 1.0, ROOM_FLOOR + 1.2, ROOM_Z + ROOM_HALF - 0.2), True, 0.7),
+        dict(write_lantern(scenery, "isle_barn_lantern_room",      # by the desk's corner
+                           (RIDGE_X - 1.55, ROOM_FLOOR + 1.3, ROOM_Z + ROOM_HALF - 0.2), True, 0.7),
              name="isle_lamp_room"),
         dict(write_lantern(scenery, "isle_barn_lantern_hall",
                            (HALL_LAMP[0], HALL_LAMP[1] - 0.12, HALL_LAMP[2]), False, 0.75),
              name="isle_lamp_hall"),
     ]
     micro += doors(scenery)
+    # The room's objects take their light from what the load bakes per vertex
+    # (as the doors do) instead of marching for every pixel; the furniture is
+    # also lit as indoors.
+    for entry in micro:
+        name = entry["name"]
+        if name.startswith("isle_barn_win_"):
+            entry["behaviour"] = "baked"
+        elif name in ROOM_OBJECTS:
+            entry["behaviour"] = "baked indoors"
     manifest(scenery, micro)
     for name in RETIRED:
         for ext in (".vxw", ".stl", ".rig"):
@@ -1206,8 +1447,8 @@ def main():
             if os.path.exists(old):
                 os.remove(old)
     for name, p in (("torch", (1.35, 0.05, 3.2)),
-                    ("genkey", (RIDGE_X - 1.3, ROOM_FLOOR + 0.52, ROOM_Z + 0.6)),
-                    ("note", (RIDGE_X - 0.9, ROOM_FLOOR + 0.82, ROOM_Z + 1.65)),
+                    ("genkey", (RIDGE_X - 0.38, ROOM_FLOOR + 0.45, ROOM_Z + 1.82)),   # on the chest
+                    ("note", (RIDGE_X - 1.68, ROOM_FLOOR + 0.75, ROOM_Z - 0.42)),     # on the desk
                     ("hall lamp cell", HALL_LAMP), ("attic lamp cell", ATTIC_LAMP)):
         print("%-16s world %s" % (name, [round(v, 2) for v in to_world(*p)]))
 

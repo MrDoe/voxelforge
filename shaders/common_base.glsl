@@ -1041,7 +1041,7 @@ float lampDepthByte(int at)
 // surface's own, for the receiver-plane distance below.
 bool gSoftLampShadows = false;
 vec3 gSoftLampNormal = vec3(0.0, 1.0, 0.0);
-const float kSoftLampTan = 0.09; // half-width of the soft edge, about 5 degrees
+const float kSoftLampTan = 0.17; // half-width of the soft edge, about 10 degrees
 
 // The map's distance in direction `d` (nearest texel of whichever face it hits).
 float lampDepthToward(int slot, vec3 d, float radius)
@@ -1058,7 +1058,7 @@ float lampDepthToward(int slot, vec3 d, float radius)
     return v >= 254.5 ? 1e9 : v / 255.0 * radius;
 }
 
-// The same comparison over 16 directions around the surface point. Directions,
+// The same comparison over 24 directions around the surface point. Directions,
 // not texels of one face: a shadow edge can run right along a face border. Each
 // direction is compared with where it meets the receiving plane, so a floor
 // seen at a slant does not shadow itself.
@@ -1070,17 +1070,17 @@ float lampMapVisibilitySoft(int slot, vec3 rel, float radius)
     vec3 b = cross(d, t);
     float plane = dot(gSoftLampNormal, rel);
     float lit = 0.0;
-    for (int k = 0; k < 16; ++k) {
-        float r = sqrt((float(k) + 0.5) / 16.0) * kSoftLampTan;
+    for (int k = 0; k < 24; ++k) {
+        float r = sqrt((float(k) + 0.5) / 24.0) * kSoftLampTan;
         float a = float(k) * 2.39996323;
         vec3 dir = normalize(d + t * (r * cos(a)) + b * (r * sin(a)));
         float facing = dot(gSoftLampNormal, dir);
         float at = plane / (abs(facing) > 1e-3 ? facing : 1e-3);
-        at = at > 0.0 ? clamp(at, dist - 0.5, dist + 0.5) : dist;
+        at = at > 0.0 ? clamp(at, dist - 1.0, dist + 1.0) : dist;
         if (at <= lampDepthToward(slot, dir, radius) + kShadowBias)
             lit += 1.0;
     }
-    return lit / 16.0;
+    return lit / 24.0;
 }
 
 // How much of the lamp reaches `lamp + rel`: four map texels compared with the
@@ -1213,7 +1213,7 @@ vec3 applyLights(vec3 p, vec3 n, vec3 V, vec2 reflRough, vec3 alb,
             int slot = lights.lampShadowSlot[i];
             // the map sees every voxel, however thin
             float mapped = slot < 0 ? 1.0
-                           : gSoftLampShadows
+                           : gSoftLampShadows && s < 2 // the two nearest: cost
                                ? lampMapVisibilitySoft(slot, ro - lightPos, radius)
                                : lampMapVisibility(slot, ro - lightPos, radius);
 #ifdef SPLAT_BACKEND

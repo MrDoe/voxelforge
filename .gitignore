@@ -38,8 +38,9 @@ scenery/*/micro/*.rig
 # as the rig cache: regenerable, therefore not content.
 scenery/*/micro/*.skin
 
-# Convenience symlink into build/ output + local scratch screenshots.
+# Convenience symlinks into build/ output + local scratch screenshots.
 /voxelforge
+/world-editor
 .opencode/scratch/
 .opencode/sidebar-*.png
 scenery/*/bin/

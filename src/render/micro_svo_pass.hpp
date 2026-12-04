@@ -56,9 +56,11 @@ public:
     // offset and a rotation about a pivot. Same contract as the Move offset
     // and the Rotate preview - the field stays in the baked frame and the
     // transform is applied when it is sampled, so a walk costs no re-bake.
-    // `active` clears it (the object is static again).
+    // `active` clears it (the object is static again). `light` says how it is
+    // lit: 0 = marched per pixel, 1 = from what was baked per vertex (doors),
+    // 2 = baked and indoors (the barn's room furniture).
     void setWorldAnimation(size_t worldIndex, glm::vec3 offset, glm::mat3 R,
-                           glm::vec3 pivot, bool active, bool softSun = false);
+                           glm::vec3 pivot, bool active, float light = 0.0f);
 
     // Rewrite the SKELETON's bone rotations of one micro world. The gait
     // drives them every frame; the segments and the joints stay as they were

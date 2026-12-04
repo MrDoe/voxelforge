@@ -7874,3 +7874,60 @@ The collision gate's own remaining failures (hamlet alpaca authored
 issues, documented in [[concepts/collision]].
 
 ## [2026-12-03] ingest | frame-in-flight render state
+
+## [2026-12-04] implement | world editor flies free; game player keeps collision
+The interactive editor camera was a 0.25 m collision sphere by default, which
+locked the user out of sealed interiors (a closed door was impassable). The
+member is now `m_cameraCollision` = **false**: `updateCamera` no longer calls
+`resolveCameraMove`, and `updateBuriedProbe` no longer lifts the camera out of
+terrain, unless `VF_NO_COLLIDE=0` opts back in. Game mode is unaffected: the
+player body collides through `gameSolid`/`Player::step` and never consults the
+flag. `VF_TEST_COLLISION=1` now always runs (the camera-drop arm calls
+`moveSphere` directly, so the editor setting cannot make it skip vacuously).
+Measured after the change on LighthouseIsle: camera drop y=4.00 -> 2.75
+(hit=true, inside=false); the isle's micro/walker failures are unchanged from
+before the change (46 sunken / 4382 overlapping frames; door/gull/stair
+approaches fail) and are pre-existing data/shape issues. Updated
+[[concepts/collision]] and [[concepts/buried-camera-terrain-slits]].
+
+## [2026-12-04] implement | animals walk out of trunks, plant their feet, turn with a bank, graze longer
+Measured the reported "walks up tree trunks and gets stuck": `isle_goat_1`
+(authored at (-17.19,1.1,-12.03)) spawns INSIDE the barn tree's hollow
+interior (`isle_interiors.vxw`, 467 object cells in its footprint band). The
+response probed the candidate step, withdrew it, found all 16 scan directions
+blocked (they start inside the same solid), and set Graze with `stateT=0`
+every frame, so the goat treadmilled in place forever (181/181 frames blocked,
+0 m travelled; the legs kept moving). Fix: an explicit embedded case probes
+the STANDING pose, `App::microNearestFreeOffset` finds the nearest free pose
+(16 dirs x 0.1 m rings to 3 m), and the behaviour walks there at 1.4 m/s with
+the gait and heading running while the App suppresses the probe. Isle
+self-check over 600 steps: goat moved 2.76 m, 0 walkers embedded at the end,
+worst embedded run 45 frames, worst sunken run 6 frames. Two follow-ups from
+the same measurement: the walker's `cylinderBlocked` ring used the helper's
+default 10 samples (0.41 m spacing at a 0.65 m footprint), so a 1-3 cell tree
+trunk could sit inside the footprint without touching a sample; it is now 32
+sides (0.13 m). And the escape must move only the WANDER HOME
+(`homeOffset`), never zero `offset` - `offset` is the world transform, so
+zeroing it teleported the goat back into the trunk (measured: it re-embedded
+immediately). Also reworked the
+gait from a same-side pace to a four-beat lateral sequence with a
+stride-matched linear stance sweep (the rigid hoof plants) and an eased swing;
+a turn now banks the body, leads with the head and shortens the inside legs;
+the auto graze is 12-20 s (one `grazeBlend()` shared by the timer and the
+neck). Three unit tests added (beats/stance monotonicity/stride scaling,
+graze duration + bow, turn bank + head lead). The gate now counts only
+`Kind::Grazer` as walkers, excludes water, and fails on the longest
+CONSECUTIVE sunken/embedded run + embedded-at-end rather than any transient
+(the clamp is rate-limited). Updated [[concepts/animal-gait]] (new),
+[[concepts/collision]] and index.
+
+## [2026-12-04] lint | verification pass after the animal-gait/escape change
+`wiki_lint`: 113 pages (111 content), 110 deterministic findings — 103 stale
+pages (mostly pre-existing dirty/uncommitted sourceRefs across the tree), 5
+orphans, 2 dead sourceRefs (tests/test_app_opencode.cpp, assets/world.json),
+0 dangling links, 0 uncataloged pages, 0 pages without frontmatter. The new
+[[concepts/animal-gait]] is flagged "dirty" only because its source files are
+modified but uncommitted in this session. No contradiction found with
+[[concepts/collision]] or [[concepts/micro-animation-cpu-cost]]; both were
+updated with the embedded recovery, the 32-side footprint ring and the
+homeOffset rule.

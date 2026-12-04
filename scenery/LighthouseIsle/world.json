@@ -13,7 +13,7 @@
    "rot": 0.0,
    "rotX": 0.0,
    "rotZ": 0.0,
-   "enabled": true
+   "enabled": false
   },
   {
    "file": "isle_cave_drips.vxw",
@@ -907,7 +907,178 @@
    "rotZ": 0.0,
    "enabled": true,
    "meshSource": "micro/isle_barn_roomrail.stl",
-   "meshUp": "y"
+   "meshUp": "y",
+   "behaviour": "baked indoors"
+  },
+  {
+   "file": "micro/isle_barn_win_front.vxw",
+   "role": "micro",
+   "name": "isle_barn_win_front",
+   "pos": [
+    -9.2125,
+    10.6165,
+    -4.9335
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_win_front.stl",
+   "meshUp": "y",
+   "behaviour": "baked"
+  },
+  {
+   "file": "micro/isle_barn_win_back.vxw",
+   "role": "micro",
+   "name": "isle_barn_win_back",
+   "pos": [
+    -8.7135,
+    10.4615,
+    -0.5485
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_win_back.stl",
+   "meshUp": "y",
+   "behaviour": "baked"
+  },
+  {
+   "file": "micro/isle_barn_win_east.vxw",
+   "role": "micro",
+   "name": "isle_barn_win_east",
+   "pos": [
+    -5.4485,
+    10.5015,
+    -4.0985
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_win_east.stl",
+   "meshUp": "y",
+   "behaviour": "baked"
+  },
+  {
+   "file": "micro/isle_barn_win_west.vxw",
+   "role": "micro",
+   "name": "isle_barn_win_west",
+   "pos": [
+    -9.8335,
+    10.4015,
+    -4.2985
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_win_west.stl",
+   "meshUp": "y",
+   "behaviour": "baked"
+  },
+  {
+   "file": "micro/isle_barn_desk.vxw",
+   "role": "micro",
+   "name": "isle_barn_desk",
+   "pos": [
+    -6.5585,
+    9.9015,
+    -3.3485
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_desk.stl",
+   "meshUp": "y",
+   "behaviour": "baked indoors"
+  },
+  {
+   "file": "micro/isle_barn_desktop.vxw",
+   "role": "micro",
+   "name": "isle_barn_desktop",
+   "pos": [
+    -5.9285,
+    10.6355,
+    -3.2885
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_desktop.stl",
+   "meshUp": "y",
+   "behaviour": "baked indoors"
+  },
+  {
+   "file": "micro/isle_barn_bed.vxw",
+   "role": "micro",
+   "name": "isle_barn_bed",
+   "pos": [
+    -7.4605,
+    9.9015,
+    -4.6405
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_bed.stl",
+   "meshUp": "y",
+   "behaviour": "baked indoors"
+  },
+  {
+   "file": "micro/isle_barn_shelves.vxw",
+   "role": "micro",
+   "name": "isle_barn_shelves",
+   "pos": [
+    -9.5185,
+    9.9015,
+    -0.9085
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_shelves.stl",
+   "meshUp": "y",
+   "behaviour": "baked indoors"
+  },
+  {
+   "file": "micro/isle_barn_scope.vxw",
+   "role": "micro",
+   "name": "isle_barn_scope",
+   "pos": [
+    -9.3445,
+    9.9015,
+    -1.5905
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_scope.stl",
+   "meshUp": "y",
+   "behaviour": "baked indoors"
+  },
+  {
+   "file": "micro/isle_barn_roomtrim.vxw",
+   "role": "micro",
+   "name": "isle_barn_roomtrim",
+   "pos": [
+    -9.5965,
+    10.9815,
+    -4.6485
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true,
+   "meshSource": "micro/isle_barn_roomtrim.stl",
+   "meshUp": "y",
+   "behaviour": "baked indoors"
   },
   {
    "file": "micro/isle_barn_rafters.vxw",
@@ -1066,8 +1237,8 @@
    "role": "micro",
    "name": "isle_lamp_room",
    "pos": [
-    -6.583,
-    11.065,
+    -6.033,
+    11.165,
     -0.8245
    ],
    "rot": 0.0,

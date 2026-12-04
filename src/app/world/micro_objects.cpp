@@ -309,7 +309,9 @@ void App::loadMicroObjects()
                         // baked from the exact world, per vertex. The coarse
                         // volume the shader can march (0.4 m) only painted
                         // blobs on it. The drawn copy is cut finer for that.
-                        const bool bakeSun = l.behaviour.rfind("hinge", 0) == 0 &&
+                        // Furniture marked "baked" takes the same path.
+                        const bool bakeSun = (l.behaviour.rfind("hinge", 0) == 0 ||
+                                              l.behaviour.rfind("baked", 0) == 0) &&
                                              m_layers.loaded();
                         vf::voxel::MicroMesh drawn = mesh;
                         if (bakeSun)
@@ -571,6 +573,7 @@ void App::loadMicroObjects()
             b.heading = was.heading;
             b.wander = was.wander;
             b.offset = was.offset;
+            b.homeOffset = was.homeOffset;
             b.rot = was.rot;
             b.angle = was.angle;
             b.airTime = was.airTime;
@@ -701,6 +704,17 @@ void App::loadMicroObjects()
             worlds[i].rig = {};
     }
     m_microSvoPass.setMicroWorlds(worlds);
+    // Static objects lit from what is baked per vertex; nothing writes their
+    // row again, so once is enough. ("baked" or "baked indoors" in world.json.)
+    m_microFurniture.clear();
+    for (size_t i = 0; i < m_microBehaviours.size() && i < behaviourFiles.size(); ++i)
+        if (behaviourFiles[i] == "baked indoors")
+            m_microFurniture.push_back(i);
+    for (size_t i = 0; i < m_microBehaviours.size() && i < behaviourFiles.size(); ++i)
+        if (behaviourFiles[i].rfind("baked", 0) == 0)
+            m_microSvoPass.setWorldAnimation(
+                i, glm::vec3(0.f), glm::mat3(1.f), m_microBehaviours[i].pivot, false,
+                behaviourFiles[i] == "baked indoors" ? 2.0f : 1.0f);
     // Upload the mesh side-cars NOW that the worlds are compacted: a world
     // with an empty chunk grid was skipped, so the GPU index is the
     // microWorldCount value recorded at mesh-load time, NOT the manifest
@@ -1283,6 +1297,43 @@ void App::updateMicroBehaviours(float dt)
         if (blockedNow) {
             if (costTrace)
                 ++cBlocked;
+            // EMBEDDED RECOVERY. Probe the pose the animal is STANDING in. If
+            // that is blocked too, turning cannot help: every candidate step
+            // lies inside the same shape. The old response then pinned Graze
+            // with stateT = 0 on EVERY blocked frame, so a goat spawned inside
+            // a hollow tree trunk treadmilled there forever (measured on
+            // LighthouseIsle: goat_1 at (-17.19, 1.1, -12.03) inside the barn
+            // tree's interior, 181/181 frames blocked, 0 m travelled). Find
+            // the nearest free pose and hand it to the behaviour, which walks
+            // there; the refused step is withdrawn. This must come BEFORE the
+            // scan: all 16 scan directions start inside the obstacle.
+            if (!frozen && i < m_microFields.size() &&
+                i < m_microOccluders.size() && !b.escapeValid &&
+                microFootprintBlocked(int(i), prevOffset)) {
+                glm::vec3 target;
+                if (microNearestFreeOffset(int(i), prevOffset, target)) {
+                    b.escapeValid = true;
+                    b.escapeTarget = target;
+                    b.state = vf::voxel::MicroBehaviour::State::Walk;
+                    b.scanValid = false;
+                    spdlog::info("micro: '{}' embedded at ({:+.2f},{:+.2f},"
+                                 "{:+.2f}); walking out to ({:+.2f},{:+.2f})",
+                                 m_microOccluders[i].layerFile,
+                                 double(b.offset.x), double(b.offset.y),
+                                 double(b.offset.z), double(target.x),
+                                 double(target.z));
+                }
+                // Do not accept the step into solid: the recovery starts from
+                // the pose the animal actually occupied.
+                b.offset = prevOffset;
+                b.gait = prevGait;
+            }
+            if (b.escapeValid) {
+                // The recovery owns the pose this frame: update() already
+                // stepped toward the free spot. Do not withdraw, scan or
+                // graze - the App re-probes the pose next frame, and a free
+                // verdict ends the recovery.
+            } else {
             // The animal is touching something. It must TURN AWAY, and the
             // turn must be a TARGET, not a jump: a jump is applied on every
             // frame while the obstacle is still there, so the heading
@@ -1436,8 +1487,10 @@ void App::updateMicroBehaviours(float dt)
                 b.state = vf::voxel::MicroBehaviour::State::Graze;
                 b.stateT = 0.0f;
             }
+            } // !b.escapeValid
         } else {
             b.hasHeadingTarget = false;
+            b.escapeValid = false;
             // The cache is NOT dropped here. It is the whole point of the
             // throttle: a turning animal alternates free/blocked frames (the
             // probe position moves every frame), so invalidating on every

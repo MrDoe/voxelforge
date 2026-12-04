@@ -1,4 +1,6 @@
-// collision.cpp - the one solidity oracle for the camera and the walkers.
+// collision.cpp - the one solidity oracle for the game player, the walkers and
+// the WORLD EDITOR's OPT-IN camera sweep (the editor flies free by default; a
+// closed door must not lock the user out of an interior).
 //
 // Two representations answer a world-space point query:
 //   * the WORLD is the live ChunkStore, not the load-time VoxelField: an edit
@@ -152,7 +154,7 @@ bool App::solidAt(glm::vec3 p)
 
 glm::vec3 App::resolveCameraMove(glm::vec3 from, glm::vec3 delta)
 {
-    if (!m_collisionEnabled)
+    if (!m_cameraCollision)
         return from + delta;
     vf::voxel::SolidTest solid = [this](const glm::vec3& p) { return solidAt(p); };
     return vf::voxel::moveSphere(solid, from, delta, vf::voxel::kCameraRadius).pos;
@@ -324,8 +326,44 @@ bool App::microFootprintBlocked(int index, glm::vec3 offset, int* why)
         }
         return false;
     };
+    // 32 rim samples, not the helper's default 10: at a 0.65 m footprint the
+    // default ring spaces its samples 0.41 m apart, so a 0.1-0.3 m tree trunk
+    // (a cell or three) could sit INSIDE the footprint without touching a
+    // sample - the animal then walks through the trunk (and can end up in a
+    // hollow one). 32 samples put the spacing at 0.13 m, so a trunk crossing
+    // the rim band is caught within a frame or two instead of slipped past.
+    // Three height layers stay: the band is only 0.1-0.45 m tall.
     return vf::voxel::cylinderBlocked(blocked, glm::vec3(cx, 0.0f, cz), radius,
-                                      y0, y1);
+                                      y0, y1, 32, 3);
+}
+
+bool App::microNearestFreeOffset(int index, glm::vec3 from, glm::vec3& out,
+                                 float maxRadius)
+{
+    out = from;
+    if (!microFootprintBlocked(index, from))
+        return true;
+    // 16 directions on rings 0.1 m apart (one world voxel: the finest step a
+    // marginally embedded footprint needs to clear). This only runs when a
+    // walker is ALREADY inside geometry (an embedded spawn, or a shape that
+    // closed around it), so its cost is a one-off recovery, never a per-frame
+    // tax. The probe's own y band comes from the candidate's ground, so the
+    // search stays horizontal: the App's ground clamp owns the vertical.
+    constexpr int kDirs = 16;
+    constexpr float kTwoPi = 6.28318530718f;
+    for (float r = 0.1f; r <= maxRadius + 1e-3f; r += 0.1f) {
+        for (int k = 0; k < kDirs; ++k) {
+            const float a = (float(k) + 0.5f) * (kTwoPi / float(kDirs));
+            glm::vec3 cand = from;
+            cand.x += std::sin(a) * r;
+            cand.z += std::cos(a) * r;
+            if (!microFootprintBlocked(index, cand)) {
+                out = cand;
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 } // namespace app

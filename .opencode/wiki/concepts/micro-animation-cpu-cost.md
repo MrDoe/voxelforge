@@ -52,8 +52,12 @@ stones). Do not read the trend as an improvement in the code.
 When the footprint reports blocked, `updateMicroBehaviours` runs a
 **16-direction × 4-substep clearance scan** (`const int N = 16`,
 `micro_objects.cpp`) — up to 64 further `microFootprintBlocked` calls on that
-frame, each of which is `vf::voxel::cylinderBlocked` with **sides = 10,
-layers = 3 = 33 sample points**, and each sample point does:
+frame, each of which is `vf::voxel::cylinderBlocked` with **sides = 32,
+layers = 3 = 99 sample points** (the numbers below were measured with the
+old 10-side ring; the 32 sides were added 2026-12-04 so a 1-3 cell trunk
+cannot sit inside a 0.65 m footprint without touching a sample, see
+[[animal-gait]] — expect ~3x the probe/scan terms, still dominated by the
+throttle), and each sample point does:
 
 1. `worldCell(p)` → `ChunkStore::cellAt` — a *full* `StoreCell` decode
    (brick word unpack + `paletteOf` colour lookup) for a question that only
@@ -62,8 +66,11 @@ layers = 3 = 33 sample points**, and each sample point does:
    (move preview → behaviour → rotation preview → `worldOffset`) followed by
    `MicroField::sampleSdf`, an 8-tap trilinear fetch.
 
-So one scan frame is ~2112 store queries plus ~6300 SDF samples. The measured
-cost per scan run is ~0.19 ms; the single per-frame probe costs ~0.0084 ms.
+With the old 10 sides, one scan frame was ~2112 store queries plus ~6300 SDF
+samples: ~0.19 ms per scan run and ~0.0084 ms for the single per-frame probe.
+At 32 sides it is ~6336 queries and ~19 000 SDF samples (~0.025 ms/frame for
+the probe, ~0.55 ms for a scan) — the throttle is what keeps that off the
+per-frame budget (scans are a handful per 2400 frames), not the sample count.
 
 `terrainTopAt` is not a cost (0.12 %) — it is one bilinear read of
 `m_heightCpu`.

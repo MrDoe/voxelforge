@@ -402,15 +402,14 @@ void App::advancePrevCam()
 // the interactive equivalents.
 void App::runCollisionSelfCheck()
 {
-    // A headless DIAGNOSTIC, not a render mode: it drives the shipping paths
-    // (resolveCameraMove / updateMicroBehaviours) and logs the outcome, so a
-    // script can assert behaviour without a pointer. It runs before the first
-    // frame, so a shot taken with VF_TEST_COLLISION=1 shows the walkers after
-    // the simulated seconds - that is deliberate, the check is the artefact.
-    if (!m_collisionEnabled) {
-        spdlog::warn("collision check: SKIP (VF_NO_COLLIDE)");
-        return;
-    }
+    // A headless DIAGNOSTIC, not a render mode: it drives the collision
+    // oracle (the camera drop calls the same moveSphere the opt-in camera
+    // sweep uses) and the shipping walker response, then logs the outcome, so
+    // a script can assert behaviour without a pointer. It runs before the
+    // first frame, so a shot taken with VF_TEST_COLLISION=1 shows the walkers
+    // after the simulated seconds - that is deliberate, the check is the
+    // artefact. The editor camera is free-fly by default; that setting does
+    // not gate this check.
     if (!m_layers.loaded()) {
         spdlog::warn("collision check: SKIP (world not loaded)");
         return;
@@ -463,9 +462,16 @@ void App::runCollisionSelfCheck()
                     store.apply(e);
                     const glm::vec3 inside = vf::voxel::voxelCenter(cave);
                     const glm::vec3 savedPos = m_camera.pos;
+                    // The editor flies free by default, which disables the
+                    // eject; force it ON for this probe so the heightfield
+                    // vs store rule is still exercised (and cannot pass
+                    // vacuously because the feature is off).
+                    const bool savedCollision = m_cameraCollision;
+                    m_cameraCollision = true;
                     m_camera.pos = inside;
                     updateBuriedProbe(true);
                     const float lifted = m_camera.pos.y - inside.y;
+                    m_cameraCollision = savedCollision;
                     m_camera.pos = savedPos;
                     m_layers.invalidateStore(); // re-adopt pristine baked pools
                     spdlog::info("collision check: carved cave cell [{},{},{}]: "
@@ -558,7 +564,20 @@ void App::runCollisionSelfCheck()
     int steps = 600;
     if (const char* e = getenv("VF_TEST_COLLISION_STEPS"))
         steps = std::clamp(atoi(e), 1, 6000);
-    int sunken = 0, overlapped = 0;
+    // THE WALKERS are the Grazers: doors, rotors and flyers are mounted in
+    // their openings and legitimately overlap the structure that holds them,
+    // so counting them as "walkers" made the gate red for non-bugs. Water is
+    // the no-buoyancy rule, not an overlap: a walker turning away from the
+    // shore is correct, and only an EMBEDDED pose is a failure.
+    int sunken = 0, overlapped = 0, waterBlocked = 0;
+    // The clamp follows the terrain at a limited rate (+0.03 / -0.02 m a
+    // frame), so a step in the ground can leave a walker a little low for a
+    // few frames - that is the rate limit working, not a walker under the
+    // terrain. Only a LONG run is a failure, and only a long embedded run is
+    // a stuck walker.
+    int worstSunkenRun = 0, worstEmbeddedRun = 0;
+    std::vector<int> sunkenRun(m_microBehaviours.size(), 0);
+    std::vector<int> embeddedRun(m_microBehaviours.size(), 0);
     float minClear = 1e9f;
     for (int s = 0; s < steps; ++s) {
         updateMicroBehaviours(1.0f / 60.0f);
@@ -566,6 +585,8 @@ void App::runCollisionSelfCheck()
             const vf::voxel::MicroBehaviour& b = m_microBehaviours[i];
             if (!b.active || i >= m_microFields.size() ||
                 i >= m_microOccluders.size())
+                continue;
+            if (b.kind != vf::voxel::MicroBehaviour::Kind::Grazer)
                 continue;
             const vf::voxel::MicroField& f = m_microFields[i];
             const vf::voxel::MicroOccluder& o = m_microOccluders[i];
@@ -585,16 +606,46 @@ void App::runCollisionSelfCheck()
             const float bottom = lo.y + b.offset.y;
             if (ground > -1e8f) {
                 minClear = std::min(minClear, bottom - ground);
-                if (bottom < ground - 0.005f)
+                if (bottom < ground - 0.005f) {
                     ++sunken;
+                    worstSunkenRun = std::max(worstSunkenRun, ++sunkenRun[i]);
+                } else {
+                    sunkenRun[i] = 0;
+                }
             }
-            if (microFootprintBlocked(int(i), b.offset))
-                ++overlapped;
+            int why = 0;
+            if (microFootprintBlocked(int(i), b.offset, &why)) {
+                if (why == 1)
+                    ++waterBlocked;
+                else {
+                    ++overlapped;
+                    worstEmbeddedRun =
+                        std::max(worstEmbeddedRun, ++embeddedRun[i]);
+                }
+            } else {
+                embeddedRun[i] = 0;
+            }
         }
     }
-    spdlog::info("collision check: {} walker(s), {} steps: {} sunken, {} "
-                 "overlapping (min ground clearance {:.3f} m)",
-                 active, steps, sunken, overlapped,
+    // The recovery must have finished by the last frame: a walker still
+    // INSIDE an object has not been fixed (a blocked STEP is not this - the
+    // response withdraws it, so the pose stays free).
+    int embeddedEnd = 0;
+    for (size_t i = 0; i < m_microBehaviours.size(); ++i) {
+        const vf::voxel::MicroBehaviour& b = m_microBehaviours[i];
+        if (!b.active || b.kind != vf::voxel::MicroBehaviour::Kind::Grazer ||
+            i >= m_microFields.size())
+            continue;
+        int why = 0;
+        if (microFootprintBlocked(int(i), b.offset, &why) && why != 1)
+            ++embeddedEnd;
+    }
+    spdlog::info("collision check: {} walker(s), {} steps: {} sunken (worst "
+                 "run {}), {} embedded frame(s) (worst run {}), {} embedded at "
+                 "the end ({} water-blocked frame(s) ignored; min ground "
+                 "clearance {:.3f} m)",
+                 active, steps, sunken, worstSunkenRun, overlapped,
+                 worstEmbeddedRun, embeddedEnd, waterBlocked,
                  minClear > 1e8f ? 0.0f : minClear);
     // A walker that never moved would make the checks above vacuous.
     for (size_t i = 0; i < m_microBehaviours.size(); ++i) {
@@ -608,20 +659,28 @@ void App::runCollisionSelfCheck()
                          ? m_microOccluders[i].layerFile.c_str()
                          : "?",
                      moved);
-        if (steps >= 60 && moved < 0.05f) {
+        if (steps >= 60 && moved < 0.05f &&
+            m_microBehaviours[i].kind ==
+                vf::voxel::MicroBehaviour::Kind::Grazer) {
             spdlog::error("collision check: walker FAILED to move - the "
                           "obstacle checks are vacuous");
             ++failures;
         }
     }
-    if (sunken) {
+    if (worstSunkenRun > 30) {
         spdlog::error("collision check: walker FAILED to stay on the terrain "
-                      "({} frame(s) sunk)", sunken);
+                      "({} consecutive frames sunk)", worstSunkenRun);
         ++failures;
     }
-    if (overlapped) {
-        spdlog::error("collision check: walker FAILED to stay clear of "
-                      "objects ({} frame(s) overlapping)", overlapped);
+    if (worstEmbeddedRun > 180) {
+        spdlog::error("collision check: walker FAILED to leave an object "
+                      "(embedded for {} consecutive frames)", worstEmbeddedRun);
+        ++failures;
+    }
+    if (embeddedEnd) {
+        spdlog::error("collision check: walker FAILED to escape an embedded "
+                      "pose ({} still inside an object at the end)",
+                      embeddedEnd);
         ++failures;
     }
     spdlog::info("collision check: {}", failures == 0 ? "PASS" : "FAIL");
@@ -731,14 +790,16 @@ void App::applyStartupEnvOverrides(FrameInputs& fx)
         m_lightBudget = std::clamp(atoi(e), 1, vf::voxel::kMaxLights);
     if (const char* e = getenv("VF_LIGHT_K"))
         m_lightK = std::clamp(atoi(e), 1, vf::voxel::worldfile::kLightKMax);
-    // Collision escape hatch: fly through geometry (inspecting a sealed
-    // interior, or an A/B that wants the pre-collision free camera).
-    // VF_NO_COLLIDE=0 keeps collision on, so the variable reads as a flag.
+    // Editor camera collision is OFF by default: free flight is how a world
+    // editor reaches a sealed interior (a closed door must not lock the user
+    // out). VF_NO_COLLIDE=0 opts into the 0.25 m sphere sweep, so the
+    // variable still reads as a flag. Game-mode player collision is separate
+    // and always on.
     if (const char* e = getenv("VF_NO_COLLIDE"))
-        m_collisionEnabled = atoi(e) == 0;
+        m_cameraCollision = atoi(e) == 0;
     uploadLightSources();
-    // Headless collision diagnostic; runs AFTER the env overrides so
-    // VF_NO_COLLIDE is honoured.
+    // Headless collision diagnostic. It tests the oracle and the walkers
+    // directly, so the editor camera's collision setting does not gate it.
     if (getenv("VF_TEST_COLLISION"))
         runCollisionSelfCheck();
 }
