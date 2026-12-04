@@ -131,6 +131,44 @@ vec3 tonemapAgX(vec3 c, int look){
     return c;
 }
 
+// ---- local tone mapping (daylight only) ----
+// Lifts what is dark compared with its surroundings and holds back what is
+// bright, so a shaded interior and a sunlit view fit in one picture. The
+// surroundings are 24 samples over 7% of the picture height; samples far from
+// the pixel's own brightness count less, which keeps halos off hard edges.
+// The weight is exactly 0 from 17:00 on: dusk and night are not touched.
+float logLum(vec3 c, float expo)
+{
+    return log2(max(dot(c, vec3(0.2126, 0.7152, 0.0722)) * expo, 1.0 / 512.0));
+}
+
+float localToneGain(ivec2 pix, ivec2 ext, vec3 centre, float expo)
+{
+#ifdef VF_MOBILE
+    return 1.0; // 24 more reads per pixel: too dear on a phone
+#else
+    float day = smoothstep(0.27, 0.55, normalize(pc.sunDir.xyz).y);
+    if (day <= 0.0)
+        return 1.0;
+    float own = logLum(centre, expo);
+    float sum = own * 0.5, total = 0.5;
+    for (int k = 0; k < 24; ++k) {
+        float r = sqrt((float(k) + 0.5) / 24.0) * 0.07 * float(ext.y);
+        float ang = float(k) * 2.3999632;
+        ivec2 sp = clamp(pix + ivec2(vec2(cos(ang), sin(ang)) * r), ivec2(0), ext - 1);
+        float v = logLum(imageLoad(uHdr, sp).rgb, expo);
+        float d = (v - own) / 2.5;
+        float w = exp(-d * d);
+        sum += v * w;
+        total += w;
+    }
+    // stops: toward middle grey (0.18), at most +0.7; hardly any dimming, so
+    // sunlit surfaces keep the daylight balance of common_base.glsl
+    float stops = clamp((log2(0.18) - sum / total) * 0.3, -0.12, 0.7);
+    return exp2(stops * day);
+#endif
+}
+
 void main()
 {
     ivec2 pix = ivec2(gl_GlobalInvocationID.xy);
@@ -172,7 +210,10 @@ void main()
     const float autoMul = ((gRenderFlags & 1024) != 0)
         ? exp2(clamp(uExpo.state.x, -8.0, 6.0))
         : 1.0;
-    vec3 col = tonemapAgX(hdr * pc.misc.w * autoMul, int(pc.misc.z + 0.5));
+    float expo = pc.misc.w * autoMul;
+    // measured without the bloom, which the neighbours do not carry either
+    float local = localToneGain(pix, ext, imageLoad(uHdr, pix).rgb, expo);
+    vec3 col = tonemapAgX(hdr * expo * local, int(pc.misc.z + 0.5));
 
     // ---- brush DEPTH indicator (screen space) ----
     // Drawn BEFORE the selection outline block and deliberately NOT gated on

@@ -163,7 +163,7 @@ void microSelectNear(vec3 p, float margin)
 {
     gMicroMask = uvec4(0u);
     for (int w = 0; w < wt.uWorldInfo.x && w < MAX_MICRO_WORLDS; ++w)
-        if (microNearWorld(w, p, margin))
+        if (wt.uWorlds[w].arot0.w < 0.5 && microNearWorld(w, p, margin))
             gMicroMask[w >> 5] |= 1u << (w & 31);
 }
 
@@ -172,6 +172,8 @@ void microSelectRay(vec3 ro, vec3 rd, float maxDist)
 {
     gMicroMask = uvec4(0u);
     for (int w = 0; w < wt.uWorldInfo.x && w < MAX_MICRO_WORLDS; ++w) {
+        if (wt.uWorlds[w].arot0.w > 0.5)
+            continue; // static and baked: no live shadow or AO from it
         vec3 o = ro, d = rd;
         if (!microWorldIsMesh(w)) {
             o = microShadeToBaked(w, ro);
