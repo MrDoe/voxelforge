@@ -114,6 +114,7 @@ target_include_directories(vf_platform PUBLIC src)
 target_link_libraries(vf_platform PUBLIC glfw Vulkan::Vulkan vf_glm spdlog::spdlog)
 
 add_library(vf_core STATIC src/core/camera.cpp
+    src/voxel/occluder_bits.cpp
                           src/voxel/layered_world.cpp src/voxel/voxel_field.cpp
                           src/voxel/chunk_store.cpp
                           src/voxel/collision.cpp
@@ -144,6 +145,7 @@ add_library(vf_game STATIC src/game/json.cpp
                           src/game/game_data.cpp
                           src/game/player.cpp
                           src/game/game_state.cpp src/game/dig.cpp src/game/settings.cpp
+                          src/game/well.cpp
                           src/audio/synth.cpp src/audio/clip.cpp
                           src/audio/mixer.cpp src/audio/spatial.cpp
                           src/audio/miniaudio_impl.cpp)
@@ -260,7 +262,7 @@ add_library(vf_render STATIC src/render/svo_pass.cpp src/render/taa_pass.cpp src
     src/render/fur_pass.cpp
     src/render/ssr_pass.cpp src/render/ssao_pass.cpp src/render/volumetric_fog_pass.cpp
     src/render/motion_blur_pass.cpp src/render/dof_pass.cpp src/render/exposure_pass.cpp src/render/oit_composite_pass.cpp src/render/environment_pass.cpp
-    src/render/texture_atlas.cpp)
+    src/render/texture_atlas.cpp src/render/relight_pass.cpp)
 target_include_directories(vf_render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/external)
 target_compile_definitions(vf_render PUBLIC
     VOXELFORGE_SHADER_DIR="${VF_SHADER_PATH}"
@@ -301,7 +303,8 @@ set(VF_SHADER_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/svo_raymarch.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/volumetric_fog.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/motion_blur.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/depth_of_field.comp
-    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/env_map.comp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/env_map.comp
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/sun_relight.comp)
 set(VF_SHADER_SPVS "")
 foreach(src_file ${VF_SHADER_SRCS})
     get_filename_component(name "${src_file}" NAME)
@@ -328,6 +331,7 @@ add_executable(voxelforge
     src/app/world/collision.cpp
     src/app/world/store_overlay.cpp
     src/app/world/surfel_stream.cpp
+    src/app/frame/relight.cpp
     src/app/world/micro_objects.cpp
     src/app/world/lamps.cpp
     src/app/world/ui_settings.cpp
@@ -391,7 +395,8 @@ add_executable(vf_tests tests/main.cpp
                         tests/test_game_state.cpp tests/test_game_dig.cpp
                         tests/test_game_audio.cpp tests/test_game_settings.cpp
                         tests/test_game_mixer.cpp
-                        tests/test_shader_rules.cpp)
+                        tests/test_shader_rules.cpp tests/test_sun_sweep.cpp
+                        tests/test_occluder_bits.cpp tests/test_game_well.cpp)
 target_link_libraries(vf_tests PRIVATE vf_game vf_core vf_doctest)
 target_compile_definitions(vf_tests PRIVATE DOCTEST_CONFIG_NO_MULTITHREADING
                                             VF_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

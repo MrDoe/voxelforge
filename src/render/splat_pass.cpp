@@ -1086,6 +1086,7 @@ void SplatPass::setSurfels(const void* data, size_t bytes, size_t count,
     destroyBuffer(*m_ctx, staging);
     if (!ok)
         return;
+    ++m_surfelGeneration;
     bindSurfelBuffer();
     // Compaction indirection: ONE uint32 per slot (slot -> surfel index). The
     // GPU cull pre-pass rewrites each entry's range per frame; with culling
@@ -1322,6 +1323,7 @@ void SplatPass::patchChunkSurfels(uint32_t chunk, const void* data, size_t bytes
     destroyBuffer(*m_ctx, staging);
     if (!ok)
         return;
+    ++m_surfelGeneration;
     // keep the identity compaction entries fresh for the patched slots (the
     // per-frame cull pass rewrites them for drawn ranges anyway)
     writeCompactIdentity(base, uint32_t(count));

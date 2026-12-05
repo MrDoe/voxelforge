@@ -1,0 +1,168 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Retest the baked sun shadow of a run of surfels (or of the baked corners of
+// the detail meshes) for the sun as it stands now.
+//
+// The surfels' shadow (bent_sh.w) is baked on the CPU for one sun direction.
+// This pass writes the same value again, a slice of the surfel buffer per
+// frame (voxel/sun_sweep.hpp chooses it), so the shadows follow the sun with
+// no reload. World geometry is the exact voxel octree of the SVO backend (its
+// descriptor set is set 0 here); the small detailed objects, which are not in
+// it, come as boxes with bit grids (voxel/occluder_bits.hpp).
+
+layout(local_size_x = 64) in;
+
+layout(std430, set = 0, binding = 1) readonly buffer ChunkGrid { int uGrid[]; };
+layout(std430, set = 0, binding = 2) readonly buffer ChildBase { uint uChildBase[]; };
+layout(std430, set = 0, binding = 3) readonly buffer Payload { uint uPayload[]; };
+layout(std430, set = 0, binding = 4) readonly buffer Handles { uint uHandles[]; };
+layout(std430, set = 0, binding = 5) readonly buffer Bricks { uint uBricks[]; };
+layout(std430, set = 0, binding = 11) readonly buffer ChunkInfo { uvec4 uChunkInfo[]; };
+layout(set = 0, binding = 6, rg32f) uniform readonly highp image2D uHeight;
+layout(set = 0, binding = 7, r8_snorm) uniform readonly highp image3D uObjVol;
+
+layout(std140, set = 0, binding = 13) uniform BrushUBO {
+    vec4 bVolume;
+    vec4 bAxis;
+    vec4 bTint;
+    vec4 bMeta;
+    vec4 bBoxLo;
+    vec4 bBoxHi;
+} uBrush;
+
+layout(push_constant) uniform PC {
+    vec4 camPos; // x = first item, y = item count, z = 1 for mesh corners
+    vec4 camRight;
+    vec4 camUp;
+    vec4 camFwd;
+    vec4 a; // zero: common_svo.glsl would merge far nodes by it
+    vec4 b; // worldSize, voxelSize, gridN, -
+    vec4 sunDir;
+    vec4 misc;
+} pc;
+
+const uint kEmpty = 0xFFFFFFFFu;
+const uint kSolid = 0xFFFFFFFEu;
+const int BRICK_N = 8;
+const int BRICK_WORDS = BRICK_N * BRICK_N * BRICK_N * 2;
+const float kWaterLevel = -0.9;
+#define VOXELFORGE_NO_ENV 1
+#include "common_base.glsl"
+#include "common_svo.glsl"
+#include "common_surfel.glsl"
+
+layout(std430, set = 1, binding = 0) buffer Surfels { Surfel uSurfels[]; };
+layout(std430, set = 1, binding = 1) readonly buffer Occluders { uint uOcc[]; };
+// micro_mesh.vert's records: rest.xyz (world, for baked ones) and a packed word
+layout(std430, set = 1, binding = 2) buffer MeshVerts { vec4 uVerts[]; };
+
+const int kGrid = 64;                  // occluder_bits.hpp kOccluderGrid
+const int kWords = kGrid * kGrid * kGrid / 32;
+
+// Does the ray meet a small object? A walk through each box it crosses.
+bool hitsObject(vec3 ro, vec3 rd)
+{
+    const uint count = uOcc[0];
+    const vec3 inv = 1.0 / rd;
+    for (uint i = 0u; i < count; ++i) {
+        const uint at = 4u + i * 8u;
+        const vec3 lo = uintBitsToFloat(uvec3(uOcc[at], uOcc[at + 1u], uOcc[at + 2u]));
+        const vec3 hi = uintBitsToFloat(uvec3(uOcc[at + 4u], uOcc[at + 5u], uOcc[at + 6u]));
+        const vec3 t0 = (lo - ro) * inv, t1 = (hi - ro) * inv;
+        const vec3 mn = min(t0, t1), mx = max(t0, t1);
+        float t = max(max(max(mn.x, mn.y), mn.z), 0.05);
+        const float end = min(min(mx.x, mx.y), mx.z);
+        if (end <= t)
+            continue;
+        const vec3 cell = (hi - lo) / float(kGrid);
+        const float step_ = max(min(cell.x, min(cell.y, cell.z)) * 0.8, 0.002);
+        const uint grid = 4u + count * 8u + i * uint(kWords);
+        for (int s = 0; s < 220 && t <= end; ++s, t += step_) {
+            const ivec3 c = clamp(ivec3((ro + rd * t - lo) / cell), ivec3(0), ivec3(kGrid - 1));
+            const int bit = (c.z * kGrid + c.y) * kGrid + c.x;
+            if ((uOcc[grid + uint(bit / 32)] & (1u << uint(bit % 32))) != 0u)
+                return true;
+        }
+    }
+    return false;
+}
+
+// The CPU bake's two origins: the world is tested from 0.3 m off the surface,
+// past its own voxels; a small object may be lower than that.
+float sunSeen(vec3 pos, vec3 n, vec3 dir, vec3 shift)
+{
+    float th;
+    if (exactSVOHit(pos + n * 0.3 + shift, dir, 0.05, 60.0, th))
+        return 0.0;
+    return hitsObject(pos + n * 0.01 + shift, dir) ? 0.0 : 1.0;
+}
+
+// A detail mesh's corner (doors, masonry, furniture): the CPU bake's rule,
+// micro_field bakedSunVisibility - a few world rays from a small disk.
+void meshCorner(uint slot, vec3 sun)
+{
+    const vec4 v = uVerts[slot];
+    const uint word = floatBitsToUint(v.w);
+    if ((word >> 24) == 0u)
+        return; // no baked sun: shaded some other way
+    const vec3 other = abs(sun.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    const vec3 a = normalize(cross(sun, other));
+    const vec3 b = cross(a, sun);
+    float lit = 0.0;
+    for (int s = 0; s < 7; ++s) {
+        const float r = s == 0 ? 0.0 : 0.07;
+        const float t = float(s) * (6.2831853 / 6.0);
+        const vec3 o = v.xyz + sun * 0.1 + (a * cos(t) + b * sin(t)) * r;
+        float th;
+        lit += exactSVOHit(o, sun, 0.05, 60.0, th) ? 0.0 : 1.0;
+    }
+    lit /= 7.0;
+    const uint byte_ = 1u + uint(clamp(lit, 0.0, 1.0) * 254.0 + 0.5);
+    uVerts[slot].w = uintBitsToFloat((word & 0x00FFFFFFu) | (byte_ << 24));
+}
+
+void main()
+{
+    const uint i = gl_GlobalInvocationID.x;
+    if (i >= uint(pc.camPos.y))
+        return;
+    const uint slot = uint(pc.camPos.x) + i;
+    const vec3 sun = normalize(pc.sunDir.xyz);
+    if (pc.camPos.z > 0.5) {
+        meshCorner(slot, sun);
+        return;
+    }
+    const Surfel s = uSurfels[slot];
+    // unused slots have no normal; water shades itself; a surface turned from
+    // the sun is dark whatever the value says
+    if (surfelIsWater(s.mat_ao.w) || dot(s.normal_rV.xyz, s.normal_rV.xyz) < 0.25)
+        return;
+    const vec3 n = normalize(s.normal_rV.xyz);
+    if (dot(n, sun) <= 0.02)
+        return;
+    const vec3 pos = s.pos_rU.xyz;
+    const float state = surfelState(s.bent_sh.w);
+
+    const vec3 other = abs(sun.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    const vec3 t = normalize(cross(other, sun));
+    const vec3 b = cross(sun, t);
+    float lit = 0.0;
+    if (surfelIndoor(s.bent_sh.w)) {
+        // indoors: a wide cone, soft edges (surfelize.cpp softSun)
+        for (int k = 0; k < 32; ++k) {
+            const float r = sqrt((float(k) + 0.5) / 32.0);
+            const float a = float(k) * 2.39996323;
+            const vec3 d = normalize(sun + (t * cos(a) + b * sin(a)) * r * 0.16);
+            lit += sunSeen(pos, n, d, vec3(0.0));
+        }
+        lit /= 32.0;
+    } else {
+        // four starts a few centimetres apart: about the bake's one-cell edge
+        for (int k = 0; k < 4; ++k) {
+            const float a = float(k) * 1.5707963 + 0.7853982;
+            lit += sunSeen(pos, n, sun, (t * cos(a) + b * sin(a)) * 0.06);
+        }
+        lit /= 4.0;
+    }
+    uSurfels[slot].bent_sh.w = lit + 2.0 * state;
+}

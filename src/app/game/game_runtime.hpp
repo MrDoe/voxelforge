@@ -20,14 +20,14 @@
 namespace vf {
 namespace app {
 
-enum class GameScreen { Title, Intro, Playing, Paused, ConfirmNew, Options, Win, Note };
+enum class GameScreen { Title, Intro, Playing, Paused, ConfirmNew, Options, Win, Note, GameOver, Rest };
 
 // What the player is asking for this frame. Movement is held state; the
 // actions are edges the update consumes once.
 struct GameKeys {
     glm::vec2 move { 0.f };
     bool run = false, jump = false;
-    bool use = false, dig = false, torch = false, pause = false;
+    bool use = false, dig = false, torch = false, pause = false, drink = false, meal = false;
     bool fullscreen = false;
 };
 
@@ -88,6 +88,9 @@ struct GameRuntime {
     // crosshair targets, refreshed every playing frame
     int targetDoor = -1; // a hinged micro object under the view
     std::string targetItem, targetInteract, prompt;
+    bool targetWell = false; // the unfinished well is in view
+    int targetSpot = 0;      // 1 = the kitchen table, 2 = the barrel
+    int grassStrokes = 0;    // spade strokes without a well yet (for a hint)
     std::string hint; // why the thing in view cannot be taken yet
     std::string noteTitle, noteText; // the paper being read
     std::vector<GameMessage> messages;
@@ -95,6 +98,7 @@ struct GameRuntime {
 
     // input edges
     bool prevUse = false, prevDig = false, prevTorch = false, prevPause = false;
+    bool prevDrink = false, prevMeal = false;
     float digCooldown = 0.f;
     float stepAccum = 0.f;    // metres walked since the last footstep
     float autosaveIn = 5.f;

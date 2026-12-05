@@ -108,6 +108,7 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
     // then re-draws the surfels into the OIT targets and composites over HDR.
     if (m_renderMode != RenderMode::Svo) {
 
+        relightShadows(fr.cmd, push);
         vf::transitionImage(fr.cmd, m_hdr.img, VK_IMAGE_ASPECT_COLOR_BIT,
                             VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
                             VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,

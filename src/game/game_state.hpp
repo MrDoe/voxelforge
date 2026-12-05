@@ -16,7 +16,8 @@
 
 namespace vf::game {
 
-enum class InteractResult { Unknown, Missing, AlreadyDone, Done };
+enum class BarrelUse { Nothing, Stored, Taken };
+enum class InteractResult { Unknown, Missing, AlreadyDone, Done, TooEarly };
 // Outdated: a readable save from an earlier version of the game.
 enum class LoadResult { None, Loaded, Corrupt, Outdated };
 
@@ -32,6 +33,18 @@ struct GameState {
     bool torchOn = false;
     bool night = false; // something has called the night (see advanceClock)
     float clock = 0.f;  // time of day in hours
+    float thirst = 1.f, hunger = 1.f;   // 1 = full, 0 = the end
+    bool watered = false, fed = false;  // had a drink / a meal
+    int stones = 0;                     // carried, for the well
+    int strikes = 0;                    // on the stone being worked loose
+    // the well: where it is (game/well.hpp WellSite) and how far it is built
+    bool hasWell = false;
+    glm::ivec3 wellCentre { 0 };
+    int wellBottom = 0, wellTop = 0;
+    int wellRings = 0;
+    bool bottleFull = false;
+    bool barrelFull = false; // a bottleful kept in the kitchen
+    std::map<std::string, float> regrow; // eaten meals: seconds until back
     glm::vec3 pos { 0.f }; // feet
     float yaw = 0.f, pitch = 0.f;
 
@@ -48,6 +61,37 @@ struct GameState {
     // Let `seconds` of real time pass on the day clock. Once the night has
     // been called it arrives within a few seconds; the time holds at the stop.
     void advanceClock(const ClockDef& day, float seconds);
+    // The day has all but reached its stop. Without a clock it is always dusk.
+    bool isDusk(const ClockDef& day) const
+    {
+        return !day.enabled || clock >= day.stop - 0.25f;
+    }
+    // Pass the time to dusk. The meters do not move.
+    void restUntilDusk(const ClockDef& day)
+    {
+        if (day.enabled && clock < day.stop)
+            clock = day.stop;
+    }
+    // Let `seconds` of play pass on the meters. Warnings go to `out`.
+    void advanceNeeds(const NeedsDef& needs, float seconds, std::vector<Effect>& out);
+    // One blow of the pickaxe on ground of material `mat`. True when it brings
+    // a stone loose.
+    bool strikeRock(const QuarryDef& quarry, int mat);
+    // Is the item gone from its place: carried, used, or eaten and not back yet?
+    bool taken(const ItemDef& item) const;
+    // Break open the first meal carried (needs the "pick" ability) and eat it.
+    bool openMeal(const GameData& d);
+    // Fill the bottle at the finished well; false without bottle or well, or
+    // when it is full already.
+    bool fillBottle();
+    // At the barrel: pour a full bottle in, or fill an empty one from it.
+    BarrelUse useBarrel();
+    // Drink the bottle empty; false when there is nothing in it.
+    bool drinkBottle();
+    void drink() { thirst = 1.f; watered = true; }
+    void eat() { hunger = 1.f; fed = true; }
+    bool dead() const { return thirst <= 0.f || hunger <= 0.f; }
+    bool weak() const { return thirst < 0.1f || hunger < 0.1f; }
     // The first objective still open; objectives.size() when all are done.
     int objectiveIndex(const GameData& d) const;
 

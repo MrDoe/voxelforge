@@ -781,6 +781,7 @@ void App::destroy()
     if (m_framePool)
         vkDestroyCommandPool(m_ctx.device(), m_framePool, nullptr);
 
+    m_relightPass.destroy();
     m_svoPass.destroy();
     m_splatPass.destroy();
     m_taaPass.destroy();

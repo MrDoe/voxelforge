@@ -177,6 +177,7 @@ int App::recordHeadlessFrame(FrameSync& fr)
             profMark(4);
         } else {
             if (m_renderMode != RenderMode::Svo) {
+                relightShadows(fr.cmd, push); // as the window does
 
                 // splat raster writes linear HDR + G-buffer
                 vf::transitionImage(fr.cmd, m_hdr.img, VK_IMAGE_ASPECT_COLOR_BIT,

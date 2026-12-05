@@ -43,6 +43,8 @@
 #include "render/motion_blur_pass.hpp"
 #include "render/post_pass.hpp"
 #include "render/splat_pass.hpp"
+#include "render/relight_pass.hpp"
+#include "voxel/sun_sweep.hpp"
 #include "render/set_ring.hpp"
 #include "render/ssr_pass.hpp"
 #include "render/ssao_pass.hpp"
@@ -834,6 +836,14 @@ private:
     // is off and record() is a single branch.
     vf::FurPass m_furPass;
     vf::SplatPass m_splatPass;
+    // game mode: the baked sun shadows follow the clock (frame/relight.cpp)
+    vf::RelightPass m_relightPass;
+    vf::voxel::SunSweep m_sunSweep, m_meshSweep; // surfels, mesh corners
+    uint64_t m_relightGeneration = 0, m_relightMeshGeneration = 0;
+    bool m_relightTried = false;
+    bool m_relightOccludersStale = true;
+    bool sunShadowsMove() const;
+    void relightShadows(VkCommandBuffer cmd, const vf::RaymarchPush& push);
     vf::TaaPass m_taaPass;
     vf::PostPass m_postPass;
     // photorealism passes
@@ -1489,6 +1499,12 @@ public:
     void gameDig();
     void gameReturnToStart();
     void gameNewGame();
+    void gameAdvanceNeeds(float dt);
+    void gameFindWell(glm::vec3 ro, glm::vec3 rd);
+    void gameFindSpot(glm::vec3 ro, glm::vec3 rd);
+    void gameUseSpot();
+    void gameBuildWell();
+    void gameCheckWell(glm::ivec3 dug, const std::map<int, int>& removed);
     GameKeys gamePollKeys();
     void gameFootsteps(bool moving, bool run, float walkedBefore, float dt);
     bool gameLoadAudio();                      // game/game_audio.cpp

@@ -195,6 +195,11 @@ public:
 
     size_t surfelCount() const { return m_count; }
     uint32_t waterStart() const { return m_waterStart; }
+    // For the relight pass: the surfel buffer, the slots that carry a baked
+    // sun shadow (all before the water), and a count of CPU rewrites of them.
+    VkBuffer surfelBuffer() const { return m_surfelBuf; }
+    uint32_t sunSlots() const { return m_waterStart; }
+    uint64_t surfelGeneration() const { return m_surfelGeneration; }
     const Image3D& depthImage() const { return m_depth; }
 
 private:
@@ -412,6 +417,7 @@ private:
 
     size_t m_count = 0;
     uint32_t m_waterStart = 0;
+    uint64_t m_surfelGeneration = 0;
     // Paged opaque layout: chunk c owns slots [m_chunkStart[c], +m_chunkCount[c])
     // inside a capacity of m_chunkCap[c]; [m_opaqueCap, ...) holds the LOD ring
     // and water tail regions (absolute ranges shifted on relayout). Empty

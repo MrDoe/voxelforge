@@ -17,6 +17,18 @@ expect prompt backpack
 use
 expect flag item:backpack
 expect played pickup
+# survival: up a coconut palm and down again; low water is not the end yet
+needs 0.08 0.5
+teleport -6.5 0.6 -22.0
+lookat -6.5 4.0 -21.0
+wait 0.3
+expect screen playing
+needs 1.0 0.5
+climb up 2.5
+expect height 2.5 5.0
+climb down 2.4
+wait 0.5
+expect height 0.2 1.4
 
 pause
 menu options

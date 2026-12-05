@@ -212,3 +212,375 @@ TEST_CASE("game state: a save from an earlier version is reported as outdated")
     CHECK(vf::game::loadGame(dir.path.string(), s) == LoadResult::Outdated);
     CHECK(s.pos.x == doctest::Approx(9.f));
 }
+
+namespace {
+vf::game::NeedsDef needsDef()
+{
+    vf::game::NeedsDef n;
+    n.enabled = true;
+    return n;
+}
+} // namespace
+
+TEST_CASE("needs: thirst empties after 18 minutes, hunger after 25")
+{
+    GameState s;
+    const vf::game::NeedsDef n = needsDef();
+    std::vector<Effect> fx;
+    s.advanceNeeds(n, 17.9f * 60.f, fx);
+    CHECK(s.thirst > 0.f);
+    CHECK_FALSE(s.dead());
+    s.advanceNeeds(n, 0.2f * 60.f, fx);
+    CHECK(s.thirst == 0.f);
+    CHECK(s.dead());
+    CHECK(s.hunger == doctest::Approx(1.f - 18.1f / 25.f).epsilon(0.01));
+}
+
+TEST_CASE("needs: a drink refills thirst and then lasts 20 minutes")
+{
+    GameState s;
+    const vf::game::NeedsDef n = needsDef();
+    std::vector<Effect> fx;
+    s.advanceNeeds(n, 10.f * 60.f, fx);
+    s.drink();
+    CHECK(s.thirst == 1.f);
+    s.advanceNeeds(n, 19.9f * 60.f, fx);
+    CHECK(s.thirst > 0.f);
+    s.advanceNeeds(n, 0.2f * 60.f, fx);
+    CHECK(s.thirst == 0.f);
+}
+
+TEST_CASE("needs: warned once at a third and once at a tenth; weak under a tenth")
+{
+    GameState s;
+    const vf::game::NeedsDef n = needsDef();
+    std::vector<Effect> fx;
+    s.advanceNeeds(n, 13.f * 60.f, fx); // thirst 0.28
+    CHECK(countKind(fx, Effect::Kind::Message) == 1);
+    CHECK_FALSE(s.weak());
+    s.advanceNeeds(n, 0.1f * 60.f, fx);
+    CHECK(countKind(fx, Effect::Kind::Message) == 1);
+    fx.clear();
+    s.advanceNeeds(n, 3.5f * 60.f, fx); // thirst under 0.1
+    CHECK(s.weak());
+    CHECK(countKind(fx, Effect::Kind::Message) == 1);
+}
+
+TEST_CASE("needs: nothing drains without a needs block")
+{
+    GameState s;
+    std::vector<Effect> fx;
+    s.advanceNeeds(vf::game::NeedsDef {}, 3600.f, fx);
+    CHECK(s.thirst == 1.f);
+    CHECK(s.hunger == 1.f);
+}
+
+TEST_CASE("needs: save and load keep both meters and what has been fed")
+{
+    GameState s;
+    s.thirst = 0.4f;
+    s.eat();
+    s.hunger = 0.7f;
+    GameState t;
+    REQUIRE(t.fromJson(s.toJson()));
+    CHECK(t.thirst == doctest::Approx(0.4f));
+    CHECK(t.hunger == doctest::Approx(0.7f));
+    CHECK(t.fed);
+    CHECK_FALSE(t.watered);
+}
+
+TEST_CASE("needs: drink and eat are effects of an interaction")
+{
+    GameData d;
+    std::string err;
+    REQUIRE_MESSAGE(vf::game::parseGameData(R"({
+      "spawn": { "pos": [0,0,0] },
+      "needs": { "thirstMinutes": 4 },
+      "interactables": [ { "id": "table", "pos": [0,0,0],
+          "effects": [ {"drink": ""}, {"eat": ""} ] } ]
+    })", d, err), err);
+    CHECK(d.needs.enabled);
+    CHECK(d.needs.thirstMinutes == 4.f);
+    CHECK(d.needs.hungerMinutes == 25.f);
+    CHECK(d.needs.refillMinutes == 20.f);
+    GameState s;
+    s.thirst = s.hunger = 0.2f;
+    std::vector<Effect> fx;
+    CHECK(s.interact(d, "table", fx) == InteractResult::Done);
+    CHECK(s.thirst == 1.f);
+    CHECK(s.hunger == 1.f);
+}
+
+TEST_CASE("needs: a needs block with nonsense times is refused")
+{
+    GameData d;
+    std::string err;
+    CHECK_FALSE(vf::game::parseGameData(
+        R"({ "spawn": { "pos": [0,0,0] }, "needs": { "thirstMinutes": 0 } })", d, err));
+    CHECK(err.find("needs") != std::string::npos);
+}
+
+namespace {
+GameData duskQuest()
+{
+    GameData d;
+    std::string err;
+    const bool ok = vf::game::parseGameData(R"({
+      "spawn": { "pos": [0,0,0] },
+      "clock": { "start": "07:00", "stop": "17:45", "night": "20:00" },
+      "needs": {},
+      "interactables": [ { "id": "lamp", "pos": [0,0,0], "dusk": true,
+          "effects": [ {"sun": "night"} ] } ]
+    })", d, err);
+    REQUIRE_MESSAGE(ok, err);
+    return d;
+}
+} // namespace
+
+TEST_CASE("dusk: the lamp cannot be lit at noon; after resting it can")
+{
+    const GameData d = duskQuest();
+    GameState s = GameState::newGame(d);
+    s.clock = 12.f;
+    std::vector<Effect> fx;
+    CHECK_FALSE(s.isDusk(d.clock));
+    CHECK(s.interact(d, "lamp", fx) == InteractResult::TooEarly);
+    CHECK(fx.empty());
+    CHECK_FALSE(s.has("done:lamp"));
+    s.thirst = s.hunger = 0.5f;
+    s.restUntilDusk(d.clock);
+    CHECK(s.isDusk(d.clock));
+    CHECK(s.thirst == 0.5f); // resting does not drain
+    CHECK(s.hunger == 0.5f);
+    CHECK(s.interact(d, "lamp", fx) == InteractResult::Done);
+}
+
+TEST_CASE("dusk: the day holds at the stop, and runs on to night once night is called")
+{
+    const GameData d = duskQuest();
+    GameState s = GameState::newGame(d);
+    CHECK(s.clock == 7.f);
+    s.advanceClock(d.clock, 3600.f);
+    CHECK(s.clock == doctest::Approx(17.75f));
+    CHECK(s.isDusk(d.clock));
+    s.night = true;
+    s.advanceClock(d.clock, 60.f);
+    CHECK(s.clock == doctest::Approx(20.f));
+}
+
+TEST_CASE("dusk: without a night hour the clock stops where it did before")
+{
+    const GameData d = quest(); // 17:00 to 20:00, no "night"
+    GameState s = GameState::newGame(d);
+    s.night = true;
+    s.advanceClock(d.clock, 600.f);
+    CHECK(s.clock == doctest::Approx(20.f));
+}
+
+namespace {
+GameData quarryQuest()
+{
+    GameData d;
+    std::string err;
+    const bool ok = vf::game::parseGameData(
+        R"({ "spawn": { "pos": [0,0,0] }, "quarry": { "mats": [35], "strikes": 3, "need": 2 } })",
+        d, err);
+    REQUIRE_MESSAGE(ok, err);
+    return d;
+}
+} // namespace
+
+TEST_CASE("quarry: three strikes on volcanic rock give one stone, up to the need")
+{
+    const GameData d = quarryQuest();
+    GameState s;
+    CHECK_FALSE(s.strikeRock(d.quarry, 35));
+    CHECK_FALSE(s.strikeRock(d.quarry, 35));
+    CHECK(s.strikeRock(d.quarry, 35));
+    CHECK(s.stones == 1);
+    for (int i = 0; i < 12; ++i)
+        s.strikeRock(d.quarry, 35);
+    CHECK(s.stones == 2); // no more than the well needs
+}
+
+TEST_CASE("quarry: other ground gives nothing, and stones survive a save")
+{
+    const GameData d = quarryQuest();
+    GameState s;
+    for (int i = 0; i < 9; ++i)
+        CHECK_FALSE(s.strikeRock(d.quarry, 5));
+    CHECK(s.stones == 0);
+    s.stones = 2;
+    GameState t;
+    REQUIRE(t.fromJson(s.toJson()));
+    CHECK(t.stones == 2);
+}
+
+TEST_CASE("bottle: filling needs the bottle and a finished well; drinking empties it")
+{
+    GameState s;
+    s.thirst = 0.3f;
+    CHECK_FALSE(s.fillBottle());          // no bottle, no well
+    s.flags.insert("item:bottle");
+    CHECK_FALSE(s.fillBottle());          // no well yet
+    s.flags.insert("done:well");
+    CHECK_FALSE(s.drinkBottle());         // nothing in it
+    CHECK(s.fillBottle());
+    CHECK_FALSE(s.fillBottle());          // already full
+    GameState t;
+    REQUIRE(t.fromJson(s.toJson()));
+    CHECK(t.bottleFull);
+    CHECK(s.drinkBottle());
+    CHECK_FALSE(s.bottleFull);
+    CHECK(s.thirst == 1.f);
+    CHECK(s.has("done:drink"));
+}
+
+TEST_CASE("coconut: picked, opened with the pickaxe and eaten; hangs again after 20 minutes")
+{
+    GameData d;
+    std::string err;
+    REQUIRE_MESSAGE(vf::game::parseGameData(R"({
+      "spawn": { "pos": [0,0,0] }, "needs": {},
+      "props": [ { "id": "p", "file": "micro/a.vxw" } ],
+      "items": [ { "id": "coconut", "prop": "p", "meal": true } ]
+    })", d, err), err);
+    const vf::game::ItemDef& nut = *d.item("coconut");
+    CHECK(nut.meal);
+    GameState s;
+    std::vector<Effect> fx;
+    CHECK_FALSE(s.taken(nut));
+    REQUIRE(s.collect(d, "coconut", fx));
+    CHECK(s.taken(nut));
+    s.hunger = 0.2f;
+    CHECK_FALSE(s.openMeal(d)); // no pickaxe
+    s.abilities.insert("pick");
+    CHECK(s.openMeal(d));
+    CHECK(s.hunger == 1.f);
+    CHECK(s.has("done:eat"));
+    CHECK(s.has("item:coconut")); // the objective stays done
+    CHECK(s.taken(nut));          // not hanging yet
+    CHECK_FALSE(s.openMeal(d));   // nothing left to open
+    s.advanceNeeds(d.needs, 19.f * 60.f, fx);
+    CHECK(s.taken(nut));
+    GameState t;
+    REQUIRE(t.fromJson(s.toJson()));
+    CHECK(t.taken(nut)); // still growing after a reload
+    t.advanceNeeds(d.needs, 1.1f * 60.f, fx);
+    CHECK_FALSE(t.taken(nut));
+    CHECK(t.collect(d, "coconut", fx));
+}
+
+TEST_CASE("kitchen: the barrel takes a full bottle and gives it back later")
+{
+    GameState s;
+    s.flags.insert("item:bottle");
+    CHECK(s.useBarrel() == vf::game::BarrelUse::Nothing); // both empty
+    s.bottleFull = true;
+    CHECK(s.useBarrel() == vf::game::BarrelUse::Stored);
+    CHECK(s.barrelFull);
+    CHECK_FALSE(s.bottleFull);
+    GameState t;
+    REQUIRE(t.fromJson(s.toJson()));
+    CHECK(t.barrelFull);
+    CHECK(t.useBarrel() == vf::game::BarrelUse::Taken);
+    CHECK(t.bottleFull);
+    CHECK_FALSE(t.barrelFull);
+    // a full barrel and a full bottle: nothing moves
+    t.barrelFull = true;
+    CHECK(t.useBarrel() == vf::game::BarrelUse::Nothing);
+    GameState no;
+    no.barrelFull = true;
+    CHECK(no.useBarrel() == vf::game::BarrelUse::Nothing); // no bottle
+}
+
+TEST_CASE("kitchen: spots for the table and the barrel load from the game file")
+{
+    GameData d;
+    std::string err;
+    REQUIRE_MESSAGE(vf::game::parseGameData(
+        R"({ "spawn": { "pos": [0,0,0] }, "table": { "pos": [1,2,3] },
+             "barrel": { "pos": [4,5,6], "radius": 0.5 } })", d, err), err);
+    CHECK(d.table.enabled);
+    CHECK(d.table.pos.z == 3.f);
+    CHECK(d.barrel.radius == 0.5f);
+}
+
+TEST_CASE("story: a save from before the survival mission is outdated")
+{
+    TempDir dir;
+    fs::create_directories(dir.path);
+    std::ofstream(dir.path / "save.json")
+        << "{\"version\": 2, \"pos\": [0,0,0], \"flags\": [\"item:can\"]}";
+    GameState s;
+    CHECK(vf::game::loadGame(dir.path.string(), s) == LoadResult::Outdated);
+}
+
+TEST_CASE("story: a full load of stones and a first picked coconut leave flags")
+{
+    GameData d;
+    std::string err;
+    REQUIRE_MESSAGE(vf::game::parseGameData(R"({
+      "spawn": { "pos": [0,0,0] }, "quarry": { "mats": [35], "strikes": 1, "need": 2 },
+      "props": [ { "id": "p", "file": "micro/a.vxw" } ],
+      "items": [ { "id": "nut", "prop": "p", "meal": true } ]
+    })", d, err), err);
+    GameState s;
+    s.strikeRock(d.quarry, 35);
+    CHECK_FALSE(s.has("done:stones"));
+    s.strikeRock(d.quarry, 35);
+    CHECK(s.has("done:stones"));
+    std::vector<Effect> fx;
+    CHECK_FALSE(s.has("done:picked"));
+    REQUIRE(s.collect(d, "nut", fx));
+    CHECK(s.has("done:picked"));
+}
+
+TEST_CASE("story: objectives may wait for the survival flags the game sets itself")
+{
+    const char* survival = R"({
+      "spawn": { "pos": [0,0,0] }, "quarry": { "mats": [35] }, "well": {},
+      "props": [ { "id": "p", "file": "micro/a.vxw" } ],
+      "items": [ { "id": "nut", "prop": "p", "meal": true } ],
+      "objectives": [
+        { "text": "a", "until": "done:wellsite" }, { "text": "b", "until": "done:stones" },
+        { "text": "c", "until": "done:well" }, { "text": "d", "until": "done:drink" },
+        { "text": "e", "until": "done:picked" }, { "text": "f", "until": "done:eat" } ]
+    })";
+    GameData d;
+    std::string err;
+    CHECK_MESSAGE(vf::game::parseGameData(survival, d, err), err);
+    // without a well, a quarry or a meal nothing would ever set them
+    for (const char* flag : { "done:well", "done:stones", "done:eat" }) {
+        const std::string bare = std::string(R"({ "spawn": { "pos": [0,0,0] },
+          "objectives": [ { "text": "a", "until": ")") + flag + R"(" } ] })";
+        GameData none;
+        CHECK_FALSE(vf::game::parseGameData(bare, none, err));
+    }
+}
+
+TEST_CASE("story: the warnings and the finished well speak the lines the data names")
+{
+    GameData d;
+    std::string err;
+    const char* text = R"({ "spawn": { "pos": [0,0,0] },
+      "needs": { "thirstVoice": "dry", "hungerVoice": "empty" },
+      "well": { "voice": "built" },
+      "audio": { "voices": { "dry": "audio/voice/dry.mp3", "empty": "audio/voice/empty.mp3",
+                             "built": "audio/voice/built.mp3" } } })";
+    REQUIRE_MESSAGE(vf::game::parseGameData(text, d, err), err);
+    CHECK(d.well.voice == "built");
+    GameState s;
+    std::vector<Effect> fx;
+    s.advanceNeeds(d.needs, 13.f * 60.f, fx); // thirst under a third
+    REQUIRE(countKind(fx, Effect::Kind::Voice) == 1);
+    CHECK(fx.back().arg == "dry");
+    fx.clear();
+    s.advanceNeeds(d.needs, 4.f * 60.f, fx); // thirst under a tenth, hunger a third
+    REQUIRE(countKind(fx, Effect::Kind::Voice) == 2);
+    // a line the audio does not have is refused, as for pick-ups
+    const char* bad = R"({ "spawn": { "pos": [0,0,0] }, "needs": { "thirstVoice": "nosuch" },
+      "audio": { "voices": { "dry": "audio/voice/dry.mp3" } } })";
+    GameData b;
+    CHECK_FALSE(vf::game::parseGameData(bad, b, err));
+}

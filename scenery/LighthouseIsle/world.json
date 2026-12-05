@@ -147,7 +147,9 @@
     { "file": "micro/isle_lh_gallery.vxw", "role": "micro", "name": "isle_lh_gallery",  "pos": [24.3097, 14.8415, -7.694], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "baked", "meshSource": "micro/isle_lh_gallery.stl", "meshUp": "y" },
     { "file": "micro/isle_lh_lantern.vxw", "role": "micro", "name": "isle_lh_lantern",  "pos": [25.2376, 15.9015, -6.7625], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "baked", "meshSource": "micro/isle_lh_lantern.stl", "meshUp": "y" },
     { "file": "micro/isle_wm_tower.vxw", "role": "micro", "name": "isle_wm_tower",  "pos": [17.1615, 1.7215, -2.8775], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "baked", "meshSource": "micro/isle_wm_tower.stl", "meshUp": "y" },
-    { "file": "micro/isle_wm_drive.vxw", "role": "micro", "name": "isle_wm_drive",  "pos": [14.6582, 4.2881, -4.3298], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "baked", "meshSource": "micro/isle_wm_drive.stl", "meshUp": "y" }
+    { "file": "micro/isle_wm_drive.vxw", "role": "micro", "name": "isle_wm_drive",  "pos": [14.6582, 4.2881, -4.3298], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "baked", "meshSource": "micro/isle_wm_drive.stl", "meshUp": "y" },
+    { "file": "micro/isle_kitchen_bench.vxw", "role": "micro", "name": "isle_kitchen_bench",  "pos": [-15.1585, 2.2015, -8.7785], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "meshSource": "micro/isle_kitchen_bench.stl", "meshUp": "y", "behaviour": "baked indoors" },
+    { "file": "micro/isle_kitchen_barrel.vxw", "role": "micro", "name": "isle_kitchen_barrel",  "pos": [-15.1235, 2.2015, -4.2035], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "meshSource": "micro/isle_kitchen_barrel.stl", "meshUp": "y", "behaviour": "baked indoors" }
   ],
   "treeCards": {"file": "tree_cards.bin", "cards": ["leaves_broad", "leaves_olive", "palm_frond", "bark_old", "bark_palm"]},
   "wind": {

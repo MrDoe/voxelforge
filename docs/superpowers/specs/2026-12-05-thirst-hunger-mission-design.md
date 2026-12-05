@@ -97,3 +97,38 @@ checked too. Frame cost is measured before and after, on PC and phone.
 ## Left to the builder
 Models, sounds, voice lines, exact positions, screen layout of the meters, and
 how the above is split into steps.
+
+## Shadow test result (plan task 1)
+- The coarse object model (`uObjVol`, 0.4 m) loses leaf dapple, beam and trunk
+  shadows. **Not usable.**
+- The exact voxel octree (as the SVO renderer uses it) keeps them. **Chosen
+  occluder.**
+- About 2.23 million surfels need relighting (2.5 million with water). The sun
+  turns 3 degrees every 36 s of play, so about 1,000 surfels per frame at 60 fps
+  keep up. Estimate only; GPU time is not measured.
+- Built: octree bound through the SVO descriptor set; small objects as bit
+  grids; mesh corners relit too (3.7 million).
+- Measured, RTX 4090 laptop, 2560x1600, while sweeping: about +1.5 ms per frame
+  on average, up to +4 ms, on top of about 38 ms. Phone not measured.
+
+## Status (5 December)
+
+Built: moving shadows, thirst and hunger with game over, resting until dusk,
+pickaxe and stones, the well, the bottle, climbing and eating coconuts, the
+kitchen, the objective order and the new spoken lines (not yet listened to).
+
+Differences from this design:
+- Shadows are rewritten in place in small sun steps; nothing is blended, and
+  chunks are not taken nearest first.
+- A coconut is opened with F (or at the table), not struck on the ground.
+- A blow with the pickaxe takes no rock out of the volcano.
+- The warnings speak one line per meter, the same at both levels.
+
+Open:
+- `tests/game/smoke.script` covers only the palm climb of the new steps; eating,
+  drinking, resting, winning and dying are tested by unit tests and by hand-run
+  scripts only.
+- No final review; meter times not tuned by playing.
+- Phone build and phone controls (drink, eat); frame cost on the phone.
+- Some indoor sun patches of the bake are missing in the moving shadows.
+- 127 of 128 small-object slots are used.

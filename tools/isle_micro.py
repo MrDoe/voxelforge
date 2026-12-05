@@ -209,6 +209,41 @@ def cog():
     return c
 
 
+def pickaxe():
+    """A pickaxe lying flat: a wooden haft and a curved iron head."""
+    c = Cells(0.012)
+    c.limb((-0.36, 0.024, 0.0), (0.30, 0.024, 0.0), 0.022, 0.024, PLAIN, (118, 80, 46), 10, 1)
+    c.limb((0.28, 0.028, 0.0), (0.34, 0.028, 0.0), 0.034, 0.034, PLAIN, (70, 66, 66), 6, 2)
+    for side in (-1.0, 1.0):
+        c.limb((0.34, 0.028, 0.0), (0.325, 0.028, side * 0.13), 0.030, 0.020, PLAIN,
+               (96, 94, 98), 8, 3)
+        c.limb((0.325, 0.028, side * 0.13), (0.275, 0.028, side * 0.24), 0.020, 0.008, PLAIN,
+               (122, 120, 124), 8, 4)
+    return c
+
+
+def bottle():
+    """A stoppered green glass bottle, standing."""
+    c = Cells(0.006)
+    c.limb((0.0, 0.006, 0.0), (0.0, 0.15, 0.0), 0.045, 0.045, PLAIN, (62, 120, 88), 8, 1)
+    c.limb((0.0, 0.15, 0.0), (0.0, 0.19, 0.0), 0.042, 0.018, PLAIN, (74, 136, 100), 8, 2)
+    c.limb((0.0, 0.19, 0.0), (0.0, 0.235, 0.0), 0.016, 0.016, PLAIN, (86, 150, 112), 6, 3)
+    c.limb((0.0, 0.235, 0.0), (0.0, 0.258, 0.0), 0.019, 0.019, PLAIN, (150, 112, 70), 6, 4)
+    return c
+
+
+def coconuts():
+    """A cluster of nuts hanging around a palm's trunk, under its crown."""
+    c = Cells(0.012)
+    for k, drop in ((0, 0.0), (1, -0.03), (2, 0.02), (3, -0.01), (4, 0.01)):
+        a = k * 1.2566
+        at = (math.cos(a) * 0.27, 0.13 + drop, math.sin(a) * 0.27)
+        c.ball(at, (0.11, 0.125, 0.11), PLAIN, (104, 84, 42) if k % 2 else (84, 96, 40), 12, k)
+        c.limb(at, (math.cos(a) * 0.1, 0.27, math.sin(a) * 0.1), 0.018, 0.018, PLAIN,
+               (96, 92, 40), 8, k + 9)
+    return c
+
+
 def note():
     """The keeper's note: a sheet with lines of writing, held down by an ink pot."""
     c = Cells(0.008)
@@ -492,6 +527,9 @@ OBJECTS = {
     "isle_windmill_rotor_broken": lambda: rotor(True),
     "isle_cog": cog,
     "isle_note": note,
+    "isle_pickaxe": pickaxe,
+    "isle_bottle": bottle,
+    "isle_coconuts": coconuts,
     "isle_cassette": cassette,
     "isle_lamp": lambda: lantern(True),
     "isle_lamp_off": lambda: lantern(False),

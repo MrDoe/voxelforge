@@ -5,9 +5,23 @@
   "title": "Castaway",
   "intro": "The storm put you ashore with nothing but your wet clothes. A ship passes this island tonight. The lighthouse stands dark on the eastern headland: if you can light it, they will see you.\n\nStart by searching the shore to the west.",
   "spawn": { "pos": [1.0, -0.3, -26.6], "yaw": 100 },
-  // The game starts in the evening; one game minute passes every 3 seconds and
-  // the night holds from 20:00.
-  "clock": { "start": "17:00", "stop": "20:00", "secondsPerMinute": 3 },
+  // The game starts in the morning; one game minute passes every 3 seconds. The
+  // day holds at dusk until the great lamp is lit, then night falls.
+  "clock": { "start": "07:00", "stop": "17:45", "night": "20:00", "secondsPerMinute": 3 },
+  // Stones for the well come off the volcano's rock (material 35).
+  "quarry": { "mats": [35], "strikes": 3, "need": 12 },
+  // The well: a hole dug on grass until water shows, lined with those stones.
+  "well": { "ground": [0, 1, 8, 2], "sand": [3, 22, 7], "radius": 0.35, "stone": 35, "rings": 4, "voice": "well" },
+  // The coconut palms by the south beach (tools/isle_trees.txt).
+  "climbables": [
+    { "base": [-6.5, 0.47, -21.0], "height": 6.0, "radius": 0.2 },
+    { "base": [4.0, 0.48, -20.5], "height": 5.6, "radius": 0.2 }
+  ],
+  // The cottage kitchen (tools/isle_kitchen.py).
+  "table": { "pos": [-15.25, 3.0, -4.75], "radius": 0.45 },
+  "barrel": { "pos": [-14.84, 2.9, -3.92], "radius": 0.4 },
+  // Thirst and hunger: real minutes of play (defaults 18, 25, then 20).
+  "needs": { "thirstVoice": "thirsty", "hungerVoice": "hungry" },
   "reach": 2.8,
   "dig": { "diameter": 0.7 },
   "surfaces": [
@@ -56,6 +70,13 @@
     { "id": "torch", "file": "micro/isle_torch.vxw", "pos": [-7.85, 2.65, -2.6], "scale": 2 },
     { "id": "gascan", "file": "micro/isle_gascan.vxw", "pos": [6.0, -0.58, -26.62], "scale": 2, "tilt": 90 },
     { "id": "cog", "file": "micro/isle_cog.vxw", "pos": [25.2, 1.32, 12.0] },
+    // nuts under the crowns of the two coconut palms
+    { "id": "coconut_a", "file": "micro/isle_coconuts.vxw", "pos": [-6.5, 6.02, -21.0] },
+    { "id": "coconut_b", "file": "micro/isle_coconuts.vxw", "pos": [4.0, 5.63, -20.5] },
+    // an empty bottle on the cottage table
+    { "id": "bottle", "file": "micro/isle_bottle.vxw", "pos": [-14.85, 2.99, -5.2], "scale": 1.3 },
+    // the keeper's pickaxe, at the foot of the volcano
+    { "id": "pickaxe", "file": "micro/isle_pickaxe.vxw", "pos": [-4.0, 2.32, 4.8], "scale": 1.5, "yaw": 25 },
     // on the sea chest in the bedroom above the barn
     { "id": "genkey", "file": "micro/isle_genkey.vxw", "pos": [-7.07, 10.35, -0.73], "scale": 1.25, "yaw": 90 },
     // on the desk in the bedroom above the barn (tools/isle_barn.py)
@@ -115,6 +136,27 @@
       "effects": [ { "sound": "key" }, { "voice": "genkey" } ]
     },
     {
+      "id": "pickaxe", "prop": "pickaxe", "voice": "pickaxe", "name": "Pickaxe",
+      "prompt": "Take the pickaxe",
+      "grants": ["pick"],
+      "message": "A keeper's pickaxe. It breaks stones loose from the volcano's rock (hold the left mouse button)."
+    },
+    {
+      "id": "bottle", "prop": "bottle", "voice": "bottle", "name": "Bottle",
+      "prompt": "Take the bottle",
+      "message": "An empty bottle with a cork. Fill it at a well and drink with Q."
+    },
+    {
+      "id": "coconut_a", "prop": "coconut_a", "voice": "coconut", "name": "Coconut", "meal": true,
+      "prompt": "Pick a coconut",
+      "message": "A heavy green coconut. Down on the ground, break it open with the pickaxe (F)."
+    },
+    {
+      "id": "coconut_b", "prop": "coconut_b", "voice": "coconut", "name": "Coconut", "meal": true,
+      "prompt": "Pick a coconut",
+      "message": "A heavy green coconut. Down on the ground, break it open with the pickaxe (F)."
+    },
+    {
       "id": "note", "prop": "note", "voice": "note", "name": "The keeper's note",
       "prompt": "Read the note",
       "message": "The keeper's note: the drive cog lies above the north-east shore.",
@@ -165,7 +207,7 @@
       ]
     },
     {
-      "id": "generator", "pos": [26.32, 16.25, -3.94], "radius": 0.8,
+      "id": "generator", "pos": [26.32, 16.25, -3.94], "radius": 0.8, "dusk": true,
       "prompt": "Start the great lamp",
       "needs": ["item:gascan", "done:windmill"],
       "missingVoice": "lamp_missing",
@@ -234,6 +276,12 @@
     },
     "voices": {
       "backpack": "audio/voice/backpack.mp3",
+      "thirsty": "audio/voice/thirsty.mp3",
+      "hungry": "audio/voice/hungry.mp3",
+      "pickaxe": "audio/voice/pickaxe.mp3",
+      "bottle": "audio/voice/bottle.mp3",
+      "coconut": "audio/voice/coconut.mp3",
+      "well": "audio/voice/well.mp3",
       "cog": "audio/voice/cog.mp3",
       "compass": "audio/voice/compass.mp3",
       "door_locked": "audio/voice/door_locked.mp3",
@@ -267,8 +315,17 @@
   },
   "objectives": [
     { "text": "Your things must have washed up too. Search the shore to the west.", "until": "item:backpack", "marker": [-23.1, 0.5, -17.2] },
+    // first the day's needs: water, then food
+    { "text": "You are thirsty. Dig a well on the grass, not on the beach: dig until water shows. Low ground is nearer the water.", "until": "done:wellsite" },
+    { "text": "The well needs a stone wall. Find the keeper's pickaxe at the foot of the volcano.", "until": "item:pickaxe", "marker": [-4.0, 2.4, 4.8] },
+    { "text": "Break twelve stones loose from the volcano's rock.", "until": "done:stones", "marker": [-6.0, 3.5, 8.5] },
+    { "text": "Go back to your hole and lay the stones into a wall.", "until": "done:well" },
+    { "text": "Find something to carry water in. Someone cooked in the cottage.", "until": "item:bottle", "marker": [-14.85, 3.1, -5.2] },
+    { "text": "Fill the bottle at your well and drink (Q).", "until": "done:drink" },
+    { "text": "You are hungry. Climb a coconut palm by the south beach and pick a nut.", "until": "done:picked", "marker": [-6.5, 6.0, -21.0] },
+    { "text": "Come down and break the coconut open with the pickaxe (F).", "until": "done:eat" },
     { "text": "Follow the gravel path inland.", "until": "item:compass", "marker": [-4.0, 2.0, -12.8] },
-    { "text": "It will be dark soon. Search the barn for a light.", "until": "item:torch", "marker": [-8.5, 2.5, -6.0] },
+    { "text": "You will want a light for tonight. Search the barn.", "until": "item:torch", "marker": [-8.5, 2.5, -6.0] },
     { "text": "Someone slept above the barn. Look upstairs.", "until": "item:note", "marker": [-7.4, 3.0, -5.0] },
     { "text": "The keeper hid the generator house key somewhere in the bedroom above the barn.", "until": "item:genkey", "marker": [-8.4, 7.6, -2.2] },
     { "text": "Find the windmill's drive cog above the north-east shore.", "until": "item:cog", "marker": [25.2, 1.32, 12.0] },

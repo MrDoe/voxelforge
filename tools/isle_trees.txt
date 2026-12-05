@@ -72,3 +72,6 @@ isle_palms 17.50 8.00 palm 4.60 2.90 221
 isle_palms 12.00 -13.80 palm 5.10 2.90 222
 # the great broadleaf by the cottage path, where a palm stood
 isle_palms -9.50 -12.00 great 8.60 2.50 218
+# coconut palms the player climbs (game.json climbables), north of the south beach
+isle_palms -6.50 -21.00 coconut 6.00 3.20 230
+isle_palms 4.00 -20.50 coconut 5.60 3.10 231

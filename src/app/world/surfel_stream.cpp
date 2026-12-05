@@ -355,6 +355,9 @@ void App::rebuildSurfels()
     // Remember what this bake's shadows were marched against: a later live
     // re-derive must reproduce them, not today's clock sun.
     m_surfelBakeSun = glm::normalize(sp.sunDir);
+    m_splatPass.setShadowFade(1.0f); // these shadows are for the sun shown
+    m_sunSweep.reset(m_surfelBakeSun, m_splatPass.sunSlots());
+    m_relightOccludersStale = true;
     vf::voxel::SurfelSet set;
     loadInBackground("Building the landscape", 0.64f, 0.97f, [&] {
         set = vf::voxel::buildSurfels(m_layers.field(), sp);

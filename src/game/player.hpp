@@ -12,6 +12,8 @@
 
 #include <glm/glm.hpp>
 
+#include <vector>
+
 namespace vf::game {
 
 struct PlayerParams {
@@ -26,11 +28,20 @@ struct PlayerParams {
     float waterLevel = -0.9f;
 };
 
+// A trunk the player can go up (a palm). `base` is its foot, `radius` its
+// thickness.
+struct Climbable {
+    glm::vec3 base { 0.f };
+    float height = 6.f;
+    float radius = 0.2f;
+};
+
 struct PlayerInput {
     glm::vec2 move { 0.f }; // x = strafe right, y = forward; length <= 1
     bool run = false;
     bool jump = false;
     float yaw = 0.f;        // camera yaw (radians, 0 = +X)
+    bool mayClimb = true;   // false when too weak
 };
 
 inline constexpr float kSubStep = 0.05f;
@@ -45,6 +56,8 @@ struct Player {
     bool inWater = false;
     bool landed = false;      // set for the one step() that touched down
     bool jumped = false;      // set for the one step() that left the ground
+    bool climbing = false;    // working up the side of a deep pit
+    bool onTrunk = false;     // holding on to a Climbable
     float walked = 0.f;       // horizontal metres on the ground (footsteps)
     // The view trails the body over steps: how far the eye is from its place
     // (metres, below it while climbing) and how fast that is changing. The body
@@ -55,6 +68,10 @@ struct Player {
 
     void step(const vf::voxel::SolidTest& solid, const PlayerInput& in,
               const PlayerParams& p, float dt);
+    // Climbing a trunk: forward at it goes up, back comes down, jump lets go.
+    // True while it holds the body; step() is then not to be called.
+    bool stepClimb(const vf::voxel::SolidTest& solid, const std::vector<Climbable>& trunks,
+                   const PlayerInput& in, const PlayerParams& p, float dt);
     glm::vec3 eyePos(const PlayerParams& p) const
     {
         return pos + glm::vec3(0.f, p.eye + lift, 0.f);

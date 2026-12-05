@@ -178,6 +178,13 @@ The lighthouse's brick is material slot 23 (`textures/isle_lh_brick.png`), which
 `isle_lighthouse.py` draws; the gravel path, which used that slot, now uses
 slot 4 with the same picture.
 
+## The cottage kitchen
+
+`python3 tools/isle_kitchen.py` (with `VF_SCENERY=LighthouseIsle`) writes the
+two micro objects `isle_kitchen_bench` and `isle_kitchen_barrel` and their lines
+in `world.json`. Do not run `isle_cottage.py` just for the kitchen: it rewrites
+the whole world file.
+
 ## Rebuilding the trees
 
 Close the game first.

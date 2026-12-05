@@ -458,6 +458,7 @@ bool MicroSvoPass::setMesh(size_t worldIndex, const std::vector<glm::vec4>& vert
         spdlog::error("micro: failed to upload the mesh of world {}", worldIndex);
         return false;
     }
+    ++m_meshGeneration;
     VkDescriptorBufferInfo info { m_meshVertsBuf.buf, 0, VK_WHOLE_SIZE };
     VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 11, 0,
                              1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &info,

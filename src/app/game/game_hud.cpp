@@ -75,6 +75,23 @@ void App::drawGameHud()
         plate(dl, ImVec2(screen.x - margin, margin), ImVec2(1.f, 0.f), at, fs * 1.2f, kInk);
     }
 
+    if (g.screen == GameScreen::Playing && g.data.needs.enabled) {
+        if (g.state.weak()) // the view dims
+            dl->AddRectFilled(ImVec2(0.f, 0.f), screen, IM_COL32(0, 0, 0, 90));
+        const auto bar = [&](float y, const char* name, float level, ImU32 colour) {
+            const float w = fs * 7.f, x = screen.x - margin - w;
+            dl->AddRectFilled(ImVec2(x - fs * 4.2f, y), ImVec2(x + w + fs * 0.3f, y + fs * 1.2f),
+                              kPlate, fs * 0.25f);
+            dl->AddText(ImGui::GetFont(), fs, ImVec2(x - fs * 3.9f, y + fs * 0.1f), kInk, name);
+            dl->AddRectFilled(ImVec2(x, y + fs * 0.35f),
+                              ImVec2(x + w * level, y + fs * 0.85f),
+                              level < 0.1f ? IM_COL32(220, 60, 50, 255) : colour);
+        };
+        const float top = margin + fs * (g.data.clock.enabled ? 2.4f : 0.f);
+        bar(top, "Water", g.state.thirst, IM_COL32(90, 170, 230, 255));
+        bar(top + fs * 1.5f, "Food", g.state.hunger, IM_COL32(222, 160, 70, 255));
+    }
+
     if (g.screen == GameScreen::Playing) {
         const ImVec2 mid(screen.x * 0.5f, screen.y * 0.5f);
         const bool target = !g.prompt.empty();
@@ -142,7 +159,12 @@ void App::drawGameHud()
             if (!bag.empty())
                 bag += "\n";
             bag += item ? item->name : id;
+            if (id == "bottle" && g.state.bottleFull)
+                bag += " (full)";
         }
+        if (g.state.can("pick") && !g.data.quarry.mats.empty())
+            bag += (bag.empty() ? "" : "\n") + std::string("Stones  ") +
+                   std::to_string(g.state.stones) + " / " + std::to_string(g.data.quarry.need);
         for (const auto& [name, n] : g.state.resources)
             bag += (bag.empty() ? "" : "\n") + name + "  " + std::to_string(n);
         if (!bag.empty())
@@ -152,8 +174,20 @@ void App::drawGameHud()
         std::string keys = "WASD walk   Shift run   Space jump   E use";
         if (g.state.can("dig"))
             keys += "   Left mouse dig";
+        else if (g.state.can("pick"))
+            keys += "   Left mouse strike";
         if (g.state.can("torch"))
             keys += "   L torch";
+        if (g.state.bottleFull)
+            keys += "   Q drink";
+        if (g.state.can("pick"))
+            for (const std::string& id : g.state.inventory)
+                if (const vf::game::ItemDef* item = g.data.item(id); item && item->meal) {
+                    keys += "   F open coconut";
+                    break;
+                }
+        if (g.player.onTrunk)
+            keys = "W up   S down   Space let go   E pick";
         keys += "   Esc menu";
         plate(dl, ImVec2(screen.x - margin, screen.y - margin), ImVec2(1.f, 1.f), keys,
               fs * 0.75f, kDim, screen.x * 0.45f);
@@ -245,6 +279,21 @@ void App::drawGameHud()
         press("New game", "newgame");
         press("Main menu", "title");
         press("Save and quit", "quit");
+        break;
+    case GameScreen::GameOver:
+        title(g.state.thirst <= 0.f ? "You died of thirst" : "You died of hunger");
+        ImGui::TextWrapped("The ship will pass, and nobody will light the lamp.");
+        ImGui::Spacing();
+        press("Try again", "retry");
+        press("Save and quit", "quit");
+        break;
+    case GameScreen::Rest:
+        title("Too early");
+        ImGui::TextWrapped("A lamp is wasted in daylight: no ship would see it. Wait for "
+                           "dusk.");
+        ImGui::Spacing();
+        press("Rest until dusk", "rest");
+        press("Not now", "close");
         break;
     case GameScreen::Playing: break;
     }

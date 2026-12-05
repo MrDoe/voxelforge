@@ -21,11 +21,14 @@ in fullscreen.
 | `W` `A` `S` `D` or arrows | walk |
 | mouse | look |
 | `Shift` | run |
-| `Space` | jump; swim up in water |
+| `Space` | jump; swim up in water; held in a deep pit, climb out |
 | (steps and stairs) | climbed by walking; the view glides after the body instead of jumping a step at a time |
 | `E` or `Enter` | use: pick up, operate |
 | left mouse button (held) | dig, once you have the tool for it |
 | `L` | torch, once you have one |
+| `Q` | drink from the full bottle |
+| `F` | break open a coconut with the pickaxe and eat it |
+| `W` / `S` at a coconut palm | climb up and down; `Space` lets go |
 | `Esc` | pause menu: resume, options, main menu, return to the start, new game, quit |
 | `F11` | fullscreen on or off |
 | `F12` | screenshot: a PNG in your pictures folder under `Voxelforge` (also works in the editor) |
@@ -35,7 +38,7 @@ in fullscreen.
 | Page | Contents |
 |---|---|
 | Picture | fullscreen, renderer, resolution, surfel size, quality (low, medium, high), single rendering switches (shadows, ambient occlusion, contact shading, reflections, surface detail, grass and leaves, grass shadows, smooth edges, mist, motion blur, depth of field, animal fur) and brightness. The collapsed "Fur coat" section adds density, strand length and opacity (defaults: 5 / cell, 40 mm, 0.9) |
-| Time | the time of day: follow the story (default) or pick any time. It changes the look only; the story's evening goes on as before |
+| Time | the time of day: follow the story (default) or pick any time. It changes the look only; the story's day goes on as before |
 | Sound | music, effects and voice volume, the music track, and 3D audio for headphones ([Sound](#sound)) |
 
 **Resolution** is how many pixels the 3D view is drawn with, as a share of the
@@ -70,12 +73,12 @@ window straight away.
 The game pauses when the window loses focus. The editor (sidebar, brush, editor
 hotkeys, AI panel) is not available while playing.
 
-**Story:** you wash ashore in the evening and must light the lighthouse before
-a passing ship is gone. This page does not give away how.
+**Story:** you wash ashore in the morning and must light the lighthouse for a
+ship that passes at dusk. This page does not give away how.
 
-The evening starts at 17:00 and one game minute passes every three seconds: the
-sun sets after three minutes, it is fully dark after about four and a half, and
-the night holds from 20:00 (nine minutes in).
+The day starts at 07:00 and one game minute passes every three seconds. After
+about half an hour it reaches dusk (17:45) and holds there until the great lamp
+is lit; then night falls. If you reach the lamp early, you can rest until dusk.
 
 ## Saves
 
@@ -102,15 +105,20 @@ stops with a message naming the broken entry.
 |---|---|
 | `title`, `intro` | the main menu's heading and the opening panel |
 | `spawn` | `pos` (feet) and `yaw` in degrees (0 = east, 90 = north) |
-| `clock` | `start` and `stop` (`"HH:MM"`), `secondsPerMinute`. Without it the sun stays where the scenery puts it |
+| `clock` | `start` and `stop` (`"HH:MM"`), `secondsPerMinute`; the day holds at `stop`. `night` (optional): where a called night ends up. Without a clock the sun stays where the scenery puts it |
 | `player` | optional overrides: `height`, `radius`, `eye`, `walkSpeed`, `runSpeed`, `jumpSpeed`, `gravity`, `stepHeight`, `waterLevel` |
+| `needs` | `thirstMinutes` (18), `hungerMinutes` (25), `refillMinutes` (20): real minutes of play until a meter is empty, at first and after a drink or meal. Without the block there are no meters. An empty meter ends the game and sets the save aside. `thirstVoice`, `hungerVoice` are spoken with the warnings |
+| `quarry` | `mats` (terrain materials), `strikes` (per stone), `need`: with the `pick` ability, blows on those materials give stones |
+| `well` | `ground`, `sand` (materials), `radius` (inside the wall), `stone` (its material), `waterLevel`, `rings`: a hole dug on `ground` until water shows becomes the well; each ring costs an equal share of the quarry's `need`; `voice` is spoken when it is finished |
+| `climbables[]` | `base` (foot), `height`, `radius`: trunks that can be climbed |
+| `table`, `barrel` | `pos`, `radius`: the kitchen's table (eat and drink) and water barrel (keeps one bottleful) |
 | `reach` | how far the player can use and dig (m) |
 | `dig.diameter` | size of one spade stroke (m) |
 | `surfaces[]` | per material id: `name` (counted when dug), `sound` (`sand`, `grass`, `wood`, `stone`), `diggable` |
 | `props[]` | `id`, `file` (a micro `.vxw` in the scenery), `pos` (centre of the base), `yaw`, `tilt` (about X), `scale`. Props exist only in the game, not in `world.json` |
 | `machines[]` | `layer` (a micro layer of `world.json`), `runsWhen` (flag), `brokenFile`: until the flag holds, the broken file stands in its place, still |
-| `items[]` | `id`, `prop`, `name`, `prompt`, `message`, `voice`, `grants` (`dig`, `compass`, `torch`), `buried` (can only be taken once it is dug out), `effects` |
-| `interactables[]` | `id`, `pos`, `radius`, `prompt`, `needs` (flags), `missing` (text), `missingVoice`, `effects` |
+| `items[]` | `id`, `prop`, `name`, `prompt`, `message`, `voice`, `grants` (`dig`, `compass`, `torch`, `pick`), `buried` (can only be taken once it is dug out), `meal` (opened with the pickaxe and eaten; back after `refillMinutes`), `effects` |
+| `interactables[]` | `id`, `pos`, `radius`, `prompt`, `needs` (flags), `missing` (text), `missingVoice`, `dusk` (only at the clock's `stop`; earlier, the player is offered a rest), `effects` |
 | `audio` | sounds, music, speech and placed sounds; see [Sound](#sound) |
 | `regions[]` | `id`, `min`, `max`, `lit`, `unlit`: a new game paints `lit` voxels in the box to `unlit`; the `light` effect paints every `unlit` voxel in the box to `lit` |
 | `marks[]` | painted onto the ground at a new game: `shape` (`cross`, `disk`), `center`, `half` (arm length or radius), `width` (cross arm), `mat` |
@@ -128,9 +136,11 @@ interaction, `won` by the `win` effect. Each effect is a one-key object:
 | `voice` | a line of `audio.voices` to speak |
 | `message` | text to show |
 | `win` | the text of the final panel |
+| `drink`, `eat` | `""`: refill thirst or hunger |
 
-Moving the sun does not recompute the baked sun shadows: they stay those of the
-time the world was loaded.
+With a day clock the sun shadows follow the sun (see
+[rendering.md](rendering.md#moving-sun-shadows-sun_relightcomp)); they are baked
+when the world loads and retested a slice per frame after that.
 
 ## Lights and moving things in a scenery
 
@@ -231,6 +241,6 @@ Creature behaviour that reacts to the player beyond stepping round them,
 falling objects, gamepad input, more than one save slot in the menu, levels
 larger than the 102.4 m world, and packaged builds.
 
-Known rough edges: sun shadows do not move with the clock; shadows baked for a
+Known rough edges: shadows baked for a
 prop remain until the next world rebuild after it is picked up; the torch does
 not cast shadows.

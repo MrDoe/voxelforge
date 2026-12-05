@@ -25,3 +25,29 @@ TEST_CASE("shaders: no large constant table at file scope")
     }
     CHECK(files > 10);
 }
+
+TEST_CASE("shaders: the relight pass leaves the camera fields of the voxel walk at zero")
+{
+    // common_svo.glsl merges far octree nodes into solid blocks according to
+    // pc.a (field of view over screen height). A compute pass that borrows pc.a
+    // for something else turns every sun ray into a hit.
+    auto text = [](const char* path) {
+        std::ifstream in(path);
+        REQUIRE(in.good());
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    const std::string pass = text(VF_SOURCE_DIR "/src/render/relight_pass.cpp");
+    const std::string shader = text(VF_SOURCE_DIR "/shaders/sun_relight.comp");
+    CHECK(pass.find("p.a = glm::vec4(0.f);") != std::string::npos);
+    CHECK(shader.find("pc.a.") == std::string::npos);
+}
+
+TEST_CASE("shaders: the relight pass stores a mesh corner's sun as the CPU does")
+{
+    // micro_mesh.hpp meshVertexSun: 1 + 0..254 in the top byte, 0 = none baked.
+    // Corners without a baked sun (animals) must stay without one.
+    std::ifstream in(VF_SOURCE_DIR "/shaders/sun_relight.comp");
+    const std::string shader(std::istreambuf_iterator<char>(in), {});
+    CHECK(shader.find("if ((word >> 24) == 0u)") != std::string::npos);
+    CHECK(shader.find("1u + uint(clamp(lit, 0.0, 1.0) * 254.0 + 0.5)") != std::string::npos);
+}

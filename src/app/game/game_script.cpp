@@ -56,6 +56,8 @@ const char* screenName(GameScreen s)
     case GameScreen::ConfirmNew: return "confirm";
     case GameScreen::Win: return "win";
     case GameScreen::Note: return "note";
+    case GameScreen::GameOver: return "gameover";
+    case GameScreen::Rest: return "rest";
     }
     return "?";
 }
@@ -179,6 +181,37 @@ GameKeys App::gameScriptKeys(float dt)
             if (done && s.closest > 1.2f)
                 failure = "never reached the animal";
         }
+    } else if (cmd == "stones") {
+        int n = -1;
+        is >> n;
+        done = n >= 0;
+        if (done)
+            g.state.stones = n;
+        else
+            failure = "stones needs a count";
+    } else if (cmd == "needs") {
+        float thirst = 0.f, hunger = 0.f;
+        is >> thirst >> hunger;
+        done = bool(is);
+        if (done) {
+            g.state.thirst = std::clamp(thirst, 0.f, 1.f);
+            g.state.hunger = std::clamp(hunger, 0.f, 1.f);
+        } else {
+            failure = "needs wants two levels from 0 to 1";
+        }
+    } else if (cmd == "drink") {
+        keys.drink = s.tick == 1;
+        done = s.tick >= 2;
+    } else if (cmd == "meal") {
+        keys.meal = s.tick == 1;
+        done = s.tick >= 2;
+    } else if (cmd == "climb") {
+        // hold forward (or, with "down", back) for the given seconds
+        std::string way;
+        float seconds = 0.f;
+        is >> way >> seconds;
+        keys.move = { 0.f, way == "down" ? -1.f : 1.f };
+        done = s.elapsed >= seconds;
     } else if (cmd == "torch") {
         keys.torch = s.tick == 1;
         done = s.tick >= 2;
@@ -267,6 +300,14 @@ GameKeys App::gameScriptKeys(float dt)
                 formatSunTime(g.state.clock, now, sizeof(now));
                 spdlog::info("game script: it is {}", now);
             }
+        } else if (what == "stones") {
+            int n = -1;
+            is >> n;
+            ok = g.state.stones == n;
+            if (!ok)
+                spdlog::info("game script: {} stones", g.state.stones);
+        } else if (what == "dead") {
+            ok = g.state.dead();
         } else if (what == "nodig") {
             ok = g.state.resources.empty();
         } else if (what == "solid" || what == "air" || what == "material") {

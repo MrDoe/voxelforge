@@ -324,6 +324,51 @@ def palm(layer, cards, rng, x, y, z, height, reach):
                       min(1.0, 0.62 + 0.4 * s0 + 0.2 * up), tint, 0.012 + 0.05 * s0)
 
 
+def coconut(layer, cards, rng, x, y, z, height, reach):
+    """The palm the player climbs: a straight, slim, smooth grey trunk (it
+    must not lean: game.json climbables follow it) and long hanging fronds.
+    The nuts are a game prop under the crown."""
+    v = rng.random()
+    pale = (0.86, 0.84, 0.76)
+    wood(layer, cards, rng, (x, y - 0.2, z), (x, y + 0.4, z), 0.24, 0.17, v, 1.0, "bark_palm", pale)
+    pieces = int((height - 0.4) / 0.34)
+    for k in range(pieces):
+        a, b = y + 0.4 + (height - 0.4) * k / pieces, y + 0.4 + (height - 0.4) * (k + 1) / pieces
+        r = 0.17 - 0.05 * k / pieces
+        if a - y < 2.2:           # within reach: voxels to walk against
+            v = wood(layer, cards, rng, (x, a, z), (x, b, z), r, r - 0.05 / pieces, v, 1.0,
+                     "bark_palm", pale)
+        else:                     # higher up the bark card alone
+            v = cards.bark("bark_palm", (x, a, z), (x, b, z), 2.15 * r,
+                           2.15 * (r - 0.05 / pieces), v, 1.0, pale)
+    top = y + height
+    cards.bark("bark_palm", (x, top - 0.1, z), (x, top + 0.35, z), 0.43, 0.215, 0.0, 0.8,
+               (0.8, 0.9, 0.55))
+    fronds = 30
+    for f in range(fronds):
+        a = f * 2.39996 + rng.uniform(-0.15, 0.15)
+        up = f / (fronds - 1.0)
+        rise = math.radians(2 + 70 * up + rng.uniform(-8, 8))
+        long = reach * rng.uniform(0.9, 1.1)
+        droop = long * (0.75 - 0.35 * up) * rng.uniform(0.85, 1.2)
+        flat = (math.cos(a), math.sin(a))
+
+        def point(s):
+            return (x + flat[0] * math.cos(rise) * long * s,
+                    top + 0.2 + math.sin(rise) * long * s - droop * s * s,
+                    z + flat[1] * math.cos(rise) * long * s)
+
+        tint = (rng.uniform(0.9, 1.15), rng.uniform(0.95, 1.1), rng.uniform(0.6, 0.8))
+        pieces_f = 6
+        for k in range(pieces_f):
+            s0, s1 = k / pieces_f, (k + 1.18) / pieces_f
+            p, q = point(s0), point(s1)
+            width = 0.8 * math.sin(math.pi * (0.16 + 0.76 * (k + 0.5) / pieces_f))
+            cards.add("palm_frond", p, sub(q, p), width,
+                      (flat[0] * 0.5, 0.65 + 0.35 * up, flat[1] * 0.5),
+                      min(1.0, 0.65 + 0.4 * s0 + 0.2 * up), tint, 0.012 + 0.06 * s0)
+
+
 # ------------------------------------------------------------------ the island
 def load_sites():
     out = []
@@ -353,6 +398,8 @@ def build(card_layers):
         y = terrain(x, z) + 0.18          # the heightmap reads 0.2 m low
         if kind == "palm":
             palm(layer, cards, rng, x, y, z, height, crown)
+        elif kind == "coconut":
+            coconut(layer, cards, rng, x, y, z, height, crown)
         else:
             if kind not in ("great", "dead"):
                 kind = "olive" if height < SMALL else "broad"

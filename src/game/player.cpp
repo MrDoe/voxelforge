@@ -48,6 +48,23 @@ float freeFall(const vf::voxel::SolidTest& solid, glm::vec3 pos, float freeD,
     return freeD;
 }
 
+// Is the body walled in at height `y`: ground within reach on all sides but at
+// most one of eight? A hole too deep to jump out of looks like that.
+bool walledIn(const vf::voxel::SolidTest& solid, glm::vec3 pos, float y,
+              const PlayerParams& p)
+{
+    int walls = 0;
+    for (int k = 0; k < 8; ++k) {
+        const float a = float(k) * 0.78539816f;
+        for (float r = p.radius + 0.05f; r <= p.radius + 0.9f; r += 0.1f)
+            if (solid(glm::vec3(pos.x + std::cos(a) * r, y, pos.z + std::sin(a) * r))) {
+                ++walls;
+                break;
+            }
+    }
+    return walls >= 7;
+}
+
 // Raise in small increments until the move is free (the body then settles).
 bool tryStepUp(const vf::voxel::SolidTest& solid, glm::vec3& pos, int axis, float d,
                const PlayerParams& p)
@@ -99,6 +116,53 @@ bool Player::unstick(const vf::voxel::SolidTest& solid, const PlayerParams& p,
     return false;
 }
 
+bool Player::stepClimb(const vf::voxel::SolidTest& solid, const std::vector<Climbable>& trunks,
+                       const PlayerInput& in, const PlayerParams& p, float dt)
+{
+    constexpr float kClimbSpeed = 1.2f;
+    constexpr float kHeadRoom = 2.2f; // the eyes stop under the crown
+    constexpr float kStandOff = 0.25f; // from the bark, so the nuts are in view
+    const glm::vec2 facing(std::cos(in.yaw), std::sin(in.yaw));
+    const Climbable* at = nullptr;
+    glm::vec2 toTrunk(0.f);
+    for (const Climbable& c : trunks) {
+        const glm::vec2 d(c.base.x - pos.x, c.base.z - pos.z);
+        const float reach = c.radius + p.radius + 0.35f;
+        if (glm::length(d) <= reach && pos.y > c.base.y - 0.6f &&
+            pos.y < c.base.y + c.height) {
+            at = &c;
+            toTrunk = d;
+        }
+    }
+    const bool start = at && !onTrunk && in.move.y > 0.5f &&
+                       glm::dot(facing, glm::normalize(toTrunk + glm::vec2(1e-5f))) > 0.6f;
+    if (!at || !in.mayClimb || in.jump || (!onTrunk && !start)) {
+        onTrunk = false;
+        return false;
+    }
+    onTrunk = true;
+    onGround = false;
+    inWater = false;
+    vel = glm::vec3(0.f);
+    // held by the trunk, on the side one came from
+    const float hold = at->radius + p.radius + kStandOff;
+    const glm::vec2 out = glm::length(toTrunk) > 1e-4f ? -glm::normalize(toTrunk)
+                                                       : -facing;
+    pos.x = at->base.x + out.x * hold;
+    pos.z = at->base.z + out.y * hold;
+    const float was = pos.y;
+    pos.y += std::clamp(in.move.y, -1.f, 1.f) * kClimbSpeed * std::min(dt, kMaxStep);
+    pos.y = std::min(pos.y, std::max(was, at->base.y + at->height - kHeadRoom));
+    settleView();
+    // down again: on the trunk's foot, or on ground that lies higher there
+    if (in.move.y < 0.f && (pos.y <= at->base.y || boxBlocked(solid, pos, p.radius, p.height))) {
+        pos.y = boxBlocked(solid, pos, p.radius, p.height) ? was : at->base.y;
+        onTrunk = false;
+        onGround = true;
+    }
+    return true;
+}
+
 void Player::step(const vf::voxel::SolidTest& solid, const PlayerInput& in,
                   const PlayerParams& p, float dt)
 {
@@ -128,7 +192,15 @@ void Player::step(const vf::voxel::SolidTest& solid, const PlayerInput& in,
         const float h = std::min({ left, kSubStep / fastest, 1.f / 120.f });
         left -= h;
 
-        if (inWater) {
+        // holding jump in a deep pit climbs its side until the feet are over
+        // the rim, so that no hole can hold the player
+        climbing = in.jump && (climbing ? walledIn(solid, pos, pos.y - 0.2f, p)
+                                        : walledIn(solid, pos, pos.y + 0.9f, p));
+        if (climbing) {
+            vel.y = 1.8f;
+            onGround = false;
+            wantJump = false;
+        } else if (inWater) {
             // Buoyancy pulls toward the floating depth; water damps the fall.
             const float rest = p.waterLevel - kSwimDepth - 0.05f;
             float target = std::clamp((rest - pos.y) * 3.f, -1.5f, 1.5f);
@@ -151,6 +223,8 @@ void Player::step(const vf::voxel::SolidTest& solid, const PlayerInput& in,
             }
             vel.y = std::max(vel.y - p.gravity * h, -kMaxFall);
         }
+        if (climbing)
+            inWater = false;
 
         // horizontal, one axis at a time so a wall leaves the other free
         const glm::vec3 before = pos;

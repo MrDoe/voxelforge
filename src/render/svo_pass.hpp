@@ -88,6 +88,9 @@ public:
     void setLights(const vf::voxel::LightUBO& lights);
 
     void record(VkCommandBuffer cmd, const RaymarchPush& push);
+    // the world's octree, for other compute passes that walk it (relight)
+    VkDescriptorSetLayout setLayout() const { return m_setLayout; }
+    VkDescriptorSet set() const { return m_set; }
 
 private:
     struct Ssbo {

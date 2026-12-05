@@ -914,6 +914,25 @@ drift apart. The preview is mirrored onto the fur through an index map
 (`m_furIndexOfMicro`), because a micro object without fur has no entry in
 the fur pass's table.
 
+## Moving sun shadows (`sun_relight.comp`)
+
+Game mode with a day clock, splat renderers only. The CPU bakes shadows at load;
+after that a compute pass writes the same values again for the sun as it stands:
+
+- surfels (`bent_sh.w`, keeping the sky/indoor state) and the baked corners of
+  detail meshes (the top byte of their vertex word);
+- world geometry from the SVO backend's octree (its descriptor set is set 0),
+  small objects from a box and a 64³ bit grid each (`voxel/occluder_bits`);
+- `voxel/sun_sweep` hands out the slice: `VF_RELIGHT_BUDGET` items of each kind
+  per frame (default 20000). A sweep starts when the sun has turned 0.5 degrees
+  or the buffer was rewritten (load, edit).
+
+`pc.a` must stay zero in that pass: `common_svo.glsl` merges far octree nodes by
+it, which turns every sun ray into a hit.
+
+Differences from the bake: some sun patches indoors that the bake shows are
+missing, and small-object grids are coarser than their fields.
+
 ## Clouds (`cumulusField` in `common_base.glsl`)
 
 `skyColor` lays drifting cumulus on a flat layer (`d.xz / (d.y + 0.16)`), so

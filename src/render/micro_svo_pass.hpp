@@ -90,6 +90,11 @@ public:
     //
     // Call AFTER setMicroWorlds, which resets every world's flags.
     bool setMesh(size_t worldIndex, const std::vector<glm::vec4>& verts);
+    // All mesh corners in one buffer, for the relight pass; the count of
+    // uploads tells it when they were rewritten.
+    VkBuffer meshVertexBuffer() const { return m_meshVertsBuf.buf; }
+    uint32_t meshVertexCount() const { return uint32_t(m_meshVertsBuf.bytes / sizeof(glm::vec4)); }
+    uint64_t meshGeneration() const { return m_meshGeneration; }
     // False when the driver refused the mesh pipelines: every world then stays
     // on the traced field.
     bool meshAvailable() const
@@ -164,6 +169,7 @@ private:
     // a world indexes the same slice, which the draw addresses with
     // vertexOffset, so one buffer pair and one pipeline serve every object.
     Ssbo m_meshVertsBuf, m_meshIndexBuf;
+    uint64_t m_meshGeneration = 0;
     struct MeshWorld {
         voxel::MeshLods lods; // empty for a traced world
         uint32_t vertexBase = 0, indexBase = 0;

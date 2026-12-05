@@ -10,7 +10,7 @@
     { "id": "radio_reply", "speaker": "player", "text": "A spare can, under the red cross. That is what the lamp needs." },
     { "id": "radio_dead", "speaker": "player", "text": "Nothing. It's dead without power." },
     { "id": "note", "speaker": "player", "text": "So that's what happened to the cog." },
-    { "id": "torch", "speaker": "player", "text": "A torch. It'll be dark soon." },
+    { "id": "torch", "speaker": "player", "text": "A torch. I'll want that tonight." },
     { "id": "gascan", "speaker": "player", "text": "Petrol. Heavy, but full." },
     { "id": "cog", "speaker": "player", "text": "That's the drive cog. Rusty, but whole." },
     { "id": "genkey", "speaker": "player", "text": "A brass key. That'll be the generator house." },
@@ -19,6 +19,12 @@
     { "id": "dynamo_missing", "speaker": "player", "text": "The gear box is empty. Something is missing." },
     { "id": "power", "speaker": "player", "text": "Yes! The lights are coming back." },
     { "id": "lamp_missing", "speaker": "player", "text": "Not yet. This lamp needs petrol and power." },
-    { "id": "win", "speaker": "player", "text": "They're turning. They've seen me!" }
+    { "id": "win", "speaker": "player", "text": "They're turning. They've seen me!" },
+    { "id": "thirsty", "speaker": "player", "text": "My throat is dry. I need fresh water." },
+    { "id": "hungry", "speaker": "player", "text": "I'm starving. I need to find something to eat." },
+    { "id": "pickaxe", "speaker": "player", "text": "A pickaxe. That will bite into rock." },
+    { "id": "bottle", "speaker": "player", "text": "An empty bottle. I can carry water in that." },
+    { "id": "coconut", "speaker": "player", "text": "Got one. Now to crack it open." },
+    { "id": "well", "speaker": "player", "text": "My own well. Fresh water!" }
   ]
 }

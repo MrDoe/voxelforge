@@ -244,3 +244,121 @@ TEST_CASE("game player: a jump and a rescue move the view with the body")
     REQUIRE(stuck.unstick(ground(), p));
     CHECK(stuck.eyePos(p).y - stuck.pos.y == doctest::Approx(p.eye).epsilon(0.001));
 }
+
+namespace {
+// a pit 1 m wide: floor at 0, rim at 2 m
+SolidTest pit()
+{
+    return [](const glm::vec3& p) {
+        return p.y < 0.f || (p.y < 2.f && std::hypot(p.x, p.z) > 0.5f);
+    };
+}
+} // namespace
+
+TEST_CASE("game player: holding jump in a deep pit climbs out of it")
+{
+    Player pl;
+    pl.pos = { 0.f, 0.f, 0.f };
+    PlayerInput in = forwardX();
+    in.jump = true;
+    float best = 0.f;
+    for (int i = 0; i < 300; ++i) {
+        pl.step(pit(), in, {}, kDt);
+        if (pl.pos.x > 0.8f)
+            break;
+        best = std::max(best, pl.pos.y);
+    }
+    CHECK(pl.pos.x > 0.8f);  // out over the rim
+    CHECK(pl.pos.y > 1.9f);
+}
+
+TEST_CASE("game player: without jump the pit holds, and a jump on open ground stays a jump")
+{
+    Player pl;
+    pl.pos = { 0.f, 0.f, 0.f };
+    run(pl, pit(), forwardX(), 2.f);
+    CHECK(pl.pos.y < 0.5f);
+    Player open;
+    PlayerInput hop;
+    hop.jump = true;
+    float high = 0.f;
+    for (int i = 0; i < 120; ++i) {
+        open.step(ground(), hop, {}, kDt);
+        high = std::max(high, open.pos.y);
+    }
+    CHECK(high < 1.1f);
+}
+
+namespace {
+const std::vector<vf::game::Climbable> kPalm { { { 1.0f, 0.f, 0.f }, 6.f, 0.2f } };
+}
+
+TEST_CASE("game player: forward at a palm climbs it, back comes down, the top holds")
+{
+    Player pl;
+    pl.pos = { 0.4f, 0.f, 0.f };
+    PlayerInput in = forwardX(); // facing the trunk
+    bool handled = false;
+    for (int i = 0; i < 60; ++i)
+        handled = pl.stepClimb(ground(), kPalm, in, {}, kDt);
+    CHECK(handled);
+    CHECK(pl.onTrunk);
+    CHECK(pl.pos.y > 0.8f);
+    for (int i = 0; i < 600; ++i)
+        pl.stepClimb(ground(), kPalm, in, {}, kDt);
+    CHECK(pl.pos.y == doctest::Approx(6.f - 2.2f).epsilon(0.02));
+    in.move = { 0.f, -1.f };
+    for (int i = 0; i < 600; ++i)
+        pl.stepClimb(ground(), kPalm, in, {}, kDt);
+    CHECK_FALSE(pl.onTrunk);
+    CHECK(pl.pos.y == doctest::Approx(0.f).epsilon(0.02));
+}
+
+TEST_CASE("game player: coming down, the climb ends on ground higher than the palm's foot")
+{
+    // the ground on this side of the trunk lies 0.5 m above its base
+    const SolidTest bank = ground([](const glm::vec3& q) { return q.y < 0.5f; });
+    Player pl;
+    pl.pos = { 0.4f, 0.5f, 0.f };
+    PlayerInput in = forwardX();
+    for (int i = 0; i < 90; ++i)
+        pl.stepClimb(bank, kPalm, in, {}, kDt);
+    REQUIRE(pl.pos.y > 1.5f);
+    in.move = { 0.f, -1.f };
+    for (int i = 0; i < 300 && pl.stepClimb(bank, kPalm, in, {}, kDt); ++i) {
+    }
+    CHECK_FALSE(pl.onTrunk);
+    CHECK(pl.onGround);
+    CHECK_FALSE(boxBlocked(bank, pl.pos, PlayerParams {}.radius, PlayerParams {}.height));
+    CHECK(pl.pos.y == doctest::Approx(0.5f).epsilon(0.1));
+}
+
+TEST_CASE("game player: jumping lets go of the palm; a weak or far player cannot climb")
+{
+    Player pl;
+    pl.pos = { 0.4f, 0.f, 0.f };
+    PlayerInput in = forwardX();
+    for (int i = 0; i < 120; ++i)
+        pl.stepClimb(ground(), kPalm, in, {}, kDt);
+    in.jump = true;
+    CHECK_FALSE(pl.stepClimb(ground(), kPalm, in, {}, kDt));
+    CHECK_FALSE(pl.onTrunk);
+    const float from = pl.pos.y;
+    run(pl, ground(), {}, 2.f); // falls, unharmed
+    CHECK(from > 1.5f);
+    CHECK(pl.onGround);
+
+    Player weak;
+    weak.pos = { 0.4f, 0.f, 0.f };
+    PlayerInput tired = forwardX();
+    tired.mayClimb = false;
+    CHECK_FALSE(weak.stepClimb(ground(), kPalm, tired, {}, kDt));
+    Player far;
+    far.pos = { -2.f, 0.f, 0.f };
+    CHECK_FALSE(far.stepClimb(ground(), kPalm, forwardX(), {}, kDt));
+    Player away;
+    away.pos = { 0.4f, 0.f, 0.f };
+    PlayerInput back = forwardX();
+    back.yaw = 3.14159f; // looking away
+    CHECK_FALSE(away.stepClimb(ground(), kPalm, back, {}, kDt));
+}

@@ -15,7 +15,7 @@
 namespace vf::game {
 
 struct Effect {
-    enum class Kind { Flag, Light, Sun, Sound, Message, Win, Voice };
+    enum class Kind { Flag, Light, Sun, Sound, Message, Win, Voice, Drink, Eat };
     Kind kind = Kind::Message;
     std::string arg;
 };
@@ -50,6 +50,42 @@ struct ClockDef {
     float start = 17.f;            // hours
     float stop = 20.f;             // hours; the evening holds here
     float secondsPerMinute = 3.f;  // real seconds per game minute
+    float nightAt = 20.f;          // where a called night ends up (>= stop)
+};
+
+// Thirst and hunger. The meters run from 1 (full) to 0, which ends the game.
+struct NeedsDef {
+    bool enabled = false;
+    float thirstMinutes = 18.f; // real minutes from the start until empty
+    float hungerMinutes = 25.f;
+    float refillMinutes = 20.f; // how long a drink or a meal lasts after that
+    std::string thirstVoice, hungerVoice; // spoken with the warnings
+};
+
+// Rock the pickaxe breaks stones from.
+struct QuarryDef {
+    std::vector<int> mats; // terrain materials that yield
+    int strikes = 3;       // per stone
+    int need = 12;         // no more can be carried
+};
+
+// The well the player builds (game/well.hpp).
+struct WellDef {
+    bool enabled = false;
+    std::vector<int> ground { 0, 1, 8, 2 }; // ground a well may be dug in
+    std::vector<int> sand { 3, 22, 7 };     // where the water would be salty
+    float radius = 0.35f;                   // inside the wall (m)
+    int stone = 35;                         // the wall's material
+    float waterLevel = -0.9f;
+    int rings = 4;
+    std::string voice; // spoken when the wall stands
+};
+
+// A place that can be used again and again (the kitchen's table and barrel).
+struct SpotDef {
+    bool enabled = false;
+    glm::vec3 pos { 0.f };
+    float radius = 0.4f;
 };
 
 struct ItemDef {
@@ -58,6 +94,7 @@ struct ItemDef {
     std::vector<Effect> effects;
     bool buried = false; // may only be taken once it is dug out
     std::string note;    // text to read in a panel once taken
+    bool meal = false;   // opened with the pickaxe and eaten; hangs again later
 };
 
 // A sound with a place in the world: either a micro layer that carries it (an
@@ -89,6 +126,7 @@ struct InteractDef {
     glm::vec3 pos { 0.f };
     float radius = 1.2f;
     std::vector<std::string> needs; // flags, e.g. "item:gascan"
+    bool dusk = false;              // only once the day has reached its stop
     std::vector<Effect> effects;
 };
 
@@ -130,6 +168,11 @@ struct GameData {
     std::vector<PropDef> props;
     std::vector<MachineDef> machines;
     ClockDef clock;
+    NeedsDef needs;
+    QuarryDef quarry;
+    WellDef well;
+    std::vector<Climbable> climbables;
+    SpotDef table, barrel;
     std::vector<ItemDef> items;
     std::vector<InteractDef> interactables;
     std::vector<RegionDef> regions;
