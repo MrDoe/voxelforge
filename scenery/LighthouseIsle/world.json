@@ -43,7 +43,7 @@
     { "file": "micro/dripstone_up_b.vxw", "role": "micro", "name": "dripstone_up_b",  "pos": [-7.00, 5.10, 7.70], "rot": -25.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": false, "scale": 2.000 },
     { "file": "micro/dripstone_down_a.vxw", "role": "micro", "name": "dripstone_down_a",  "pos": [-5.60, 6.65, 7.50], "rot": 10.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": false, "scale": 2.000 },
     { "file": "micro/dripstone_down_b.vxw", "role": "micro", "name": "dripstone_down_b",  "pos": [-7.00, 6.65, 7.70], "rot": -25.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": false, "scale": 2.000 },
-    { "file": "micro/isle_windmill_rotor.vxw", "role": "micro", "name": "isle_windmill_rotor",  "pos": [16.34, 6.47, -2.79], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "spin 0 0 1 28" },
+    { "file": "micro/isle_windmill_rotor.vxw", "role": "micro", "name": "isle_windmill_rotor",  "pos": [16.345, 6.478, -2.81], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "spin 0 0 1 28" },
     { "file": "micro/isle_sheep_1.vxw", "role": "micro", "name": "isle_sheep_1",  "pos": [4.75, 2.40, -10.58], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "grazer 0.18 2.5 0.5", "meshSource": "micro/isle_sheep_from_voxels.stl", "meshUp": "y" },
     { "file": "micro/isle_sheep_2.vxw", "role": "micro", "name": "isle_sheep_2",  "pos": [5.75, 2.80, -5.08], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "grazer 0.16 2.5 0.5", "meshSource": "micro/isle_sheep_from_voxels.stl", "meshUp": "y" },
     { "file": "micro/isle_sheep_3.vxw", "role": "micro", "name": "isle_sheep_3",  "pos": [-1.25, 1.70, -3.58], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "grazer 0.17 2.0 0.5", "meshSource": "micro/isle_sheep_from_voxels.stl", "meshUp": "y" },
@@ -137,8 +137,19 @@
     { "file": "micro/isle_cottage_furniture_2.vxw", "role": "micro", "name": "isle_cottage_furniture_2",  "pos": [-17.77, 4.64, -8.80], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "baked indoors", "meshSource": "micro/isle_cottage_furniture_2.stl", "meshUp": "y" },
     { "file": "micro/isle_cottage_furniture_3.vxw", "role": "micro", "name": "isle_cottage_furniture_3",  "pos": [-16.57, 4.64, -8.80], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "baked indoors", "meshSource": "micro/isle_cottage_furniture_3.stl", "meshUp": "y" },
     { "file": "micro/isle_cottage_furniture_4.vxw", "role": "micro", "name": "isle_cottage_furniture_4",  "pos": [-18.50, 2.20, -6.07], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "baked indoors", "meshSource": "micro/isle_cottage_furniture_4.stl", "meshUp": "y" },
-    { "file": "micro/isle_cottage_furniture_5.vxw", "role": "micro", "name": "isle_cottage_furniture_5",  "pos": [-18.45, 2.20, -5.90], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "baked indoors", "meshSource": "micro/isle_cottage_furniture_5.stl", "meshUp": "y" }
+    { "file": "micro/isle_cottage_furniture_5.vxw", "role": "micro", "name": "isle_cottage_furniture_5",  "pos": [-18.45, 2.20, -5.90], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "baked indoors", "meshSource": "micro/isle_cottage_furniture_5.stl", "meshUp": "y" },
+    { "file": "micro/isle_lh_plinth.vxw", "role": "micro", "name": "isle_lh_plinth",  "pos": [23.591, 2.5015, -8.4533], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "baked", "meshSource": "micro/isle_lh_plinth.stl", "meshUp": "y" },
+    { "file": "micro/isle_lh_stone1.vxw", "role": "micro", "name": "isle_lh_stone1",  "pos": [23.941, 3.9015, -8.1263], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "baked", "meshSource": "micro/isle_lh_stone1.stl", "meshUp": "y" },
+    { "file": "micro/isle_lh_brick1.vxw", "role": "micro", "name": "isle_lh_brick1",  "pos": [24.5408, 7.0915, -7.4602], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "baked", "meshSource": "micro/isle_lh_brick1.stl", "meshUp": "y" },
+    { "file": "micro/isle_lh_stone2.vxw", "role": "micro", "name": "isle_lh_stone2",  "pos": [24.7366, 9.6915, -7.2815], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "baked", "meshSource": "micro/isle_lh_stone2.stl", "meshUp": "y" },
+    { "file": "micro/isle_lh_brick2.vxw", "role": "micro", "name": "isle_lh_brick2",  "pos": [24.9239, 12.7915, -7.0767], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "baked", "meshSource": "micro/isle_lh_brick2.stl", "meshUp": "y" },
+    { "file": "micro/isle_lh_stairs.vxw", "role": "micro", "name": "isle_lh_stairs",  "pos": [25.0145, 0.1915, -13.7072], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "baked", "meshSource": "micro/isle_lh_stairs.stl", "meshUp": "y" },
+    { "file": "micro/isle_lh_gallery.vxw", "role": "micro", "name": "isle_lh_gallery",  "pos": [24.3097, 14.8415, -7.694], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "baked", "meshSource": "micro/isle_lh_gallery.stl", "meshUp": "y" },
+    { "file": "micro/isle_lh_lantern.vxw", "role": "micro", "name": "isle_lh_lantern",  "pos": [25.2376, 15.9015, -6.7625], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "baked", "meshSource": "micro/isle_lh_lantern.stl", "meshUp": "y" },
+    { "file": "micro/isle_wm_tower.vxw", "role": "micro", "name": "isle_wm_tower",  "pos": [17.1615, 1.7215, -2.8775], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "baked", "meshSource": "micro/isle_wm_tower.stl", "meshUp": "y" },
+    { "file": "micro/isle_wm_drive.vxw", "role": "micro", "name": "isle_wm_drive",  "pos": [14.6582, 4.2881, -4.3298], "rot": 0.0, "rotX": 0.0,  "rotZ": 0.0, "enabled": true, "behaviour": "baked", "meshSource": "micro/isle_wm_drive.stl", "meshUp": "y" }
   ],
+  "treeCards": {"file": "tree_cards.bin", "cards": ["leaves_broad", "leaves_olive", "palm_frond", "bark_old", "bark_palm"]},
   "wind": {
   "strength": 1.0,
   "heading": 20
@@ -374,9 +385,9 @@
    "scale": 0.5
   },
   {
-   "file": "textures/gravel.png",
+   "file": "textures/isle_lh_brick.png",
    "mat": 23,
-   "scale": 1.2
+   "scale": 1.1
   },
   {
    "file": "textures/isle_bld_tiles.png",

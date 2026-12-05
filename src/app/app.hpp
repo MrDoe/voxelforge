@@ -230,6 +230,8 @@ private:
     // Rebuild + upload the raster ground-foliage cards from the atlas's
     // material bindings. Called after every atlas load/world reload.
     bool rebuildGrassCards();
+    void loadTreeCards();
+    std::vector<vf::voxel::GrassCard> m_treeCards;
     // Incremental variant: regenerate ONLY the cards rooted inside the given
     // world-xz rectangle, merge them into the cached set and re-upload. Used
     // at paint-stroke end so editing does not pay the ~0.8 s full rebuild.

@@ -287,6 +287,8 @@ set(VF_SHADER_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/svo_raymarch.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/fur_composite.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/grass.vert
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/grass.frag
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/leaf.vert
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/leaf.frag
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/splat_cull.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/splat_hiz.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/splat_tile_bin.comp

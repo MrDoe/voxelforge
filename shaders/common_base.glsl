@@ -24,7 +24,7 @@ const int kPaletteN = 57;
 // run-time lookup in one makes a phone GPU compiler (Adreno 810) copy the whole
 // table into per-pixel memory, which cost the terrain pass 60 ms a frame.
 layout(std140, set = 0, binding = 23) uniform TexTable {
-    vec4 matTex[62];   // x = layer index (-1 = none, palette), y = m/tile,
+    vec4 matTex[67];   // x = layer index (-1 = none, palette), y = m/tile,
                        // z = emissive scale (0 = this texture does not emit)
     vec3 palette[57];  // albedo per material id
     vec2 matRefl[57];  // reflectance, roughness (0..1)
@@ -107,39 +107,53 @@ float fbm(vec2 q)
     return v;
 }
 
-// Refracted-sunlight caustics on the submerged bed. Two crossed sine grids
-// drifting at different rates interfere into a cell web; the pow() sharpens
-// the bright cells the way a real caustic focuses light. Pure function of
+// Value noise for the water, hashed in whole numbers. vnoise() above breaks
+// into hard-edged squares some tens of metres from the origin (the sine hash
+// loses its precision and the compiler reorders it), which showed as square
+// patches of foam. Other users of vnoise keep it, so their patterns stay.
+float hashI(ivec2 c)
+{
+    uint n = uint(c.x) * 1597334677u ^ uint(c.y) * 3812015801u;
+    n = (n ^ (n >> 16)) * 1274126177u;
+    return float(n >> 8) * (1.0 / 16777216.0);
+}
+float wnoise(vec2 q)
+{
+    ivec2 i = ivec2(floor(q));
+    vec2 f = fract(q);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hashI(i), hashI(i + ivec2(1, 0)), f.x),
+               mix(hashI(i + ivec2(0, 1)), hashI(i + ivec2(1, 1)), f.x), f.y);
+}
+
+// Refracted-sunlight caustics on the submerged bed: a web of the creases of two
+// drifting noise fields, warped so that no cell repeats. Pure function of
 // (world xz, time) so both backends and every water path agree.
 float causticAt(vec2 xz, float t)
 {
-    vec2 d1 = vec2(t * 0.13, t * 0.09);
-    vec2 d2 = vec2(-t * 0.07, t * 0.11);
-    float a = sin(xz.x * 1.9 + d1.x) * sin(xz.y * 1.7 + d1.y);
-    float b = sin((xz.x * 1.3 + xz.y * 0.8) * 1.6 + d2.x)
-            * sin((xz.y * 1.5 - xz.x * 0.5) * 1.4 + d2.y);
-    return pow(clamp((a * 0.6 + b * 0.4) * 0.5 + 0.5, 0.0, 1.0), 4.0);
+    vec2 p = xz * 3.1;
+    p += 1.1 * vec2(wnoise(p * 0.55 + t * 0.21), wnoise(p * 0.55 - t * 0.19 + 9.1));
+    float a = 1.0 - abs(wnoise(p + vec2(t * 0.34, -t * 0.22)) * 2.0 - 1.0);
+    float c = 1.0 - abs(wnoise(p * 1.37 + vec2(-t * 0.27, t * 0.30) + 4.7) * 2.0 - 1.0);
+    return 0.8 * pow(max(a, c), 7.0) + 0.6 * pow(a * c, 3.0);
 }
 
-// Animated wave normal shared by the splat and SVO water paths. Four
-// travelling directional waves plus a fine chop layer. The phase advances
-// with the clock's real seconds (pc.misc.y), so a world point actually moves
-// between frames instead of shimmering in place. Pure function of (p, t);
-// both backends must call THIS, never a private copy that can drift.
-vec3 waterRippleN(vec3 p)
+// The height of the bed averaged over about two metres. It comes in voxel
+// steps, and fewer samples left square patches of foam in the shallows.
+vec2 gSmoothAt = vec2(1e9); // the last place asked, and its answer
+float gSmoothBed = 0.0;
+float smoothBedAt(vec2 xz)
 {
-    float t = pc.misc.y;
-    vec2 q = p.xz;
-    float a1 = dot(q, vec2(0.36, 0.11)) + t * 0.90;
-    float a2 = dot(q, vec2(-0.19, 0.31)) + t * 0.72;
-    float a3 = dot(q, vec2(0.74, -0.42)) + t * 1.70;
-    float a4 = dot(q, vec2(-0.85, -0.23)) + t * 2.30;
-    float chop = dot(q, vec2(2.1, 1.3)) + t * 3.60;
-    float nx = 0.11 * cos(a1) - 0.07 * cos(a2) + 0.03 * cos(a3)
-             + 0.02 * cos(a4) + 0.008 * cos(chop);
-    float nz = 0.04 * cos(a1) + 0.10 * cos(a2) - 0.035 * cos(a3)
-             + 0.015 * cos(a4) + 0.006 * cos(chop);
-    return normalize(vec3(nx, 1.0, nz));
+    if (xz == gSmoothAt)
+        return gSmoothBed;
+    float sum = 0.0;
+    for (int i = 0; i < 12; ++i) {
+        float a = float(i) * 2.3999632;
+        sum += heightAt(xz + vec2(cos(a), sin(a)) * (0.25 + 0.075 * float(i)));
+    }
+    gSmoothAt = xz;
+    gSmoothBed = sum / 12.0;
+    return gSmoothBed;
 }
 
 // Breakers running up the beach, from the depth of water under a point: lines
@@ -152,20 +166,17 @@ vec2 breakers(vec2 xz, float depth)
     if (depth > 1.6)
         return vec2(0.0);
     float t = pc.misc.y;
-    // the bed comes in voxel steps: the lines follow its average over a metre
-    float level = kWaterLevel - 0.25 * (heightAt(xz + vec2(0.45, 0.2)) +
-                                        heightAt(xz + vec2(-0.45, -0.2)) +
-                                        heightAt(xz + vec2(-0.2, 0.45)) +
-                                        heightAt(xz + vec2(0.2, -0.45)));
+    // the bed comes in voxel steps: the lines follow its average
+    float level = kWaterLevel - smoothBedAt(xz);
     float edge = depth; // the water's edge itself is where it is
     depth = clamp(level, 0.0, 1.6);
     // each stretch of shore breaks a little earlier or later than the next
-    float phase = depth * 12.5 + t * 1.35 + 5.5 * vnoise(xz * 0.085) +
-                  0.7 * vnoise(xz * 0.6);
+    float phase = depth * 12.5 + t * 1.35 + 5.5 * wnoise(xz * 0.085) +
+                  0.7 * wnoise(xz * 0.6);
     float s = fract(phase / 6.2831853); // 0 = the front of a line, 1 = just before it
     float near = smoothstep(1.45, 0.45, depth);
-    float lace = vnoise(xz * 3.4 + vec2(t * 0.45, -t * 0.30)) * 0.65 +
-                 vnoise(xz * 9.0 - vec2(t * 0.25, t * 0.5)) * 0.35;
+    float lace = wnoise(xz * 3.4 + vec2(t * 0.45, -t * 0.30)) * 0.65 +
+                 wnoise(xz * 9.0 - vec2(t * 0.25, t * 0.5)) * 0.35;
     // a hard front, then foam thinning out into patches behind it
     float line = smoothstep(0.0, 0.035, s) * (1.0 - smoothstep(0.10, 0.62, s));
     float crash = exp(-pow((depth - 0.34) / 0.20, 2.0));
@@ -174,7 +185,7 @@ vec2 breakers(vec2 xz, float depth)
     cover = max(cover, line * near * crash * smoothstep(0.30, 0.65, lace) *
                            (1.0 - smoothstep(0.04, 0.30, s)));
     // the swash: a white hem at the water's edge, surging with every line
-    float surge = 0.5 + 0.5 * sin(t * 1.35 + 5.5 * vnoise(xz * 0.085));
+    float surge = 0.5 + 0.5 * sin(t * 1.35 + 5.5 * wnoise(xz * 0.085));
     float hem = 1.0 - smoothstep(0.015, 0.05 + 0.10 * surge, edge);
     cover = max(cover, hem * smoothstep(0.18, 0.55, lace + 0.25 * surge));
     float face = smoothstep(0.80, 0.97, s) * near * smoothstep(0.08, 0.25, depth);
@@ -806,6 +817,29 @@ vec3 applyNight(vec3 d, vec3 col, bool withDetail)
     return col;
 }
 
+// How much cloud there is at `p` of the cloud layer, about 0.2..0.9: heaps
+// from a slow field, their edges made of finer and finer round billows that
+// drift a little faster, so the shapes change as they go. Each octave is
+// turned, or the noise's square grid shows. wnoise: vnoise breaks far from the
+// origin, and the drift only ever grows.
+float cumulusField(vec2 p, float t)
+{
+    const mat2 turn = mat2(0.80, 0.60, -0.60, 0.80);
+    vec2 wind = vec2(0.030, 0.011) * t;
+    vec2 q = p + wind;
+    q += 0.26 * (vec2(wnoise(q * 1.9), wnoise(q * 1.9 + 19.3)) - 0.5);
+    float v = wnoise(q * 0.95 + 3.1) * 0.62;
+    q = turn * q;
+    v += wnoise(q * 2.2 + wind * 0.3 + 11.7) * 0.22;
+    q = turn * q;
+    v += abs(wnoise(q * 4.6 + wind * 0.7 + 5.3) * 2.0 - 1.0) * 0.13;
+    q = turn * q;
+    v += abs(wnoise(q * 10.3 + wind * 1.5 + 29.1) * 2.0 - 1.0) * 0.07;
+    q = turn * q;
+    v += abs(wnoise(q * 23.0 + wind * 3.0 + 7.7) * 2.0 - 1.0) * 0.035;
+    return v;
+}
+
 vec3 skyColor(vec3 d)
 {
     // Preetham / Hosek-inspired sky with turbidity-controlled Perez distribution
@@ -849,25 +883,39 @@ vec3 skyColor(vec3 d)
     col += sunsetTint * horizBand * lowSun * (0.20 + 1.75 * pow(cosGamma, 2.0));
     col = mix(col, col * vec3(1.16, 0.87, 0.72) + vec3(0.07, 0.02, 0.0),
               lowSun * 0.80 * horizBand * (0.15 + 0.85 * clamp(cosGamma, 0.0, 1.0)));
-    // ---- procedural clouds: fbm deck, thin at zenith (keeps sky probe blue),
-    // thick toward the horizon like a valley overcast with a sunset break ----
-    if (d.y > -0.02) {
-        vec2 sk = d.xz / (abs(d.y) + 0.22);
-        float drift = pc.misc.y * 0.006;
-        float cm = fbm(sk * 1.35 + vec2(drift, drift * 0.4));
-        cm = cm * 0.65 + 0.35 * fbm(sk * 3.1 - vec2(drift * 1.7, 0.0));
-        float cover = 0.46 + 0.10 * (1.0 - smoothstep(0.0, 0.6, kSunDir.y));
-        float cmask = smoothstep(cover, cover + 0.28, cm + (1.0 - cosTheta) * 0.12);
-        float cweight = cmask * smoothstep(-0.02, 0.14, d.y);
-        // keep zenith mostly clear so the top-strip sky probe stays blue
-        cweight *= mix(0.35, 1.0, 1.0 - smoothstep(0.45, 0.95, d.y));
-        vec3 cloudShadow = vec3(0.38, 0.42, 0.52);
-        vec3 cloudLit = vec3(1.08, 0.98, 0.90);
-        // warm lit edges near the sun, pink-grey away; low sun deepens contrast
-        vec3 cloudCol = mix(cloudShadow, cloudLit, 0.35 + 0.65 * pow(cosGamma, 2.0));
-        cloudCol += sunsetTint * lowSun * pow(cosGamma, 3.0) * 0.55;
-        cloudCol *= 0.85 + 0.30 * cm;
-        col = mix(col, cloudCol, clamp(cweight, 0.0, 1.0) * 0.85);
+    // ---- fair-weather cumulus, drifting (cumulusField above) ----
+    if (d.y > 0.0) {
+        // a flat layer overhead: clouds shrink and flatten towards the horizon
+        vec2 p = d.xz / (d.y + 0.16) * 1.35;
+        float t = pc.misc.y;
+        float cm = cumulusField(p, t);
+        // few clouds right overhead, so the zenith stays blue
+        float cover = 0.555 + 0.08 * smoothstep(0.6, 0.95, d.y);
+        float a = smoothstep(cover, cover + 0.05, cm);
+        a *= smoothstep(0.015, 0.12, d.y); // gone in the haze above the sea
+        if (a > 0.001) {
+            // A cloud's top faces away from the horizon on screen. Where there
+            // is less cloud above (and towards the sun) the light gets in:
+            // white heads, grey-blue bellies.
+            vec2 up = -p / (length(p) + 1e-4) * 0.16;
+            vec2 toSun = kSunDir.xz / (length(kSunDir.xz) + 1e-4) * 0.06;
+            float above = cumulusField(p + up + toSun, t);
+            float thick = smoothstep(cover + 0.03, cover + 0.2, cm);
+            float lit = clamp(0.7 + (cm - above) * 2.4 - 0.3 * thick, 0.0, 1.0);
+            // colours relative to the sky behind, so that they hold up under
+            // any "skyHdrGain"; warm by a low sun
+            float lum = dot(col, vec3(0.3, 0.55, 0.15));
+            vec3 belly = mix(col, vec3(lum), 0.55) *
+                         mix(vec3(0.46, 0.50, 0.58), vec3(0.60, 0.48, 0.52), lowSun);
+            vec3 head = vec3(lum) * mix(vec3(1.85, 1.82, 1.77), vec3(1.7, 1.22, 0.96), lowSun);
+            vec3 cloudCol = mix(belly, head, lit);
+            cloudCol += sunsetTint * lowSun * pow(cosGamma, 3.0) * 0.45 * lit;
+            // the rim glows where one looks towards the sun
+            cloudCol += vec3(1.0, 0.92, 0.8) * pow(cosGamma, 12.0) * (1.0 - thick) * 0.5;
+            // far clouds take on the colour of the haze
+            cloudCol = mix(cloudCol, col, 0.6 * (1.0 - smoothstep(0.03, 0.25, d.y)));
+            col = mix(col, cloudCol, a * 0.96);
+        }
     }
     col *= sunDaylight(); // after the clouds, so the deck dims with the sky
     return applyNight(d, col, true);
@@ -1489,4 +1537,175 @@ void applyFlora(vec3 p, vec3 rd, vec3 ro, uint mId, bool useBaked, float shBaked
             }
         }
     }
+}
+
+// ---- the sea's surface -----------------------------------------------------
+// Both water paths (splat and SVO) call these, never a private copy.
+
+#ifdef VF_MOBILE
+const int kWaveCount = 9;
+const int kBedSpots = 1;
+#else
+const int kWaveCount = 22;
+const int kBedSpots = 3;
+#endif
+
+// How much of the water one pixel covers, metres, at distance t along rd.
+float waterFootprint(vec3 rd, float t)
+{
+    return t * 2.0 * pc.a.x / max(pc.a.w, 1.0) / sqrt(max(abs(rd.y), 0.03));
+}
+
+// The normal of the sea at xz: travelling waves from a long swell down to
+// ripples, with peaked crests, bent by slow noise so that no row repeats.
+// Waves too short for the pixel are left out of the normal and returned as
+// `roughness` (the variance of the slopes they would have had), which widens
+// the glitter and the reflection instead of shimmering.
+vec3 waterNormal(vec2 xz, float footprint, out float roughness)
+{
+    float t = pc.misc.y;
+    vec2 q = xz + 3.2 * (vec2(wnoise(xz * 0.071 + t * 0.021),
+                              wnoise(xz * 0.071 - t * 0.017 + 17.3)) - 0.5);
+    // gusts: patches of rougher and of calmer water
+    float gust = 0.55 + 0.9 * wnoise(xz * 0.045 + vec2(t * 0.06, t * 0.025));
+    vec2 slope = vec2(0.0);
+    roughness = 0.0004;
+    float len = 9.0;
+    for (int i = 0; i < kWaveCount; ++i) {
+        float h = fract(float(i) * 0.61803399 + 0.17);
+        // the swell holds its course; short waves run every which way
+        float spread = mix(0.5, 2.6, min(float(i) / 12.0, 1.0));
+        float angle = 1.22 + (h - 0.5) * 2.0 * spread;
+        vec2 d = vec2(cos(angle), sin(angle));
+        float k = 6.2831853 / len;
+        float phase = k * dot(d, q) + sqrt(9.81 * k) * t * 0.82 + h * 40.0;
+        float steep = (i < 3 ? 0.036 : 0.046) * (len < 1.2 ? gust : 1.0);
+        float seen = smoothstep(2.0, 5.0, len / max(footprint, 1e-4));
+        // peaked crests and broad troughs
+        float peak = exp(sin(phase) - 1.0) * 2.0;
+        slope += d * (steep * seen * peak * cos(phase));
+        roughness += 0.5 * steep * steep * (1.0 - seen * seen);
+        len *= 0.81;
+    }
+    return normalize(vec3(-slope.x, 1.0, -slope.y));
+}
+
+// Where the open sea melts into the sky: 0 near, 1 at the horizon. post.comp
+// has the same two lines (its sky gain must follow the same haze).
+float seaHaze(vec3 rd, float t)
+{
+    return max(1.0 - smoothstep(0.0, 0.03, -rd.y), smoothstep(80.0, 500.0, t));
+}
+
+// The sky as the water mirrors it, blurred by the waves not resolved.
+vec3 waterSky(vec3 R, float roughness)
+{
+    R.y = abs(R.y) + 0.6 * sqrt(roughness);
+    return skyColor(normalize(R));
+}
+
+// The sun (or the moon) broken into glitter on the facets that mirror it.
+vec3 waterGlitter(vec3 rd, vec3 n, float roughness, vec3 toLight, vec3 light)
+{
+    vec3 h = normalize(toLight - rd);
+    if (h.y <= 0.05 || toLight.y <= -0.02)
+        return vec3(0.0);
+    vec2 off = h.xz / h.y - n.xz / n.y;
+    float var = roughness + 0.0012;
+    float d = exp(-dot(off, off) / (2.0 * var)) / (6.2831853 * var);
+    float f = 0.02 + 0.98 * pow(1.0 - max(dot(h, -rd), 0.0), 5.0);
+    return light * min(f * d / (4.0 * max(dot(-rd, n), 0.12)), 14.0);
+}
+
+// The height texture holds the world only and repeats its rim outwards. Past
+// (and just before) the rim the sea is taken to get deeper, or every shoal on
+// the rim would run on to the horizon, surf and all. Returns metres inwards.
+float seaOffshore(vec2 xz)
+{
+    return max(max(abs(xz.x), abs(xz.y)) - 0.5 * pc.b.x + 6.0, 0.0);
+}
+
+// The bed comes in voxel steps: away from the water's edge its depth is taken
+// as the average over a metre.
+float seaDepth(vec2 xz)
+{
+    float here = max(kWaterLevel - heightAt(xz), 0.0);
+    float around = max(kWaterLevel - smoothBedAt(xz), 0.0);
+    float depth = mix(here, around, smoothstep(0.0, 0.08, here));
+    return depth + seaOffshore(xz) * 0.22;
+}
+
+vec2 seaSurf(vec2 xz, float depth)
+{
+    float shore = 1.0 - smoothstep(0.0, 5.0, seaOffshore(xz));
+    return shore > 0.0 ? breakers(xz, depth) * shore : vec2(0.0);
+}
+
+// The water seen from above at `pw`: `reflected` is what the surface mirrors
+// (the sky, or what the backend's reflection ray hit). The bed is drawn here,
+// seen through the water along the refracted ray, so that the surface can be
+// opaque: half-transparent water disks that overlap would show as patches.
+vec3 seaColor(vec3 rd, vec3 pw, float tWater, vec3 n, float roughness, vec3 reflected,
+              float footprint)
+{
+    float depth = seaDepth(pw.xz);
+    vec3 down = refract(rd, n, 0.75);
+    down.y = min(down.y, -0.25);
+    // the bed under the bent ray (its depth is taken twice: it slopes)
+    float reach = depth / -down.y;
+    float bedDepth = seaDepth(pw.xz + down.xz * reach);
+    reach = 0.5 * (reach + bedDepth / -down.y);
+    vec3 bedAt = vec3(pw.x + down.x * reach, kWaterLevel - bedDepth, pw.z + down.z * reach);
+
+    float day = sunFade() * max(kSunDir.y, 0.0);
+    vec3 skyFill = skyIrradiance(vec3(0.0, 1.0, 0.0));
+    // red goes first, then green, so shallows are turquoise and depths blue
+    vec3 through = exp(-(reach + bedDepth * 0.7) * vec3(0.62, 0.17, 0.13));
+    // what the water itself sends back, lit from above
+    vec3 body = vec3(0.010, 0.085, 0.105) * (sunCol() * (0.25 + 0.9 * day) + skyFill * 0.8);
+    // looking into a wave against the sun lights it from within
+    body += sunCol() * vec3(0.01, 0.10, 0.08) * pow(max(dot(rd, kSunDir), 0.0), 3.0) *
+            (1.0 - n.y) * 6.0;
+    vec3 col = body * (1.0 - through);
+    if (through.g > 0.03) {
+        // the bed's materials lie in squares: blend those of a few spots
+        vec3 alb = vec3(0.0);
+        float turn = 6.2831853 * wnoise(bedAt.xz * 1.9);
+        for (int i = 0; i < kBedSpots; ++i) {
+            float a = turn + float(i) * 6.2831853 / float(kBedSpots);
+            vec2 at = bedAt.xz + (0.35 + 0.4 * float(i)) * vec2(cos(a), sin(a));
+            uint mId = heightMatNearest(at);
+            alb += detailAlbedo(kPalette[mId], bedAt, vec3(0.0, 1.0, 0.0), mId) /
+                   float(kBedSpots);
+        }
+        float web = causticAt(bedAt.xz, pc.misc.y) * (1.0 - smoothstep(0.03, 0.12, footprint)) *
+                    smoothstep(0.02, 0.25, bedDepth) * exp(-bedDepth * 0.8);
+        col += alb * through * (sunCol() * day * (0.85 + 1.0 * web) + skyFill * 0.45);
+    }
+
+    float facing = max(dot(-rd, n), 0.0);
+    float fres = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+    fres = mix(fres, min(fres, 0.55), min(roughness * 18.0, 1.0)); // rough water mirrors less
+    col = mix(col, reflected, fres);
+    col += waterGlitter(rd, n, roughness, kSunDir, sunCol());
+    col += waterGlitter(rd, n, roughness, moonDir(), vec3(0.10, 0.13, 0.20) * nightFactor());
+
+    // surf and the swash along the shore
+    vec2 surf = seaSurf(pw.xz, depth);
+    col *= 1.0 - 0.22 * surf.y;
+    vec3 foam = skyFill * 0.55 + sunCol() * (0.18 + 0.55 * day);
+    foam *= 0.82 + 0.3 * wnoise(pw.xz * 14.0 + pc.misc.y * 0.4);
+    col = mix(col, foam, surf.x * 0.9);
+
+    return mix(col, fogColor(rd, pw), 1.0 - exp(-tWater * 0.0025));
+}
+
+// The water surface is opaque but for the last centimetres at its edge:
+// half-transparent disks overlap and would show as patches.
+float seaAlpha(vec2 xz)
+{
+    if (kWaterLevel - heightAt(xz) > 0.15)
+        return 1.0;
+    float depth = seaDepth(xz);
+    return max(smoothstep(0.0, 0.035, depth), seaSurf(xz, depth).x * 0.95);
 }

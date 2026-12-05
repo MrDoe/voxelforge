@@ -91,10 +91,10 @@ void main()
 
     vec4 gp = imageLoad(uGPos, pix);
     vec3 worldPos = gp.xyz;
-    float hitType = gp.w; // 0 sky, 1 solid, 2 water
+    float hitType = gp.w; // 0 sky, 1 solid, 2 water, 3 tree card
 
     vec3 baseCol = imageLoad(uScene, pix).rgb;
-    if (hitType < 0.5) {
+    if (hitType < 0.5 || hitType > 2.5) { // sky, or a tree's leaf card
         imageStore(uOut, pix, vec4(baseCol, 1.0));
         return;
     }

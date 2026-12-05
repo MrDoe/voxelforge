@@ -24,6 +24,8 @@
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 layout(set = 0, binding = 13, rgba16f) uniform highp image2D uOutHdr;
+// the G-buffer position: written only where a tree card covers the pixel
+layout(set = 0, binding = 14, rgba16f) uniform writeonly highp image2D uOutGPos;
 layout(set = 0, binding = 40, rgba16f) uniform readonly highp image2D uAccA;
 layout(set = 0, binding = 41, rgba16f) uniform readonly highp image2D uAccB;
 layout(set = 0, binding = 42, rgba16f) uniform readonly highp image2D uAccC;
@@ -173,4 +175,9 @@ void main()
     const float coverage = 1.0 - exp(-sumA);
     const vec3 before = imageLoad(uOutHdr, pix).rgb;
     imageStore(uOutHdr, pix, vec4(mix(before, furCol, coverage), 1.0));
+    // A tree card is solid, so the later passes must see the leaf and not what
+    // stands behind it (sky gain, occlusion, fog, TAA). Hit type 3: a leaf,
+    // which gets no screen-space occlusion or reflection of its own.
+    if (B.w > 3.0)
+        imageStore(uOutGPos, pix, vec4(pAvg, 3.0));
 }

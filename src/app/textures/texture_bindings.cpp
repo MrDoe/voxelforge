@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
+#include <cstdlib>
 
 #include "voxel/heightmap.hpp"
 
@@ -141,10 +143,11 @@ bool App::rebuildGrassCards()
 {
     const auto wind = vf::voxel::worldfile::loadWindTuning(m_manifestPath);
     m_furPass.setWind(wind.strength, wind.headingDeg);
+    loadTreeCards(); // the trees keep their leaves with the grass switched off
     m_grassCardsOn = (m_renderFlags & (1 << 13)) != 0;
     if (!m_grassCardsOn) {
         m_grassCardsCache.clear();
-        m_furPass.setGrassCards({});
+        m_furPass.setGrassCards({}, m_treeCards);
         return true;
     }
     const auto t0 = std::chrono::steady_clock::now();
@@ -156,7 +159,30 @@ bool App::rebuildGrassCards()
         std::chrono::steady_clock::now() - t0).count());
     spdlog::info("foliage cards: full rebuild {} cards ({:.1f} ms) from live ground",
                  m_grassCardsCache.size(), ms);
-    return m_furPass.setGrassCards(m_grassCardsCache);
+    return m_furPass.setGrassCards(m_grassCardsCache, m_treeCards);
+}
+
+// The scenery's "treeCards" file: leaf cards written by its tree tool.
+void App::loadTreeCards()
+{
+    m_treeCards.clear();
+    const char* off = getenv("VF_TEXTURES");
+    const auto table = vf::voxel::worldfile::loadTreeCardTable(m_manifestPath);
+    if (table.file.empty() || (off && std::atoi(off) == 0))
+        return;
+    const size_t slash = m_manifestPath.find_last_of("/\\");
+    const std::string path = (slash == std::string::npos ? std::string()
+                                  : m_manifestPath.substr(0, slash + 1)) + table.file;
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    const std::streamoff size = in ? std::streamoff(in.tellg()) : -1;
+    if (size <= 0 || size % std::streamoff(sizeof(voxel::GrassCard)) != 0) {
+        spdlog::warn("tree cards: cannot read '{}'", path);
+        return;
+    }
+    m_treeCards.resize(size_t(size) / sizeof(voxel::GrassCard));
+    in.seekg(0);
+    in.read(reinterpret_cast<char*>(m_treeCards.data()), size);
+    spdlog::info("tree cards: {} from '{}'", m_treeCards.size(), path);
 }
 
 bool App::rebuildGrassCardsRegion(float x0, float z0, float x1, float z1)
@@ -191,7 +217,7 @@ bool App::rebuildGrassCardsRegion(float x0, float z0, float x1, float z1)
     spdlog::info("foliage cards: region ({:.1f},{:.1f})-({:.1f},{:.1f}) "
                  "{} removed, {} added, {} total ({:.2f} ms)",
                  x0, z0, x1, z1, removed, added.size(), m_grassCardsCache.size(), ms);
-    return m_furPass.setGrassCards(m_grassCardsCache);
+    return m_furPass.setGrassCards(m_grassCardsCache, m_treeCards);
 }
 
 void App::rescanTextureFiles()

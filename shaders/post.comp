@@ -212,8 +212,22 @@ void main()
     // default 1.0 is IEEE-exact: an absent field, every other scenery and the
     // whole pre-feature history stay bit-identical. localToneGain still reads
     // the unscaled HDR below - this is a grade, not a re-light.
-    if (hitType < 0.5)
-        hdr *= max(pc.skyGain.x, 0.0);
+    if (hitType < 0.5) {
+        float gain = max(pc.skyGain.x, 0.0);
+        // The sea past the world's edge is painted as background too, but it
+        // is water: it takes the gain only as far as it melts into the sky.
+        // (common_base.glsl: kWaterLevel and seaHaze)
+        const float kSeaY = -0.9;
+        vec2 ndc = (vec2(pix) + 0.5) / vec2(ext) * 2.0 - 1.0;
+        vec3 ray = normalize(pc.camFwd.xyz + ndc.x * pc.a.x * pc.a.y * pc.camRight.xyz -
+                             ndc.y * pc.a.x * pc.camUp.xyz);
+        if ((gRenderFlags & 8) != 0 && ray.y < 0.0 && pc.camPos.y > kSeaY) {
+            float t = (pc.camPos.y - kSeaY) / -ray.y;
+            float haze = max(1.0 - smoothstep(0.0, 0.03, -ray.y), smoothstep(80.0, 500.0, t));
+            gain = mix(1.0, gain, haze);
+        }
+        hdr *= gain;
+    }
 
     // The meter returns LOG2 stops, so exp2 turns it into the linear multiplier
     // the scene-referred tone map wants. Applying it where the manual exposure

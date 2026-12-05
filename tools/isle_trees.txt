@@ -1,5 +1,7 @@
 # The island's trees: layer x z kind height crownRadius seed (metres).
-# Grown by tools/isle_trees.py with tools/tree_gen.cpp.
+# Built by tools/isle_trees.py. Kinds: palm = date palm; great = the tall,
+# open broadleaf; dead = bare snag; any other kind lower than 5.1 m grows as
+# an olive, taller as a dense broadleaf.
 isle_forest -31.35 -6.65 alder 4.00 1.00 1
 isle_forest -23.65 -10.25 alder 3.40 1.03 2
 isle_forest -22.75 0.45 beech 5.60 1.51 3
@@ -25,7 +27,7 @@ isle_jungle -27.65 5.75 banyan 5.10 1.80 22
 isle_jungle -24.35 10.15 oak 5.00 1.26 23
 isle_jungle -20.55 12.15 alder 3.80 1.20 24
 isle_jungle -19.15 -13.55 oak 4.50 1.30 25
-isle_jungle -11.15 -16.35 birch 4.90 0.99 26
+isle_jungle -11.15 -16.35 birch 4.00 1.70 26
 isle_jungle -10.65 3.15 oak 4.40 1.22 27
 isle_jungle -2.55 -10.45 birch 5.20 1.08 28
 isle_jungle -1.95 -4.95 alder 3.90 1.08 29
@@ -45,7 +47,28 @@ isle_jungle 23.95 -19.15 oak 3.50 1.20 42
 isle_jungle 25.45 7.25 beech 6.00 1.52 43
 # dapple band SW of the barn (2026-12-04 barn look-match): canopies here throw
 # leaf-shadow dapple onto the sun-facing gable (sun azim 238, shadow runs +X/+Z).
-isle_forest -13.2 -7.4 beech 6.20 2.40 101
+isle_forest -13.2 -7.4 beech 6.20 2.20 101
 isle_forest -14.4 -4.8 oak 6.40 2.80 102
 isle_forest -15.6 0.2 oak 6.00 2.40 103
 isle_forest -15.2 -2.2 oak 6.00 2.40 104
+# The date palms stand where the coconut palms stood (isle_nature.lay_palms).
+isle_palms -20.29 -13.73 palm 5.20 2.90 200
+isle_palms 23.45 -11.12 palm 4.70 2.90 201
+isle_palms 11.17 -22.57 palm 5.80 2.90 202
+isle_palms -19.00 -18.75 palm 6.00 2.90 203
+isle_palms 14.32 -19.63 palm 4.80 2.90 204
+isle_palms 16.21 -16.95 palm 5.60 2.90 205
+isle_palms 1.43 -22.89 palm 6.70 2.90 206
+isle_palms 8.48 -21.00 palm 4.90 2.90 207
+isle_palms 17.62 -17.90 palm 6.00 2.90 208
+isle_palms 19.78 -18.29 palm 6.10 2.90 209
+isle_palms 23.59 -14.20 palm 6.20 2.90 210
+isle_palms -10.92 -20.90 palm 4.90 2.90 211
+isle_palms 7.97 -23.32 palm 5.20 2.90 212
+isle_palms 3.61 -23.51 palm 6.70 2.90 213
+isle_palms -11.50 -13.80 palm 7.50 3.10 219
+isle_palms 11.00 8.20 palm 5.70 2.90 220
+isle_palms 17.50 8.00 palm 4.60 2.90 221
+isle_palms 12.00 -13.80 palm 5.10 2.90 222
+# the great broadleaf by the cottage path, where a palm stood
+isle_palms -9.50 -12.00 great 8.60 2.50 218

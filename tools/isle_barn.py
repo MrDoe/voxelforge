@@ -1124,9 +1124,11 @@ def bushes():
     return cells
 
 
-def tree():
+def tree(clumps_out=None):
     """A broad crown above and south-west of the front, high enough to stay out
-    of the picture: the low sun from there breaks into flecks on the wall."""
+    of the picture: the low sun from there breaks into flecks on the wall.
+    tools/isle_trees.py dresses it in leaf cards; it asks for the leaf clumps
+    as (centre, radius)."""
     rng = random.Random(23)
     cells = {}
 
@@ -1162,6 +1164,8 @@ def tree():
     for c in clumps:
         rx, ry = rng.uniform(0.2, 0.34), rng.uniform(0.12, 0.2)
         base = rng.choice(((66, 112, 44), (84, 132, 52), (104, 148, 58), (56, 96, 38)))
+        if clumps_out is not None:
+            clumps_out.append((c, rx))
         for dx in range(-4, 5):
             for dy in range(-3, 4):
                 for dz in range(-4, 5):

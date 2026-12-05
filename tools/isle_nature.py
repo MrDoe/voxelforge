@@ -52,6 +52,7 @@ SEED = 4041
 # MATERIAL (a tex override pointing at slot 15 is fine and unbound-safe).
 G_DARK, G_LIGHT, SOIL, SAND, ROCK, LROCK, WOOD, ROOF, FOLIAGE = 0, 1, 2, 3, 4, 5, 6, 7, 8
 EMBER, LAMP, SNOW, BARK, MOSS, THATCH, PLASTER = 10, 10, 16, 17, 18, 19, 20
+IRON = 45
 WHITEHOT = 10   # every intended emitter rides mat 10 (ember, slot unbound ->
                 # the record's own warm RGB shows; mat 15 would sample the
                 # gravel photo bound to slot 15 AND burn a light slot)
@@ -500,24 +501,40 @@ def lay_rocks():
 
 # The tower is built to be walked: sizes are in cells (0.1 m) unless noted.
 # The walking body is a 0.5 x 0.5 m box, 1.7 m tall, that climbs 0.45 m steps.
+#
+# Its proportions follow a reference picture. This file builds the voxel CORE
+# (walls, floors, stairs); tools/isle_lighthouse.py dresses it in the fine
+# masonry, gallery and lantern that one sees. That picture's viewpoint is, in
+# the world: --cam 27.05 2.9 -21.28 27.05 9.86 -4.95
 LH_HEIGHT = 120        # floor to lantern floor
-LH_R0, LH_R1 = 24, 16  # outer radius at the bottom and at the lantern floor
-LH_WALL = 3.5
+# (rows above the floor, radius of the FINISHED outer face): flared below
+LH_PROFILE = ((0, 31.0), (12, 28.3), (34, 25.1), (62, 23.0), (93, 21.25), (120, 20.6))
+LH_BANDS = (34, 62, 93, 120)   # top rows of stone, brick, stone, brick
+LH_SKIN = 1.5          # the core stays this far behind the finished face
+LH_WALL = 4.0          # finished face to the inside of the wall
 LH_POST = 2            # radius of the stair's centre post
 LH_PER_TURN = 14       # treads per revolution: 2.8 m of headroom
 LH_RISE = 2            # one tread climbs 0.2 m
 LH_START = math.radians(-30.0)   # first tread, a little round from the door
-LH_ROOM = 19           # lantern room outer radius
+LH_ROOM = 17           # lantern room outer radius
+LH_LANTERN_TOP = 35    # rows of the lantern's glazing above the lantern floor
 LH_LAMP_AT = (9, 18)   # lamp glass rows above the lantern floor
 LH_GEN_ANGLE = math.radians(126.0)
-LH_WINDOWS = (5, 19, 33, 47)      # beside these treads
+LH_GEN_R = 12.5
+LH_DOOR_X, LH_DOOR_HALF, LH_DOOR_TOP = -4, 5, 20   # the doorway on the south face
+# window slits: (angle, first row, last row)
+LH_WINDOWS = ((math.radians(-65.0), 34, 43), (math.radians(-58.0), 91, 101),
+              (math.radians(-155.0), 96, 105), (math.radians(75.0), 60, 69))
+LH_WINDOW_HALF = 1.8
 LH_WALL_LAMPS = (9, 27, 45)
+LH_STAIR_HALF = 8      # half width of the entrance stair
+LH_STAIR_TREAD = 3
 
 
 def lighthouse_frame():
     """Centre cell and floor cell of the tower, from the ground it stands on."""
     px, pz = HEADLAND
-    reach = LH_R0 * VOXEL
+    reach = 2.4
     ground = max(terrain(px + math.cos(a) * r, pz + math.sin(a) * r)
                  for a in [k * math.tau / 16 for k in range(16)]
                  for r in (0.0, reach * 0.5, reach))
@@ -526,8 +543,8 @@ def lighthouse_frame():
 
 
 def lighthouse_radius(i):
-    r = LH_R0 + (LH_R1 - LH_R0) * (i / float(LH_HEIGHT))
-    return int(round(r)) + int(1.6 * math.exp(-i / 30.0))
+    """Radius of the finished outer face `i` rows above the floor."""
+    return float(np.interp(i, [p[0] for p in LH_PROFILE], [p[1] for p in LH_PROFILE]))
 
 
 def lighthouse_tread(k):
@@ -536,15 +553,109 @@ def lighthouse_tread(k):
     return LH_START + k * step, step, LH_RISE * (k + 1)
 
 
+def lighthouse_steps():
+    """The entrance stair: (rows of the tread top relative to the floor, near
+    and far distance south of the axis, centre column relative to the axis).
+    It leans a little to one side on its way down."""
+    cx, F, cz = lighthouse_frame()
+    edge = int(round(lighthouse_radius(0)))
+    out = []
+    for step in range(30):
+        top = -LH_RISE * step
+        near = edge + (LH_STAIR_TREAD * step + 1 if step else -3)
+        far = edge + LH_STAIR_TREAD * (step + 1) + 1
+        mid = LH_DOOR_X - int(round(0.42 * step))
+        ground = cell(0.0, terrain((cx + mid) * VOXEL - HALF, (cz - far) * VOXEL - HALF), 0.0)[1]
+        if step > 2 and F + top <= ground:
+            break
+        out.append((top, near, far, mid))
+    return out
+
+
+def lighthouse_window(dx, dz, i, r):
+    return any(lo <= i <= hi and
+               abs(math.remainder(math.atan2(dz, dx) - a, math.tau)) * r <= LH_WINDOW_HALF
+               for a, lo, hi in LH_WINDOWS)
+
+
+def lighthouse_doorway(dx, dz, i):
+    return i <= LH_DOOR_TOP and abs(dx - LH_DOOR_X) <= LH_DOOR_HALF and dz < 0
+
+
+def lighthouse_knoll(L, cx, F, cz):
+    """Weathered bedrock over the knoll, and banked against the flanks of the
+    entrance stair; low enough to be walked over."""
+    crag, grey, earth = 35, 4, 2            # textured materials
+    steps = lighthouse_steps()
+    columns = {}                            # (dx, dz) -> (top row, material)
+
+    def ground_row(dx, dz):
+        return cell(0.0, terrain((cx + dx) * VOXEL - HALF, (cz + dz) * VOXEL - HALF), 0.0)[1]
+
+    def under_stair(dx, dz):
+        return dz < 0 and any(abs(dx - mid) <= LH_STAIR_HALF and -far - 1 <= dz <= -near + 1
+                              for _, near, far, mid in steps)
+
+    def raise_to(dx, dz, top, mat):
+        if not under_stair(dx, dz) and top > columns.get((dx, dz), (0, 0))[0]:
+            columns[(dx, dz)] = (top, mat)
+
+    def boulder(px, pz, a, b, rise, yaw, mat, base=None):
+        c, s = math.cos(yaw), math.sin(yaw)
+        n = int(max(a, b)) + 1
+        for dx in range(int(px) - n, int(px) + n + 1):
+            for dz in range(int(pz) - n, int(pz) + n + 1):
+                u, v = (dx - px) * c + (dz - pz) * s, -(dx - px) * s + (dz - pz) * c
+                q = (abs(u) / a) ** 2.6 + (abs(v) / b) ** 2.6
+                if q >= 1 or math.hypot(dx, dz) < lighthouse_radius(0) + 1:
+                    continue
+                crack = h3(dx, dz, 7, SEED) * 1.2
+                top = ground_row(dx, dz) if base is None else base
+                top += int(round(rise * (1 - q) ** 0.35 + 0.22 * u * rise / a + crack))
+                raise_to(dx, dz, top, mat)
+
+    k = 0
+    for i in range(-11, 12):
+        for j in range(-11, 12):
+            k += 1
+            px = i * 6.0 + (h3(k, 1, 3, SEED) - 0.5) * 6
+            pz = j * 6.0 + (h3(k, 2, 3, SEED) - 0.5) * 6
+            d = math.hypot(px, pz)
+            if not 32 < d < 68 or h3(k, 3, 3, SEED) < 0.12 + max(0.0, d - 54) * 0.05:
+                continue
+            pick = h3(k, 4, 3, SEED)
+            mat = crag if pick < 0.55 else grey if pick < 0.8 else earth
+            big = h3(k, 5, 3, SEED)
+            boulder(px, pz, 3.0 + 4.5 * big, 2.2 + 2.6 * h3(k, 6, 3, SEED),
+                    0.8 + 2.4 * big, h3(k, 7, 3, SEED) * math.pi, mat)
+    for step, (top, near, far, mid) in enumerate(steps):
+        for side in (-1, 1):
+            for n in range(2):
+                k += 1
+                if step < 2:
+                    continue
+                px = mid + side * (LH_STAIR_HALF + 2 + 3 * n)
+                pz = -(near + far) / 2
+                level = F + top - 4 - 2 * n - int(3 * h3(k, 8, 3, SEED))
+                if level - ground_row(int(px), int(pz)) < 1:
+                    continue
+                boulder(px, pz, 3.5 + 2 * h3(k, 9, 3, SEED), 3.0, 0.8, h3(k, 10, 3, SEED) - 0.5,
+                        crag if h3(k, 11, 3, SEED) < 0.6 else grey, base=level)
+    for (dx, dz), (top, mat) in columns.items():
+        low = ground_row(dx, dz) - 3
+        for y in range(low, top + 1):
+            moss = y == top and h3(dx // 3, dz // 3, 11, SEED) < 0.09
+            L.put(cx + dx, y, cz + dz, MOSS if moss else mat, (96, 92, 86), amp=12, s=400)
+
+
 def lay_lighthouse():
-    """Banded tower on a stone drum on the headland: an open door and entrance
+    """The core of a banded tower on the headland: an open door and entrance
     steps, a spiral stair round a centre post, and at the top a lantern room
     with open windows, the lamp in the middle and its generator beside it."""
     L = Layer("isle_lighthouse")
     cx, F, cz = lighthouse_frame()
     H = LH_HEIGHT
     treads = H // LH_RISE - 1
-    BAND = 30
 
     def disc(radius):
         n = int(math.ceil(radius))
@@ -561,54 +672,36 @@ def lay_lighthouse():
         return cell(0.0, terrain((cx + dx) * VOXEL - HALF, (cz + dz) * VOXEL - HALF), 0.0)[1]
 
     # stone drum from below the lowest ground up to the floor
-    for dx, dz, dd in disc(LH_R0 + 3):
+    for dx, dz, dd in disc(lighthouse_radius(0) + 0.5):
         for y in range(min(ground_row(dx, dz) - 4, F - 2), F - 1):
             L.put(cx + dx, y, cz + dz, ROCK if (y // 3) % 2 else LROCK,
                   (92, 88, 82) if (y // 3) % 2 else (124, 120, 112), amp=13, s=1)
-    for dx, dz, dd in disc(lighthouse_radius(0)):
+    for dx, dz, dd in disc(lighthouse_radius(0) - LH_SKIN):
         for y in (F - 1, F):
             L.put(cx + dx, y, cz + dz, LROCK, (128, 126, 118), amp=9, s=2)
 
     # walls, with the open doorway on the south face and small windows
-    windows = []
-    for k in LH_WINDOWS:
-        a, step, top = lighthouse_tread(k)
-        windows.append((a + 0.5 * step, top + 9, top + 15))
     for i in range(1, H - 1):
         r = lighthouse_radius(i)
-        band = (i // BAND) % 2
-        col = PLASTER if band == 0 else ROOF
-        rgb = (244, 240, 232) if band == 0 else (96, 44, 40)
-        for dx, dz, dd in disc(r):
+        stone = sum(i >= top for top in LH_BANDS) % 2 == 0
+        col = LROCK if stone else ROOF
+        rgb = (140, 134, 122) if stone else (96, 44, 40)
+        for dx, dz, dd in disc(r - LH_SKIN):
             if dd <= r - LH_WALL:
                 continue
-            if i <= 22 and abs(dx) <= 5 and dz < 0:
+            if lighthouse_doorway(dx, dz, i) or lighthouse_window(dx, dz, i, r):
                 continue
-            if any(lo <= i <= hi and abs(math.remainder(math.atan2(dz, dx) - a, math.tau)) * r <= 2.2
-                   for a, lo, hi in windows):
-                continue
-            L.put(cx + dx, F + i, cz + dz, col, rgb, amp=6 if band == 0 else 9, s=10 + i)
-    # door frame and lintel, following the wall's taper
-    for i in range(1, 25):
-        r = lighthouse_radius(i)
-        for dx in (-6, 6):
-            for dz in (-r - 1, -r):
-                L.put(cx + dx, F + i, cz + dz, WOOD, (78, 56, 38), tex=T_BARK, s=60 + i)
-    for dx in range(-6, 7):
-        r = lighthouse_radius(24)
-        for dz in (-r - 1, -r):
-            L.put(cx + dx, F + 24, cz + dz, WOOD, (78, 56, 38), s=61)
-    # entrance steps down to the ground
-    edge = lighthouse_radius(0)
-    for step in range(24):
-        top = F - LH_RISE * step
-        near = -edge - 3 * step
-        if step and top <= ground_row(0, near - 1):
-            break
-        for dx in range(-7, 8):
-            for dz in range(near - 3, near + (1 if step == 0 else 0)):
-                for y in range(min(ground_row(dx, dz) - 2, top - 1), top + 1):
+            L.put(cx + dx, F + i, cz + dz, col, rgb, amp=9, s=10 + i)
+    # entrance steps down to the ground, under their stone dressing
+    for step, (top, near, far, mid) in enumerate(lighthouse_steps()):
+        # well inside the stone treads, or its voxels would show through
+        for dx in range(mid - LH_STAIR_HALF + 2, mid + LH_STAIR_HALF - 1):
+            for dz in range(-far + 2, -near + 1):
+                low = min(ground_row(dx, dz) - 2, F + top - 3)
+                for y in range(low, F + top - 1):
                     L.put(cx + dx, y, cz + dz, LROCK, (136, 132, 122), amp=10, s=70 + step)
+
+    lighthouse_knoll(L, cx, F, cz)
 
     # centre post and the stair
     for dx, dz, dd in disc(LH_POST):
@@ -629,39 +722,29 @@ def lay_lighthouse():
     first_open = (H - 1 - 17) // LH_RISE - 3
     a0 = lighthouse_tread(first_open)[0]
     a1 = lighthouse_tread(treads - 1)[0] + lighthouse_tread(0)[1]
-    inner = lighthouse_radius(H) - LH_WALL
-    for dx, dz, dd in disc(LH_ROOM):
-        if LH_POST < dd <= inner + 0.5 and swept(dx, dz, a0, (a1 - a0) % math.tau):
+    hole = min(lighthouse_radius(H) - LH_WALL + 0.5, LH_ROOM - 1.5)
+    for dx, dz, dd in disc(lighthouse_radius(H) - LH_SKIN):
+        if LH_POST < dd <= hole and swept(dx, dz, a0, (a1 - a0) % math.tau):
             continue
         for y in (H - 1, H):
             L.put(cx + dx, F + y, cz + dz, WOOD, (92, 68, 44), tex=T_BARK, amp=8, s=77)
-    # the gallery ledge and its railing, outside the lantern room
-    for dx, dz, dd in disc(LH_ROOM + 5):
-        if dd > LH_ROOM:
-            L.put(cx + dx, F + H - 1, cz + dz, ROOF, (58, 52, 48), amp=7, s=78)
-    for kk in range(24):
-        a = kk / 24.0 * math.tau
-        rx_ = int(round(math.cos(a) * (LH_ROOM + 4)))
-        rz_ = int(round(math.sin(a) * (LH_ROOM + 4)))
-        L.column(cx + rx_, F + H, cz + rz_, 8, WOOD, (66, 48, 34), s=90 + kk)
-    for dx, dz, dd in disc(LH_ROOM + 4.5):
-        if dd > LH_ROOM + 3.3:
-            L.put(cx + dx, F + H + 8, cz + dz, WOOD, (60, 44, 32), amp=7, s=120)
-    # lantern room: parapet, eight mullions, open windows, lintel and roof
-    for dx, dz, dd in disc(LH_ROOM):
-        if dd <= LH_ROOM - 1.5:
+    # the core of the gallery slab; its edge, corbels and railing are mesh
+    for dx, dz, dd in disc(25.5):
+        if dd > lighthouse_radius(H) - LH_SKIN:
+            for y in (H - 1, H):
+                L.put(cx + dx, F + y, cz + dz, LROCK, (140, 134, 122), amp=7, s=78)
+    # lantern room: parapet, open all round up to the lintel, and the roof
+    top = LH_LANTERN_TOP
+    for dx, dz, dd in disc(LH_ROOM - 0.6):
+        if dd <= LH_ROOM - 2.0:
             continue
-        post = any(abs(math.remainder(math.atan2(dz, dx) - n * math.tau / 8 - math.pi / 8,
-                                      math.tau)) * LH_ROOM <= 1.2 for n in range(8))
-        for y in range(1, 25):
-            if y <= 8 or y >= 23 or post:
-                L.put(cx + dx, F + H + y, cz + dz, ROOF, (52, 48, 46), amp=7, s=200 + y)
-    for i in range(14):
-        r = (LH_ROOM + 2) * (1.0 - i / 14.0)
+        for y in list(range(1, 9)) + [top - 1, top]:
+            L.put(cx + dx, F + H + y, cz + dz, IRON, (52, 48, 46), amp=7, s=200 + y)
+    for i in range(9):
+        r = (LH_ROOM - 0.8) * (1.0 - (i / 10.0) ** 2)
         for dx, dz, dd in disc(r):
-            if i == 0 or dd > r - 3.0:
-                L.put(cx + dx, F + H + 25 + i, cz + dz, ROOF, (150, 52, 40), amp=8, s=300 + i)
-    L.column(cx, F + H + 38, cz, 6, WOOD, (60, 50, 40), s=40)
+            if i >= 7 or dd > r - 3.0:
+                L.put(cx + dx, F + H + top + 1 + i, cz + dz, IRON, (60, 58, 52), amp=8, s=300 + i)
     # the lamp: pedestal, glass (dark until the game lights it), cap
     for dx, dz, dd in disc(3.6):
         for y in range(1, LH_LAMP_AT[0]):
@@ -673,8 +756,8 @@ def lay_lighthouse():
             for y in range(LH_LAMP_AT[1] + 1, LH_LAMP_AT[1] + 3):
                 L.put(cx + dx, F + H + y, cz + dz, ROOF, (40, 36, 34), amp=5, s=212)
     # the generator that feeds it, on the free part of the floor
-    gx = int(round(math.cos(LH_GEN_ANGLE) * 14.5))
-    gz = int(round(math.sin(LH_GEN_ANGLE) * 14.5))
+    gx = int(round(math.cos(LH_GEN_ANGLE) * LH_GEN_R))
+    gz = int(round(math.sin(LH_GEN_ANGLE) * LH_GEN_R))
     for dx in range(-2, 3):
         for dz in range(-2, 3):
             for y in range(1, 6):
@@ -726,115 +809,68 @@ def lighthouse_info():
     return {
         "centre": [w(cx), w(cz)], "floor": round(w(F) + 0.05, 2),
         "lantern_floor": round(w(F + H) + 0.05, 2),
-        "door": [w(cx), w(cz - lighthouse_radius(0))],
+        "door": [w(cx + LH_DOOR_X), w(cz - int(round(lighthouse_radius(0))))],
         "treads": walk,
         "landing": at(lighthouse_tread(treads)[0] + 0.5 * lighthouse_tread(0)[1], 7.5),
         "lamp": box(H + LH_LAMP_AT[0], H + LH_LAMP_AT[1], [w(cx), w(cz)], 0.42),
-        "generator": [at(LH_GEN_ANGLE, 14.5)[0], round(w(F + H + 4), 2), at(LH_GEN_ANGLE, 14.5)[1]],
+        "generator": [at(LH_GEN_ANGLE, LH_GEN_R)[0], round(w(F + H + 4), 2), at(LH_GEN_ANGLE, LH_GEN_R)[1]],
         "wall_lamps": lamps,
     }
 
 
-# The wind pump east of the centre: a braced timber tower with a gear housing
-# and tail vane on top. Its wheel is a micro object (tools/isle_micro.py) so it
-# can turn; WM_HUB is where its axle sits.
+# The wind pump east of the centre, after its reference picture: a timber
+# lattice tower on stone blocks with a rusty pipe up its middle. This file lays
+# only the stones; tools/isle_windpump.py builds the tower and the drive pipe as
+# fine meshes, and the wheel is a micro object (tools/isle_micro.py) so that it
+# can turn. The picture's viewpoint, in the world:
+# --cam 17.585 2.33 -9.68 17.585 5.77 -1.95
 WM_AT = (18.0, -2.0)
-WM_HEIGHT = 56          # cells to the platform
-WM_BASE, WM_TOP = 9, 3  # half width of the leg square at the ground and top
-WM_HUB_UP = 62          # axle height above the ground, cells
+WM_HUB_Y = 8.15         # the axle (world); the drive pipe and the wheel hang on it
+WM_HUB_UP = 6.04        # axle above the tower's base level, metres
+WM_PLATFORM = 5.42      # platform above the base level
+WM_BASE, WM_TOP = 0.80, 0.20    # half width of the leg square, metres
 WM_HUB_FRONT = 7.5      # the wheel's plane, cells south of the centre
 
 
 def windmill_frame():
+    """Centre cell (x, z) of the tower and the cell row of its base level."""
     px, pz = WM_AT
-    cx, gy, cz = cell(px, terrain(px, pz), pz)
-    return cx, gy, cz
+    cx, _, cz = cell(px, 0.0, pz)
+    return cx, cell(0.0, WM_HUB_Y - WM_HUB_UP, 0.0)[1], cz
+
+
+def windmill_axis():
+    cx, _, cz = windmill_frame()
+    return (cx + 0.5) * VOXEL - HALF, (cz + 0.5) * VOXEL - HALF
 
 
 def windmill_hub():
     """World position of the wheel's centre."""
-    cx, gy, cz = windmill_frame()
-    return [round((cx + 0.5) * VOXEL - HALF, 3), round((gy + WM_HUB_UP + 0.5) * VOXEL - HALF, 3),
-            round((cz + 0.5 - WM_HUB_FRONT) * VOXEL - HALF, 3)]
+    x, z = windmill_axis()
+    return [round(x, 3), WM_HUB_Y, round(z - WM_HUB_FRONT * VOXEL, 3)]
 
 
 def lay_windmill():
+    """Rough dark blocks under the four legs and under the pipe."""
     L = Layer("isle_windmill")
-    cx, gy, cz = windmill_frame()
-    TIMBER, BRACE = (124, 90, 58), (146, 110, 74)
+    cx, _, cz = windmill_frame()
+    crag = 35                               # a textured material
 
-    def ground(dx, dz):
-        return cell(0.0, terrain((cx + dx) * VOXEL - HALF, (cz + dz) * VOXEL - HALF), 0.0)[1]
+    def block(dx, dz, half, rise):
+        ground = cell(0.0, terrain((cx + dx) * VOXEL - HALF, (cz + dz) * VOXEL - HALF), 0.0)[1]
+        top = ground + 2 + rise             # (the heightmap reads 0.2 m low)
+        for ex in range(-half, half + 1):
+            for ez in range(-half, half + 1):
+                for y in range(ground - 4, top + 1):
+                    corner = abs(ex) == half and abs(ez) == half
+                    if not (corner and (y == top or h3(ex, y, ez, SEED) < 0.5)):
+                        L.put(cx + dx + ex, y, cz + dz + ez, crag, (74, 72, 70), amp=10, s=13)
 
-    def line(a, b, rgb, thick, s):
-        n = int(max(abs(b[i] - a[i]) for i in range(3))) + 1
-        for t in range(n + 1):
-            p = [a[i] + (b[i] - a[i]) * t / n for i in range(3)]
-            for ex in range(thick):
-                for ey in range(thick):
-                    for ez in range(thick):
-                        L.put(cx + int(round(p[0])) + ex, int(round(p[1])) + ey,
-                              cz + int(round(p[2])) + ez, WOOD, rgb, tex=T_BARK, amp=10, s=s)
-
-    def half(y):
-        return WM_BASE + (WM_TOP - WM_BASE) * (y - gy) / float(WM_HEIGHT)
-
-    top = gy + WM_HEIGHT
-    corners = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
-    for sx_, sz_ in corners:
-        foot = ground(sx_ * WM_BASE, sz_ * WM_BASE)
-        # stone footing, then the leg from it to the platform
-        for dx in range(-2, 3):
-            for dz in range(-2, 3):
-                for y in range(foot - 4, foot + 3):
-                    L.put(cx + sx_ * WM_BASE + dx, y, cz + sz_ * WM_BASE + dz, LROCK,
-                          (128, 126, 118), amp=12, s=1)
-        line((sx_ * WM_BASE, min(foot, gy), sz_ * WM_BASE), (sx_ * WM_TOP, top, sz_ * WM_TOP),
-             TIMBER, 2, 2)
-    levels = [gy + h for h in (15, 29, 43, WM_HEIGHT)]
-    for y in levels:
-        h = half(y)
-        for n in range(4):
-            a, b = corners[n], corners[(n + 1) % 4]
-            line((a[0] * h, y, a[1] * h), (b[0] * h, y, b[1] * h), BRACE, 2, 3)
-    for y0, y1 in zip(levels, levels[1:]):
-        h0, h1 = half(y0), half(y1)
-        for n in range(4):
-            a, b = corners[n], corners[(n + 1) % 4]
-            line((a[0] * h0, y0, a[1] * h0), (b[0] * h1, y1, b[1] * h1), BRACE, 1, 4)
-            line((b[0] * h0, y0, b[1] * h0), (a[0] * h1, y1, a[1] * h1), BRACE, 1, 5)
-    # platform, gear housing, axle and tail vane
-    for dx in range(-5, 7):
-        for dz in range(-5, 7):
-            L.put(cx + dx, top + 1, cz + dz, WOOD, (96, 70, 46), tex=T_BARK, amp=8, s=6)
-    hub = gy + WM_HUB_UP
-    for dx in range(-3, 4):
-        for dz in range(-4, 5):
-            for y in range(top + 2, hub + 4):
-                L.put(cx + dx, y, cz + dz, WOOD, (112, 80, 52), tex=T_BARK, amp=10, s=7)
-        for dz in range(-5, 6):
-            L.put(cx + dx, hub + 4, cz + dz, ROOF, (150, 52, 40), amp=8, s=8)
-    for dz in range(-6, -4):
-        for dx in (-1, 0, 1):
-            for y in (hub - 1, hub, hub + 1):
-                L.put(cx + dx, y, cz + dz, ROCK, (52, 50, 50), amp=5, s=9)
-    line((0, hub, 5), (0, hub, 21), TIMBER, 2, 10)
-    for dz in range(15, 25):
-        reach = 3 + (dz - 15) // 2
-        for y in range(hub - reach, hub + reach + 1):
-            for dx in (0, 1):
-                L.put(cx + dx, y, cz + dz, ROOF, (168, 58, 44), amp=9, s=11)
-    # drive shaft down to the gearbox the player repairs
-    for y in range(gy + 6, top + 2):
-        for dx in (0, 1):
-            for dz in (0, 1):
-                L.put(cx + dx, y, cz + dz, ROCK, (60, 58, 58), amp=5, s=12)
-    for dx in range(-3, 4):
-        for dz in range(-3, 4):
-            for y in range(ground(dx, dz) - 2, gy + 7):
-                slot = dz == -3 and abs(dx) <= 1 and gy + 2 <= y <= gy + 4
-                L.put(cx + dx, y, cz + dz, ROCK if slot else LROCK,
-                      (30, 28, 28) if slot else (112, 116, 120), amp=7, s=13)
+    reach = int(round(WM_BASE / VOXEL))
+    for sx_ in (-1, 1):
+        for sz_ in (-1, 1):
+            block(sx_ * reach, sz_ * reach, 3, 4)
+    block(0, 0, 4, 6)
     return L
 
 

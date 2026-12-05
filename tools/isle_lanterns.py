@@ -31,7 +31,9 @@ def cell_of(metres):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--scenery", default=os.path.join(ROOT, "scenery", "LighthouseIsle"))
-    scenery = os.path.abspath(ap.parse_args().scenery)
+    ap.add_argument("--only", help="change this layer alone, not the iron's picture or world.json")
+    args = ap.parse_args()
+    scenery = os.path.abspath(args.scenery)
 
     def load_json(name):
         with open(os.path.join(scenery, name), encoding="utf-8") as fh:
@@ -44,6 +46,7 @@ def main():
               for l in json.loads(manifest_text)["layers"]
               if l.get("enabled", True) and not l["file"].startswith("micro/")
               and l["name"] != "landscape" and l.get("pos", [0, 0, 0]) == [0, 0, 0]}
+    keep = args.only or None
     changed = set()
     for region in load_json("game.json")["regions"]:
         lit = region["lit"]
@@ -77,7 +80,10 @@ def main():
             print("%s: lantern in %s at %.2f %.2f %.2f"
                   % (region["id"], name, world(x) + 0.05, world(y) + 0.05, world(z) + 0.05))
     for name in sorted(changed):
-        write_layer(scenery, name, layers[name])
+        if keep in (None, name):
+            write_layer(scenery, name, layers[name])
+    if keep:
+        return
     iron = Image.open(os.path.join(scenery, IRON_FROM)).convert("L")
     iron.point(lambda v: int(v * 0.42) + 6).convert("RGB").save(os.path.join(scenery, IRON_TO))
     # the writer rewrites the manifest in its own layout: put it back, with the

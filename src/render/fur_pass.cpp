@@ -236,7 +236,8 @@ bool FurPass::setObjects(const std::vector<voxel::FurObject>& objects)
     return true;
 }
 
-bool FurPass::setGrassCards(const std::vector<voxel::GrassCard>& cards)
+bool FurPass::setGrassCards(const std::vector<voxel::GrassCard>& grass,
+                            const std::vector<voxel::GrassCard>& leaves)
 {
     if (!m_ctx)
         return false;
@@ -248,8 +249,9 @@ bool FurPass::setGrassCards(const std::vector<voxel::GrassCard>& cards)
     // SIGSEGV'd; see quirk 83d662a1.)
     vkDeviceWaitIdle(m_ctx->device());
 
-    const size_t bytes = cards.size() * sizeof(voxel::GrassCard);
-    m_grassCount = cards.size();
+    const size_t bytes = (grass.size() + leaves.size()) * sizeof(voxel::GrassCard);
+    m_grassCount = grass.size();
+    m_leafCount = leaves.size();
 
     if (bytes == 0) {
         destroySsbo(m_grassCards);
@@ -275,7 +277,12 @@ bool FurPass::setGrassCards(const std::vector<voxel::GrassCard>& cards)
         vmaDestroyBuffer(m_ctx->allocator(), newBuf, newAlloc);
         return false;
     }
-    std::memcpy(staging.mapped, cards.data(), bytes);
+    const size_t grassBytes = grass.size() * sizeof(voxel::GrassCard);
+    if (grassBytes != 0)
+        std::memcpy(staging.mapped, grass.data(), grassBytes);
+    if (bytes != grassBytes)
+        std::memcpy(static_cast<char*>(staging.mapped) + grassBytes, leaves.data(),
+                    bytes - grassBytes);
     const bool ok = m_ctx->immediateSubmit([&](VkCommandBuffer cmd) {
         VkBufferCopy c { 0, 0, bytes };
         vkCmdCopyBuffer(cmd, staging.buf, newBuf, 1, &c);
@@ -298,8 +305,8 @@ bool FurPass::setGrassCards(const std::vector<voxel::GrassCard>& cards)
     m_grassCards.alloc = newAlloc;
     m_grassCards.bytes = bytes;
 
-    spdlog::info("fur: {} ground foliage cards, {:.1f} KB gpu",
-                 m_grassCount, double(m_grassCards.bytes) / 1024.0);
+    spdlog::info("fur: {} ground foliage cards, {} leaf cards, {:.1f} KB gpu",
+                 m_grassCount, m_leafCount, double(m_grassCards.bytes) / 1024.0);
     return true;
 }
 
@@ -738,6 +745,79 @@ bool FurPass::init(const Context& ctx)
         }
     }
 
+    // ---- the tree leaf-card pipeline: opaque, depth tested ----------------
+    {
+        VkShaderModule lvs = VK_NULL_HANDLE, lfs = VK_NULL_HANDLE;
+        if (!makeModule("leaf.vert.spv", &lvs) || !makeModule("leaf.frag.spv", &lfs)) {
+            spdlog::critical("fur: leaf shader load failed");
+            return false;
+        }
+        VkPipelineShaderStageCreateInfo st[2] = {};
+        st[0] = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO };
+        st[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+        st[0].module = lvs;
+        st[0].pName = "main";
+        st[1] = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO };
+        st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        st[1].module = lfs;
+        st[1].pName = "main";
+        VkPipelineVertexInputStateCreateInfo vi { VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
+        VkPipelineInputAssemblyStateCreateInfo ia { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
+        ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+        VkPipelineViewportStateCreateInfo vp { VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO };
+        vp.viewportCount = 1;
+        vp.scissorCount = 1;
+        VkPipelineRasterizationStateCreateInfo rs { VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO };
+        rs.polygonMode = VK_POLYGON_MODE_FILL;
+        rs.cullMode = VK_CULL_MODE_NONE;
+        rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        rs.lineWidth = 1.0f;
+        VkPipelineMultisampleStateCreateInfo ms { VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO };
+        ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+        VkPipelineDepthStencilStateCreateInfo ds { VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
+        ds.depthTestEnable = VK_TRUE;
+        ds.depthWriteEnable = VK_TRUE;
+        ds.depthCompareOp = VK_COMPARE_OP_LESS;
+        const VkFormat accFmt = VK_FORMAT_R16G16B16A16_SFLOAT;
+        VkPipelineRenderingCreateInfo prc { VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
+        VkFormat fmts[kAccCount] = { accFmt, accFmt, accFmt, accFmt, accFmt };
+        prc.colorAttachmentCount = kAccCount;
+        prc.pColorAttachmentFormats = fmts;
+        prc.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT;
+        VkPipelineColorBlendAttachmentState cba[kAccCount] = {};
+        for (int i = 0; i < kAccCount; ++i)
+            cba[i].colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                                    VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+        VkPipelineColorBlendStateCreateInfo cb { VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
+        cb.attachmentCount = kAccCount;
+        cb.pAttachments = cba;
+        VkDynamicState dyn[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
+        VkPipelineDynamicStateCreateInfo dy { VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO };
+        dy.dynamicStateCount = 2;
+        dy.pDynamicStates = dyn;
+        VkGraphicsPipelineCreateInfo gpi { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO };
+        gpi.pNext = &prc;
+        gpi.stageCount = 2;
+        gpi.pStages = st;
+        gpi.pVertexInputState = &vi;
+        gpi.pInputAssemblyState = &ia;
+        gpi.pViewportState = &vp;
+        gpi.pRasterizationState = &rs;
+        gpi.pMultisampleState = &ms;
+        gpi.pDepthStencilState = &ds;
+        gpi.pColorBlendState = &cb;
+        gpi.pDynamicState = &dy;
+        gpi.layout = m_layout;
+        const VkResult r = vkCreateGraphicsPipelines(dev, m_ctx->pipelineCache(), 1, &gpi,
+                                                     nullptr, &m_leafPipe);
+        vkDestroyShaderModule(dev, lvs, nullptr);
+        vkDestroyShaderModule(dev, lfs, nullptr);
+        if (r != VK_SUCCESS) {
+            spdlog::critical("fur: leaf pipeline failed ({})", int(r));
+            return false;
+        }
+    }
+
     // ---- the composite pipeline: sums -> the lit pixel --------------------
     {
         VkComputePipelineCreateInfo cpi { VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
@@ -829,6 +909,14 @@ bool FurPass::ensureAccumulators(uint32_t w, uint32_t h)
             return false;
         }
     }
+    destroyImage3D(*m_ctx, m_leafDepth);
+    m_leafDepth = makeImage2D(*m_ctx, w, h, VK_FORMAT_D32_SFLOAT,
+                              VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+                              VK_IMAGE_ASPECT_DEPTH_BIT);
+    if (!m_leafDepth.img) {
+        spdlog::critical("fur: leaf depth image {}x{} failed", w, h);
+        return false;
+    }
     m_accExtent = { w, h };
     // Leave them in GENERAL once, here, so the per-frame path never has to
     // pretend the contents are undefined: the render pass CLEARS them anyway,
@@ -841,6 +929,12 @@ bool FurPass::ensureAccumulators(uint32_t w, uint32_t h)
                                 VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
                                 VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                                 VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+        vf::transitionImage(cmd, m_leafDepth.img, VK_IMAGE_ASPECT_DEPTH_BIT,
+                            VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                            VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+                            VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                                VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                            VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
     });
     return true;
 }
@@ -949,7 +1043,8 @@ void FurPass::record(VkCommandBuffer cmd, const RaymarchPush& push)
     // byte-identical to the frame without it.
     const bool hasFur = m_coats && m_objectCount != 0 && m_cardCount != 0;
     const bool hasGrassCards = m_grassCount != 0 && m_grassDrawPipe != VK_NULL_HANDLE;
-    if ((!hasFur && !hasGrassCards) || !m_compPipe || !m_set)
+    const bool hasLeaves = m_leafCount != 0 && m_leafPipe != VK_NULL_HANDLE;
+    if ((!hasFur && !hasGrassCards && !hasLeaves) || !m_compPipe || !m_set)
         return;
     if (!m_acc[0].img)
         return;
@@ -1030,7 +1125,7 @@ void FurPass::record(VkCommandBuffer cmd, const RaymarchPush& push)
                 rectMaxY = std::max(rectMaxY, sy + 16);
             }
         }
-        if (rectMaxX <= rectMinX || rectMaxY <= rectMinY || hasGrassCards) {
+        if (rectMaxX <= rectMinX || rectMaxY <= rectMinY || hasGrassCards || hasLeaves) {
             // Ground grass covers the whole world, so when it is present the
             // render area (and the composite) must be the full frame - the
             // alpaca's small screen bounds would otherwise clip every blade.
@@ -1083,6 +1178,68 @@ void FurPass::record(VkCommandBuffer cmd, const RaymarchPush& push)
                             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                             VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
 
+    // ---- the tree leaves: opaque and depth tested, first --------------------
+    // They clear the targets and write a large alpha, so that the composite
+    // covers their pixels; fur and grass then add to them as they always did.
+    if (hasLeaves) {
+        VkMemoryBarrier2 db { VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
+        db.srcStageMask = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                          VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+        db.srcAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        db.dstStageMask = db.srcStageMask;
+        db.dstAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                           VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        VkDependencyInfo ddi { VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
+        ddi.memoryBarrierCount = 1;
+        ddi.pMemoryBarriers = &db;
+        vkCmdPipelineBarrier2(cmd, &ddi);
+
+        VkRenderingAttachmentInfo colors[kAccCount] = {};
+        for (int i = 0; i < kAccCount; ++i) {
+            colors[i].sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+            colors[i].imageView = m_acc[i].view;
+            colors[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+            colors[i].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+            colors[i].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        }
+        VkRenderingAttachmentInfo depth { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO };
+        depth.imageView = m_leafDepth.view;
+        depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+        depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        depth.clearValue.depthStencil = { 1.0f, 0 };
+        VkRenderingInfo ri { VK_STRUCTURE_TYPE_RENDERING_INFO };
+        ri.renderArea = { { 0, 0 }, { W, H } };
+        ri.layerCount = 1;
+        ri.colorAttachmentCount = kAccCount;
+        ri.pColorAttachments = colors;
+        ri.pDepthAttachment = &depth;
+        vkCmdBeginRendering(cmd, &ri);
+        const VkViewport vp { 0.0f, 0.0f, float(W), float(H), 0.0f, 1.0f };
+        vkCmdSetViewport(cmd, 0, 1, &vp);
+        vkCmdSetScissor(cmd, 0, 1, &ri.renderArea);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0, 1,
+                                &m_set, 0, nullptr);
+        RaymarchPush lp = push;
+        lp.b = m_wind;
+        vkCmdPushConstants(cmd, m_layout, kSharedPushStages, 0, sizeof(lp), &lp);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_leafPipe);
+        vkCmdDraw(cmd, 4, uint32_t(m_leafCount), 0, uint32_t(m_grassCount));
+        vkCmdEndRendering(cmd);
+
+        // the grass and fur draws below blend onto what the leaves wrote
+        VkMemoryBarrier2 mb { VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
+        mb.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+        mb.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+        mb.dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+        mb.dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
+                           VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+        VkDependencyInfo di { VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
+        di.memoryBarrierCount = 1;
+        di.pMemoryBarriers = &mb;
+        vkCmdPipelineBarrier2(cmd, &di);
+    }
+
     // ---- the cards: one instanced quad each ------------------------------
     {
         const VkRect2D rect { { rectMinX, rectMinY },
@@ -1093,7 +1250,8 @@ void FurPass::record(VkCommandBuffer cmd, const RaymarchPush& push)
             colors[i].sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
             colors[i].imageView = m_acc[i].view;
             colors[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-            colors[i].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+            colors[i].loadOp = hasLeaves ? VK_ATTACHMENT_LOAD_OP_LOAD
+                                         : VK_ATTACHMENT_LOAD_OP_CLEAR;
             colors[i].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
             colors[i].clearValue = { { 0.0f, 0.0f, 0.0f, 0.0f } };
         }
@@ -1183,6 +1341,11 @@ void FurPass::destroy()
         vkDestroyPipeline(dev, m_drawPipe, nullptr);
     if (m_grassDrawPipe)
         vkDestroyPipeline(dev, m_grassDrawPipe, nullptr);
+    if (m_leafPipe)
+        vkDestroyPipeline(dev, m_leafPipe, nullptr);
+    destroyImage3D(*m_ctx, m_leafDepth);
+    m_leafPipe = VK_NULL_HANDLE;
+    m_leafCount = 0;
     if (m_compPipe)
         vkDestroyPipeline(dev, m_compPipe, nullptr);
     for (int i = 0; i < kAccCount; ++i)

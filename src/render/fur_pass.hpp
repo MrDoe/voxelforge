@@ -57,7 +57,8 @@ public:
     // Ground foliage cards (raster blades over the terrain). They use the
     // SAME accumulation targets and composite as the fur, so no extra pass is
     // needed. An empty vector leaves the grass draw inert and byte-exact.
-    bool setGrassCards(const std::vector<voxel::GrassCard>& cards);
+    bool setGrassCards(const std::vector<voxel::GrassCard>& cards,
+                       const std::vector<voxel::GrassCard>& leaves = {});
     bool hasGrass() const { return m_grassCount != 0; }
 
     // The live preview state, mirrored from the micro overlay so the fur
@@ -80,7 +81,7 @@ public:
                          const std::vector<glm::vec3>& b,
                          const std::vector<float>& radius);
 
-    bool empty() const { return m_objectCount == 0 && m_grassCount == 0; }
+    bool empty() const { return m_objectCount == 0 && m_grassCount == 0 && m_leafCount == 0; }
     size_t objectCount() const { return m_objectCount; }
     size_t cardCount() const { return m_cardCount; }
     size_t gpuBytes() const;
@@ -153,6 +154,11 @@ private:
     VkDescriptorSet m_set = VK_NULL_HANDLE;
     VkPipeline m_drawPipe = VK_NULL_HANDLE; // the instanced card quads
     VkPipeline m_grassDrawPipe = VK_NULL_HANDLE; // ground foliage card quads
+    // Tree leaf cards: drawn first, opaque and depth tested among themselves,
+    // into the same targets, so that a crown shows its nearest leaves instead
+    // of the average of all of them.
+    VkPipeline m_leafPipe = VK_NULL_HANDLE;
+    Image3D m_leafDepth {};
     VkPipeline m_compPipe = VK_NULL_HANDLE; // the accumulate-and-light pass
 
     Ssbo m_cards {};
@@ -180,6 +186,7 @@ private:
     size_t m_objectCount = 0;
     size_t m_cardCount = 0;
     size_t m_grassCount = 0;
+    size_t m_leafCount = 0; // stored after the grass cards in m_grassCards
 };
 
 }  // namespace vf

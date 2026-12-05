@@ -748,8 +748,9 @@ and re-uploads just that sub-rect after every stamp and after an overlay
 restore. Stale, a dug channel still read "land above the plane" and shaded as a
 thin foam-washed sheet instead of the water used by the river.
 
-Cost: the water plane's fill is ~0.2-0.45 ms at 640x360 (measured with
-`--smoke` against `VF_SPLAT_NOWATER=1`); the world-wide grid is ~5% of the
+Cost: the fill figure measured for the earlier water (~0.2-0.45 ms at
+640x360) no longer holds; the present surface does much more per pixel and has
+not been measured (`--smoke` against `VF_SPLAT_NOWATER=1`); the world-wide grid is ~5% of the
 surfel count and the depth test rejects the dry cells before shading.
 `VF_SPLAT_NOWATER=1` skips the water-plane draw (A/B for the tests).
 
@@ -771,7 +772,25 @@ surfel count and the depth test rejects the dry cells before shading.
 is already sea, the background shades the same water plane analytically out to
 the horizon (`openSea` in `common_splat.glsl`, and the SVO raymarcher's
 counterpart); no geometry is added, and an inland scenery keeps its sky. The sky
-that screen-space reflections fall back to is dimmed at dusk and night.
+that screen-space reflections fall back to is dimmed at dusk and night. The
+background sea stays water until it melts into the sky (`seaHaze`); `post.comp`
+repeats that formula so that `skyHdrGain` brightens only the sky part, or the
+world's edge shows as a square.
+
+**The surface** is shared by both backends (`common_base.glsl`, "the sea's
+surface"):
+
+- `waterNormal` sums travelling waves from a 9 m swell down to ripples. Waves
+  too short for the pixel are left out and returned as roughness, which widens
+  the glitter and blurs the reflected sky.
+- `seaColor` draws the bed itself, along the refracted ray, with absorption and
+  caustics. The water is therefore **opaque** (`seaAlpha`) except for the last
+  centimetres at the shore: the water disks overlap, and any transparency shows
+  as patches. Objects below the surface are hidden by it.
+- `seaDepth` smooths the voxel steps of the bed and deepens it towards the
+  world's rim, so that a shoal on the rim does not run on to the horizon.
+- Water noise is `wnoise`, hashed in whole numbers. `vnoise` breaks into
+  hard-edged squares some tens of metres from the origin.
 
 ## Fur cards over the micro objects (`fur.vert` + `fur.frag` + `fur_composite.comp`)
 
@@ -894,6 +913,36 @@ the micro overlay applies them to the field - the fur and the body can never
 drift apart. The preview is mirrored onto the fur through an index map
 (`m_furIndexOfMicro`), because a micro object without fur has no entry in
 the fur pass's table.
+
+## Clouds (`cumulusField` in `common_base.glsl`)
+
+`skyColor` lays drifting cumulus on a flat layer (`d.xz / (d.y + 0.16)`), so
+clouds shrink towards the horizon. Heads are lit and bellies shaded from a
+second sample "above" each point; both colours are taken from the sky behind,
+so they follow time of day and `skyHdrGain`. The drift uses `animTime`, which
+grows without bound, hence `wnoise` and not `vnoise`.
+
+Every world gets the same clouds. Water reflections pay for them too, since
+they call `skyColor`. `skyColorFast` (ambient light) and the sky copy in
+`ssr.comp` stay cloud-free.
+
+## Tree cards (`leaf.vert` + `leaf.frag`)
+
+A scenery may name a file of tree cards in `world.json`
+(`"treeCards": {"file": ..., "cards": [...]}`); `tools/isle_trees.py` writes
+one. Each card is four `vec4`: base and atlas layer, axis and width, normal and
+openness, tint and flutter. A layer of 1000 or more is a length of bark, shaded
+as a cylinder. The cards are stored after the grass cards in the same buffer.
+
+- They are drawn first in `FurPass`, opaque, with their own depth buffer, and
+  are tested against the G-buffer position. Fur and grass are added afterwards
+  and composited as before. Without tree cards the pass is unchanged.
+- Where a tree card covers a pixel, `fur_composite.comp` writes the card's
+  position to the G-buffer with **hit type 3**. This keeps the sky gain,
+  screen-space occlusion, fog and TAA from treating the pixel as whatever
+  stands behind the leaf. SSAO and SSR leave hit type 3 alone.
+- Voxels with texture slot 57 (`kShadowOnlyTex`, `surfelize.hpp`) get no
+  surfels but still cast shadows. The SVO mode does draw them.
 
 ## Raster mesh actors (`micro_mesh.vert` + `micro_mesh.frag`)
 

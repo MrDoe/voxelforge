@@ -220,6 +220,33 @@ bool TexAtlas::load(const Context& ctx, const std::string& manifestPath)
         }
     }
 
+    // The pictures of the trees' leaf cards belong to no ground material: the
+    // cards name their atlas layer themselves ("treeCards" in world.json).
+    if (!disabled) {
+        const voxel::worldfile::TreeCardTable trees =
+            voxel::worldfile::loadTreeCardTable(manifestPath);
+        if (!trees.cards.empty()) {
+            const std::string cardsJson =
+                voxel::scenery::resolveShared(dir + "/", "textures/cards/cards.json");
+            const std::string cardDir = cardsJson.substr(0, cardsJson.find_last_of("/\\") + 1);
+            std::vector<vf::voxel::worldfile::CardLibEntry> lib;
+            vf::voxel::worldfile::loadCardLibraryFull(cardsJson, lib);
+            for (const std::string& name : trees.cards)
+                for (const auto& c : lib) {
+                    if (c.name != name || c.layer < 0 || c.layer >= int(kLayers) || c.file.empty())
+                        continue;
+                    std::vector<uint8_t> raw;
+                    int cw = 0, ch = 0;
+                    if (!voxel::loadPngRGBA8(cardDir + c.file, raw, cw, ch)) {
+                        spdlog::warn("texture atlas: tree card '{}' missing", c.file);
+                        continue;
+                    }
+                    resample(raw, cw, ch, layers[size_t(c.layer)]);
+                    spdlog::info("texture atlas: tree card '{}' -> layer {}", c.file, c.layer);
+                }
+        }
+    }
+
     // Legacy fallback: old manifests carry a top-level "foliageCards" table
     // keyed by ground material. Treat each entry as a card on that material's
     // (possibly absent) texture binding, so existing sceneries keep rendering

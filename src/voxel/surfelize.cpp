@@ -1286,7 +1286,7 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
             const int cx = baseX + dx, cy = baseY + dy, cz = baseZ + dz;
             if (cx < 0 || cx >= latN || cy < 0 || cy >= latN || cz < 0 || cz >= latN) continue;
             const auto s = field.sample(cx, cy, cz);
-            if (s.d <= 0.0f && s.obj)
+            if (s.d <= 0.0f && s.obj && s.tex != kShadowOnlyTex)
                 keys.push_back(packKey(cx, cy, cz));
         }
     }
@@ -2879,7 +2879,7 @@ std::vector<SurfelCand> collectChunkCandidates(const ChunkStore& store, int chun
             for (int x = x0; x < x1; ++x) {
                 const StoreCell c = store.cellAt(x, y, z);
                 // raw == 0 counts as solid here: the SVO DDA tests `sdf <= 0`
-                if (c.sdfRaw > 0)
+                if (c.sdfRaw > 0 || (c.obj && c.tags == kShadowOnlyTex))
                     continue;
                 const glm::vec3 wp(-51.2f + (x + 0.5f) * VOXEL,
                                    -51.2f + (y + 0.5f) * VOXEL,

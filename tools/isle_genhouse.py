@@ -21,30 +21,40 @@ into scenery/LighthouseIsle/textures and world.json binds to slots 25-30. None
 of those slots is a game surface, so the spade cannot take the house. Glass is
 authored lit (slot 10); game.json regions darken it until the windmill gives
 power.
+
+The house is old: dark rusted steel, with moss lying on whatever faces the sky
+(the moss picture of slot 18 over the same cells) and small tufts hanging from
+the roof edges. The tufts are leaf cards: tools/isle_trees.py puts moss_cards()
+into tree_cards.bin, so run that too after changing the roof.
 """
 import math
 import os
+import random
 
 import numpy as np
 from PIL import Image, ImageDraw
 
 from isle_micro import PLAIN, Cells
-from isle_nature import HALF, SCENERY, VOXEL, Layer
+from isle_nature import HALF, SCENERY, VOXEL, Layer, h3
 
-STONE, GLOW = 20, 10
+STONE, GLOW, MOSS_TEX = 20, 10, 18
 M_PLATE, M_BRASS, M_IRON, M_COPPER, M_ROOF, M_FLOOR = range(25, 31)
 
-BRONZE = (104, 68, 46)
-IRON = (62, 58, 56)
-IRON_DARK = (38, 35, 34)
-IRON_PLATE = (84, 78, 72)
-BRASS = (184, 138, 62)
-BRASS_LIGHT = (214, 172, 88)
-COPPER = (166, 90, 52)
-COPPER_DARK = (112, 58, 36)
-VERDIGRIS = (82, 134, 112)
+# weathered metals: what was brass is rusty frame steel now
+BRONZE = (100, 76, 58)
+IRON = (56, 48, 42)
+IRON_DARK = (34, 30, 28)
+IRON_PLATE = (74, 68, 62)
+BRASS = (108, 62, 36)
+BRASS_LIGHT = (162, 108, 62)
+COPPER = (116, 60, 34)
+COPPER_DARK = (82, 44, 28)
+VERDIGRIS = (74, 98, 78)
+GAUGE_RIM = (150, 116, 62)           # the one fitting somebody still wipes
+KEY_BRASS = (184, 138, 62)           # the key stays bright, to be found
+KEY_BRASS_LIGHT = (214, 172, 88)
 FOOTING = (126, 120, 112)
-DIAL = (226, 218, 196)
+DIAL = (196, 186, 160)
 NEEDLE = (150, 30, 20)
 AMBER = (255, 176, 86)
 
@@ -96,7 +106,7 @@ def paint(rgb, refl=120, rough=110, amp=7):
 
 
 def metal(rgb):
-    return paint(rgb, 170, 80, 6)
+    return paint(rgb, 70, 180, 6)
 
 
 def stone(rgb=FOOTING):
@@ -268,12 +278,8 @@ def chimney(p):
 
 
 def pipes(p):
-    # the shaft that brings the windmill's power in
-    d, s = seg(p, *DRIVE)
-    if d < 0.2 and 0.2 < s % 1.1 < 0.4:
-        return metal(BRASS)
-    if d < 0.15:
-        return metal(COPPER)
+    # (the shaft that brings the windmill's power in is a fine mesh of
+    # tools/isle_windpump.py, from DRIVE[0] to the tower)
     # two runs low along the south wall, turning into the ground
     y_run, z_run = 2.95, Z0 - 0.22
     for a, b in (((11.5, y_run, z_run), (14.3, y_run, z_run)),
@@ -313,6 +319,92 @@ PARTS = (porthole, door_lantern, doorway_dressing, walls, dynamo,
          hanging_lamp, chimney, roof, pipes, ground_work)
 
 
+def blotch(x, y, z, size, seed):
+    """Smooth noise in [0, 1] with blotches about `size` metres across."""
+    q = (x / size, y / size, z / size)
+    i = [int(math.floor(v)) for v in q]
+    f = [v - n for v, n in zip(q, i)]
+    f = [t * t * (3 - 2 * t) for t in f]
+    total = 0.0
+    for c in range(8):
+        o = ((c & 1), (c >> 1) & 1, (c >> 2) & 1)
+        w = 1.0
+        for a in range(3):
+            w *= f[a] if o[a] else 1 - f[a]
+        total += w * h3(i[0] + o[0] + 512, i[1] + o[1] + 512, i[2] + o[2] + 512, seed)
+    return total
+
+
+def lay_moss(layer):
+    """Moss on what faces the sky outside: the roof most of all, then ledges,
+    the footing, and trails down the gables below the roof edge."""
+    for (i, j, k), cell in layer.cells.items():
+        if cell["mat"] == GLOW:
+            continue
+        x, y, z = (((n + 0.5) * VOXEL - HALF) for n in (i, j, k))
+        if X0 + WALL <= x < X1 - WALL and Z0 + WALL <= z < Z1 - WALL and y < EAVE + ROOF_RISE - 0.2:
+            continue                                         # indoors
+        n = 0.65 * blotch(x, y, z, 0.5, 71) + 0.35 * blotch(x, y, z, 0.17, 72)
+        if (i, j + 1, k) not in layer.cells:
+            edge = x > X1 - 0.45 or abs(z - ZC) < 0.35 or abs(z - ZC) > ROOF_HALF - 0.35
+            need = (0.34 if edge else 0.46) if y > EAVE - 0.1 else 0.50
+            if y > 1.0 and n > need:
+                cell["tex"] = MOSS_TEX
+        elif (x >= X1 or x < X0) and roof_y(z) - 0.55 < y and y > EAVE - 0.1:
+            trail = blotch(x, 0.0, z, 0.22, 73)
+            if roof_y(z) - y < (trail - 0.42) * 1.3:
+                cell["tex"] = MOSS_TEX
+        elif y < FLOOR - 0.2 and n > 0.62:
+            cell["tex"] = MOSS_TEX
+
+
+def moss_cards():
+    """Tufts hanging from the roof edges and cushions lying on the roof, as
+    (picture, base, axis, width, outward, openness, tint, flutter)."""
+    rng = random.Random(77)
+    out = []
+
+    def tuft(base, axis, long, outward):
+        n = math.sqrt(sum(a * a for a in axis)) or 1.0
+        shade = rng.uniform(0.8, 1.15)
+        long *= 0.62
+        out.append(("leaves_olive", base, tuple(a / n * long for a in axis), long * 0.95,
+                    outward, rng.uniform(0.75, 1.0),
+                    (0.66 * shade, 0.58 * shade, 0.20 * shade), 0.004))
+
+    # both gable edges: clumps with bare stretches between, none over the gauge
+    for x, face in ((X1 + 0.19, 1.0), (X0 - 0.19, -1.0)):
+        z = ZC - ROOF_HALF
+        while z <= ZC + ROOF_HALF:
+            thick = blotch(x, 0.0, z, 0.35, 74)
+            if thick > 0.34:
+                short = abs(z - ZC) < 0.4 and face > 0
+                for _ in range(5 if thick > 0.55 else 3):
+                    long = rng.uniform(0.10, 0.14) if short else rng.uniform(0.12, 0.2 + 0.35 * max(0.0, thick - 0.45))
+                    tuft((x + face * rng.uniform(0.0, 0.08), roof_y(z) + rng.uniform(-0.1, 0.07),
+                          z + rng.uniform(-0.06, 0.06)),
+                         (face * 0.25, -1.0, rng.uniform(-0.35, 0.35)), long, (face, 0.5, 0.0))
+            z += 0.075
+    # the long eaves
+    for side in (-1.0, 1.0):
+        x = X0
+        while x <= X1:
+            for _ in range(3 if blotch(x, 0.0, side, 0.4, 75) > 0.45 else 0):
+                tuft((x, roof_y(ZC + side * ROOF_HALF) + rng.uniform(0.02, 0.1),
+                      ZC + side * (ROOF_HALF + 0.08)),
+                     (rng.uniform(-0.3, 0.3), -1.0, side * 0.2), rng.uniform(0.14, 0.3), (0.0, 0.5, side))
+            x += 0.09
+    # cushions on the vault
+    for _ in range(1300):
+        x, z = rng.uniform(X0 - 0.1, X1 + 0.15), ZC + rng.uniform(-ROOF_HALF, ROOF_HALF) * 0.97
+        near = x > X1 - 0.5
+        if blotch(x, 0.0, z, 0.55, 76) > (0.40 if near else 0.55):
+            base = (x, roof_y(z) + rng.uniform(0.0, 0.05), z)
+            tuft(base, (rng.uniform(-1, 1), rng.uniform(0.05, 0.5), rng.uniform(-1, 1)),
+                 rng.uniform(0.1, 0.2), (0.0, 1.0, (z - ZC) * 0.4))
+    return out
+
+
 def house():
     layer = Layer("isle_genhouse")
     lo, hi = (11.0, 0.9, -7.1), (17.6, 7.0, -2.5)
@@ -328,6 +420,7 @@ def house():
                         mat, rgb, refl, rough, amp = hit
                         layer.put(i, j, k, mat, rgb, refl=refl, rough=rough, amp=amp, s=31)
                         break
+    lay_moss(layer)
     return layer
 
 
@@ -371,48 +464,87 @@ def rivet(d, x, y, r, body):
     d.ellipse([x - r // 2 - 1, y - r // 2 - 1, x + 1, y + 1], fill=light)
 
 
+def streaks(seed, across, down):
+    """Tiling noise with `across` by `down` blotches: stretched, for runs."""
+    g = np.random.default_rng(seed).random((down, across))
+
+    def axis(cells):
+        t = np.arange(SIZE) * cells / SIZE
+        i = t.astype(int)
+        f = t - i
+        return i, (i + 1) % cells, f * f * (3 - 2 * f)
+
+    i, j, f = axis(across)
+    k, m, h = axis(down)
+    a = g[k][:, i] * (1 - f) + g[k][:, j] * f
+    b = g[m][:, i] * (1 - f) + g[m][:, j] * f
+    return a * (1 - h[:, None]) + b * h[:, None]
+
+
+def patches(seed, cells, over, hard=3.0, most=1.0):
+    """A ragged mask: blotches of two sizes, where they rise above `over`."""
+    n = 0.65 * noise(seed, cells) + 0.35 * noise(seed + 1, cells * 5)
+    return np.clip((n - over) * hard, 0, most)
+
+
+def rusted(seed, rgb, rust=0.5, blue=0.62, runs=None):
+    """Old steel: the paint's grey-blue left in places, rust over the rest,
+    darker pits, and runs of rust below every `runs` texels."""
+    a = metal_base(seed, rgb, 0.34, 0.30)
+    a = tint(a, (70, 76, 80), patches(seed + 3, 5, blue, 3.5, 0.75))
+    a = tint(a, (122, 62, 28), patches(seed + 5, 7, rust, 3.2, 0.9))
+    a = tint(a, (156, 90, 40), patches(seed + 7, 24, 0.66, 4.0, 0.6))
+    a = tint(a, (34, 24, 18), patches(seed + 9, 40, 0.68, 4.0, 0.7))
+    if runs:
+        below = 1.0 - (np.arange(SIZE) % runs) / runs
+        run = np.clip((streaks(seed + 11, 90, 4) - 0.52) * 3.0, 0, 1) * below[:, None] ** 1.5
+        a = tint(a, (114, 54, 22), run * 0.9)
+    return a
+
+
+def mossed(a, seed, over, cells=6):
+    """Moss lying on a picture, lighter at the tips of its cushions."""
+    a = tint(a, (58, 70, 24), patches(seed, cells, over, 5.0, 0.95))
+    tips = patches(seed, cells, over + 0.06, 5.0, 1.0) * patches(seed + 20, 64, 0.55, 5.0, 1.0)
+    return tint(a, (112, 122, 40), tips)
+
+
 def textures():
     """name -> image. Each tile covers the metres given in TEXTURE_BINDINGS."""
     out = {}
-    # riveted bronze plates, two across and two up
-    a = metal_base(1, (112, 74, 46), 0.30, 0.14, 0.05)
-    a = tint(a, (64, 92, 76), np.clip((noise(7, 5) - 0.62) * 2.2, 0, 0.55))
-    im = to_image(a)
+    # riveted steel plates, two across and two up
+    im = to_image(mossed(rusted(1, (76, 64, 56), 0.52, 0.58, runs=256) * 0.86, 61, 0.70))
     d = ImageDraw.Draw(im)
     for k in (0, 256, 512):
-        d.rectangle([k - 5, 0, k + 4, SIZE], fill=(44, 28, 18))
-        d.rectangle([0, k - 5, SIZE, k + 4], fill=(44, 28, 18))
-        d.line([k + 7, 0, k + 7, SIZE], fill=(160, 112, 70), width=2)
-        d.line([0, k + 7, SIZE, k + 7], fill=(160, 112, 70), width=2)
+        d.rectangle([k - 5, 0, k + 4, SIZE], fill=(32, 22, 16))
+        d.rectangle([0, k - 5, SIZE, k + 4], fill=(32, 22, 16))
+        d.line([k + 7, 0, k + 7, SIZE], fill=(124, 72, 40), width=2)
+        d.line([0, k + 7, SIZE, k + 7], fill=(124, 72, 40), width=2)
     for k in (0, 256, 512):
         for t in range(32, SIZE, 64):
             for x, y in ((k - 24, t), (k + 24, t), (t, k - 24), (t, k + 24)):
-                rivet(d, x, y, 9, (156, 112, 62))
+                rivet(d, x, y, 9, (132, 82, 50))
     out["isle_steam_plate"] = im
-    a = metal_base(11, (190, 142, 62), 0.26, 0.10, 0.12)
-    out["isle_steam_brass"] = to_image(tint(a, (104, 82, 42), np.clip((noise(13, 8) - 0.6) * 2, 0, 0.5)))
-    a = metal_base(21, (88, 66, 50), 0.35, 0.28)
-    out["isle_steam_iron"] = to_image(tint(a, (118, 64, 34), np.clip((noise(23, 24) - 0.66) * 2.4, 0, 0.7)))
-    a = metal_base(31, (178, 94, 52), 0.25, 0.10, 0.10)
-    out["isle_steam_copper"] = to_image(tint(a, (86, 128, 104), np.clip((noise(33, 7) - 0.66) * 2.4, 0, 0.7)))
-    # roof sheets: copper going green, with standing seams running down the vault
-    a = metal_base(41, (168, 96, 58), 0.25, 0.14)
-    a = tint(a, (78, 138, 112), np.clip((noise(43, 6) * 0.7 + noise(44, 20) * 0.3 - 0.38) * 3.2, 0, 0.95))
-    im = to_image(a)
+    # the frame: posts, bands and jambs, rusted right through
+    out["isle_steam_brass"] = to_image(mossed(rusted(11, (90, 56, 38), 0.44, 0.64) * 0.8, 63, 0.72))
+    out["isle_steam_iron"] = to_image(rusted(21, (62, 52, 46), 0.55, 0.66))
+    out["isle_steam_copper"] = to_image(rusted(31, (100, 58, 38), 0.52, 0.60, runs=512) * 0.85)
+    # roof sheets: rust under thick moss, with standing seams down the vault
+    im = to_image(rusted(41, (84, 60, 44), 0.46, 0.64, runs=512))
     d = ImageDraw.Draw(im)
     for k in range(0, SIZE + 1, 128):
-        d.rectangle([k - 7, 0, k + 1, SIZE], fill=(58, 40, 30))
-        d.rectangle([k + 1, 0, k + 7, SIZE], fill=(196, 138, 92))
-    out["isle_steam_roof"] = im
+        d.rectangle([k - 7, 0, k + 1, SIZE], fill=(40, 28, 20))
+        d.rectangle([k + 1, 0, k + 7, SIZE], fill=(130, 80, 46))
+    out["isle_steam_roof"] = to_image(mossed(np.array(im, float), 65, 0.56))
     # chequer plate
-    im = to_image(metal_base(51, (82, 76, 70), 0.25, 0.22))
+    im = to_image(rusted(51, (68, 60, 52), 0.54, 0.66))
     d = ImageDraw.Draw(im)
     for gy in range(8):
         for gx in range(8):
             cx, cy = gx * 64 + 32, gy * 64 + 32
             dx, dy = (22, 7) if (gx + gy) % 2 else (7, 22)
-            d.ellipse([cx - dx, cy - dy + 3, cx + dx, cy + dy + 3], fill=(36, 32, 30))
-            d.ellipse([cx - dx, cy - dy, cx + dx, cy + dy], fill=(124, 114, 100))
+            d.ellipse([cx - dx, cy - dy + 3, cx + dx, cy + dy + 3], fill=(32, 24, 20))
+            d.ellipse([cx - dx, cy - dy, cx + dx, cy + dy], fill=(108, 88, 70))
     out["isle_steam_floor"] = im
     return out
 
@@ -447,7 +579,17 @@ def door_colour(u, v):
     if abs(u - 0.80) < 0.07 and abs(v - 0.80) < 0.10:       # keyhole plate
         slot = math.hypot(u - 0.80, v - 0.83) < 0.028 or (abs(u - 0.80) < 0.012 and 0.75 < v < 0.83)
         return IRON_DARK if slot else BRASS
-    return BRONZE if int((u + 0.02) / 0.22) % 2 else (88, 58, 40)
+    return BRONZE if int((u + 0.02) / 0.22) % 2 else (82, 64, 52)
+
+
+def weathered(rgb, a, b, size, seed=81):
+    """`rgb` with rust blooms and dark pits, for the plain-coloured parts."""
+    n = 0.7 * blotch(a, b, 0.0, size, seed) + 0.3 * blotch(a, b, 0.0, size * 0.28, seed + 1)
+    if n > 0.6:
+        return tuple(int(c + (r - c) * min(1.0, (n - 0.6) * 6)) for c, r in zip(rgb, (128, 66, 28)))
+    if n < 0.38:
+        return tuple(int(c * (1.0 - min(0.4, (0.38 - n) * 3))) for c in rgb)
+    return rgb
 
 
 def door(opened):
@@ -472,7 +614,10 @@ def door(opened):
                     u = DOOR_Z1 - z
                     if not (0.0 <= u < 1.0 and X1 - WALL <= x < X1 - WALL + DOOR_THICK):
                         continue
-                c.put(i, j, k, PLAIN, door_colour(u, v), 5, 5)
+                rgb = door_colour(u, v)
+                if rgb != BRASS_LIGHT:          # the wheel stays easy to read
+                    rgb = weathered(rgb, u, v, 0.16)
+                c.put(i, j, k, PLAIN, rgb, 5, 5)
     # anchors in the floor and the jamb keep both files on the same origin
     c.put(0, 0, 0, PLAIN, IRON, 0)
     c.put(n[0] - 1, n[1] - 1, n[2] - 1, PLAIN, IRON, 0)
@@ -501,6 +646,7 @@ def wheel(voxel, radius, thick, teeth, spokes, axis, rim, body, hub):
                 rgb, d = body, max(1, deep - 1)
             else:
                 continue
+            rgb = weathered(rgb, u, v, 0.14, 83)
             for w in range(-d, d):
                 cell = (w, b, a) if axis == 0 else (a, b, w)
                 c.put(*cell, PLAIN, rgb, 6, 17)
@@ -521,7 +667,7 @@ def gauge():
             front, rgb = 4, DIAL
             if r > 0.215:
                 stud = math.cos(ang * 12) > 0.93 and 0.232 < r < 0.252
-                front, rgb = (7 if r < 0.255 or stud else 5), (BRASS_LIGHT if stud else BRASS)
+                front, rgb = (7 if r < 0.255 or stud else 5), (KEY_BRASS if stud else GAUGE_RIM)
             elif r > 0.165 and math.cos(ang * 16) > 0.9:
                 rgb = IRON_DARK
             along = u * math.cos(needle) + v * math.sin(needle)
@@ -545,12 +691,12 @@ def key():
         spoke = r < 0.03 and min(abs(p[0] + 0.075), abs(p[2])) < 0.006
         return (0.026 <= r <= outer or spoke) and 0.0 <= p[1] < 0.022
 
-    c.fill((-0.14, 0.0, -0.06), (-0.01, 0.022, 0.06), bow, PLAIN, BRASS_LIGHT, 8, 3)
-    c.limb((-0.035, 0.011, 0.0), (0.105, 0.011, 0.0), 0.0105, 0.0105, PLAIN, BRASS, 8, 4)
+    c.fill((-0.14, 0.0, -0.06), (-0.01, 0.022, 0.06), bow, PLAIN, KEY_BRASS_LIGHT, 8, 3)
+    c.limb((-0.035, 0.011, 0.0), (0.105, 0.011, 0.0), 0.0105, 0.0105, PLAIN, KEY_BRASS, 8, 4)
     for x0, depth in ((0.060, 0.040), (0.088, 0.052)):
         c.fill((x0, 0.002, 0.0), (x0 + 0.018, 0.020, depth),
-               lambda p: True, PLAIN, BRASS_LIGHT, 8, 5)
-    c.limb((-0.012, 0.011, 0.0), (0.0, 0.011, 0.0), 0.018, 0.018, PLAIN, BRASS, 6, 6)
+               lambda p: True, PLAIN, KEY_BRASS_LIGHT, 8, 5)
+    c.limb((-0.012, 0.011, 0.0), (0.0, 0.011, 0.0), 0.018, 0.018, PLAIN, KEY_BRASS, 6, 6)
     return c
 
 

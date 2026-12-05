@@ -393,6 +393,11 @@ struct SurfelSet {
     size_t droppedFloating = 0;
 };
 
+// A voxel whose texture override is this slot (no material ever uses it) is
+// solid and casts its shadow, but gets no surfels: the shade leaves inside a
+// tree crown, whose look comes from the leaf cards.
+inline constexpr uint8_t kShadowOnlyTex = 57;
+
 // Build one parent surfel per outer voxel surface cell from the
 // records-derived field, plus enabled hard-edge bridges. Uses only the public
 // VoxelField API (colTops + objectBlockMask + sample).

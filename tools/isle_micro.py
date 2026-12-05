@@ -97,53 +97,98 @@ class Cells:
 
 
 # --------------------------------------------------------------- windmill --
-ROTOR_RADIUS = 1.7
+# The wheel after its reference picture, which shows it broken: uneven blades of
+# weathered painted sheet with red tips, each on an iron spar, a thin iron ring
+# and a dark hub.
+ROTOR_VOXEL = 0.011
+ROTOR_REACH = 1.7                       # the blades' tips from the axle
 ROTOR_BLADES = 10
+BLADE_FOOT, FOOT_WIDTH, TIP_WIDTH = 0.27, 0.17, 0.68
+RING = 1.0
+# the broken wheel (before the cog is fitted) lacks four blades and has one
+# snapped short; the blades reaching furthest stay, so that both wheels fill the
+# same box and one manifest position serves both
+LOST, SNAPPED, STUMP = (1, 4, 6, 9), 3, 0.9
 
 
 def rotor(broken=False):
-    """The wind wheel, in the X-Y plane about (0, 0). The broken one lacks four
-    blades, has one snapped short and a gap in its rim; the blades reaching
-    furthest are kept so both wheels share one placement."""
-    c = Cells(0.03)
-    step = math.tau / ROTOR_BLADES
-    missing = {1, 4, 6, 9} if broken else set()
-    snapped = {3} if broken else set()
+    """The wind wheel in the X-Y plane about (0, 0), facing -Z. Someone in front
+    of it sees +x on the left."""
+    c = Cells(ROTOR_VOXEL)
+    v = ROTOR_VOXEL
 
-    def blade_of(x, y):
-        a = math.atan2(y, x)
-        n = int(math.floor(a / step + 0.5))
-        return n % ROTOR_BLADES, a - n * step
+    def put(x, y, z, rgb, jitter=6):
+        c.put(int(math.floor(x / v)), int(math.floor(y / v)), int(math.floor(z / v)),
+              PLAIN, rgb, jitter, 7)
 
-    def blade(p):
-        r = math.hypot(p[0], p[1])
-        if not (0.36 <= r <= ROTOR_RADIUS):
-            return False
-        n, off = blade_of(p[0], p[1])
-        if n in missing or (n in snapped and r > 0.95):
-            return False
-        return abs(off) <= 0.19
+    def grime(x, y, scale):
+        return (math.sin(x * scale + math.sin(y * scale * 0.7) * 2.1) *
+                math.sin(y * scale * 1.3 + math.sin(x * scale * 0.9) * 1.7))
 
-    box = ([-ROTOR_RADIUS, -ROTOR_RADIUS, -0.03], [ROTOR_RADIUS, ROTOR_RADIUS, 0.03])
-    c.fill(*box, lambda p: blade(p) and math.hypot(p[0], p[1]) < 1.45, PLAIN, (226, 220, 204), 8, 1)
-    c.fill(*box, lambda p: blade(p) and math.hypot(p[0], p[1]) >= 1.45, PLAIN, (168, 58, 44), 8, 2)
-
-    def spoke(p):
-        r = math.hypot(p[0], p[1])
-        n, off = blade_of(p[0], p[1])
-        return 0.12 <= r < 0.4 and abs(off) * r <= 0.035
-
-    c.fill([-0.4, -0.4, -0.03], [0.4, 0.4, 0.03], spoke, WOOD, (92, 66, 44), 8, 3)
-
-    def rim(p):
-        r = math.hypot(p[0], p[1])
-        n, off = blade_of(p[0], p[1])
-        gap = broken and (n == 4 or (n == 6 and off < 0.05))
-        return 0.98 <= r <= 1.07 and not gap
-
-    c.fill([-1.07, -1.07, 0.03], [1.07, 1.07, 0.09], rim, WOOD, (104, 76, 50), 8, 4)
-    c.fill([-0.2, -0.2, -0.09], [0.2, 0.2, 0.09],
-           lambda p: math.hypot(p[0], p[1]) <= 0.19, PLAIN, (66, 62, 60), 5, 5)
+    half = int(math.ceil(1.85 / v))
+    frames = []
+    for n in range(ROTOR_BLADES):
+        if broken and n in LOST:
+            continue
+        a = n * math.tau / ROTOR_BLADES
+        frames.append(((math.cos(a), math.sin(a)),
+                       STUMP if broken and n == SNAPPED else ROTOR_REACH))
+    for i in range(-half, half):
+        for j in range(-half, half):
+            x, y = (i + 0.5) * v, (j + 0.5) * v
+            for (ux, uy), tip in frames:
+                along = x * ux + y * uy
+                across = -x * uy + y * ux
+                if not BLADE_FOOT <= along <= tip:
+                    continue
+                w = (FOOT_WIDTH + (TIP_WIDTH - FOOT_WIDTH) * (along - BLADE_FOOT) / (ROTOR_REACH - BLADE_FOOT)) / 2
+                if abs(across) > w:
+                    continue
+                if along > tip - 0.045 * (1 + grime(x, y, 31)) and abs(across) > w * 0.55:
+                    continue                            # a battered end
+                rib = math.cos(across / 0.052 * math.pi)  # corrugation
+                z = 0.30 * across + 0.006 * rib          # each blade is pitched
+                red = along > ROTOR_REACH - 0.3
+                rgb = [112, 36, 34] if red else [152, 154, 156]
+                shade = 14 * rib
+                if grime(x, y, 11) > 0.68 or grime(x, y, 43) > 0.86:
+                    rgb = [108, 88, 74] if not red else [80, 38, 32]
+                elif grime(x + 3, y, 5) > 0.3:
+                    shade -= 22                          # dull patches
+                if abs(across) > w - 0.018 or along < BLADE_FOOT + 0.03:
+                    rgb = [104, 76, 58]                  # rusted edges
+                rgb = tuple(max(0, min(255, int(k + shade))) for k in rgb)
+                for d in (0, 1):
+                    put(x, y, z + (d - 0.5) * v, rgb)
+    # the iron spar under each blade, out to its tip
+    for (ux, uy), tip in frames:
+        for k in range(int(0.1 / (v * 0.7)), int((tip - 0.04) / (v * 0.7))):
+            t = k * v * 0.7
+            for e in (-1, 0, 1):
+                for d in (2, 3):
+                    put(ux * t - uy * e * v, uy * t + ux * e * v, d * v, (78, 54, 40))
+    # the ring behind the blades
+    steps = int(math.tau * RING / (v * 0.6))
+    for k in range(steps):
+        a = k / steps * math.tau
+        for dr in (-1.5, -0.5, 0.5, 1.5):
+            for d in (3, 4, 5, 6):
+                if abs(dr) > 1 and d in (3, 6):
+                    continue
+                put(math.cos(a) * (RING + dr * v), math.sin(a) * (RING + dr * v), d * v,
+                    (74, 56, 46))
+    # the hub: a dished iron plate with a boss and its bolts
+    for i in range(-18, 19):
+        for j in range(-18, 19):
+            x, y = (i + 0.5) * v, (j + 0.5) * v
+            r = math.hypot(x, y)
+            if r > 0.18:
+                continue
+            bolt = 0.11 < r < 0.15 and math.cos(math.atan2(y, x) * 8) > 0.8
+            front = -9 if r < 0.06 else -6 if bolt else -4
+            rgb = (46, 38, 34) if r < 0.035 else (108, 74, 52) if r > 0.15 or bolt else (70, 54, 44)
+            for d in range(front, 6):
+                put(x, y, d * v, rgb)
     return c
 
 

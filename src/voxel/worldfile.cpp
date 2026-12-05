@@ -1039,6 +1039,56 @@ std::vector<uint8_t> loadFurMaterials(const std::string& path)
     return out;
 }
 
+TreeCardTable loadTreeCardTable(const std::string& path)
+{
+    TreeCardTable out;
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f)
+        return out;
+    std::string text;
+    char buf[4096];
+    size_t n;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0)
+        text.append(buf, n);
+    std::fclose(f);
+
+    Json j{ text };
+    if (!j.eat('{'))
+        return out;
+    while (!j.peek('}') && j.i < text.size()) {
+        std::string key;
+        if (!j.str(key) || !j.eat(':'))
+            break;
+        if (key == "treeCards" && j.eat('{')) {
+            while (!j.peek('}') && j.i < text.size()) {
+                std::string k;
+                if (!j.str(k) || !j.eat(':'))
+                    return out;
+                if (k == "file") {
+                    j.str(out.file);
+                } else if (k == "cards" && j.eat('[')) {
+                    std::string name;
+                    while (j.str(name)) {
+                        out.cards.push_back(name);
+                        if (!j.eat(','))
+                            break;
+                    }
+                    j.eat(']');
+                } else {
+                    j.skipValue();
+                }
+                if (!j.eat(','))
+                    break;
+            }
+            break;
+        }
+        j.skipValue();
+        if (!j.eat(','))
+            break;
+    }
+    return out;
+}
+
 WindTuning loadWindTuning(const std::string& path)
 {
     WindTuning out;
