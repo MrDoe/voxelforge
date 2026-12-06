@@ -81,7 +81,7 @@ def main():
         if keep:
             want[p] = p
     for p in tracked(ROOT, "tools"):
-        if p in have:
+        if p in have or p in ("tools/package_castaway.sh", "tools/export_castaway.py"):
             want[p] = p
     for p in ("play.sh",):
         if p in have:
