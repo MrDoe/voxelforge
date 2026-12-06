@@ -135,6 +135,9 @@ struct GameRuntime {
     bool headless = false;
 
     vf::audio::AudioEngine audio;
+    // gameSay: when each event was last spoken (real seconds) and which line is next
+    std::map<std::string, double> saidAt;
+    std::map<std::string, size_t> saidNext;
 };
 
 } // namespace app

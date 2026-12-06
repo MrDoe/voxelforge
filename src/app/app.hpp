@@ -1534,6 +1534,10 @@ public:
     bool gameLoadAudio();                      // game/game_audio.cpp
     void gameUpdateAudio(float dt);
     void gameSpeak(const std::string& line);   // queue a voice line; "" = none
+    // He says something at a moment of play (the `say` table in game.json). Takes the
+    // event's lines in turn, and keeps quiet if it spoke the same event in the last
+    // `cooldown` seconds or is speaking now.
+    void gameSay(const std::string& event, float cooldown = 90.f);
     bool gameEmitterPlace(size_t i, vf::audio::Place& out);
     void gameUpdateTorch();
     bool gameLoadScript(const char* path); // game/game_script.cpp

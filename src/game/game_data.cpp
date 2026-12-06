@@ -139,6 +139,14 @@ void parseAudio(const Json& a, AudioDef& out)
         out.voices[id] = v.str();
     });
     out.intro = text(a, "intro");
+    members("say", [&](const std::string& event, const Json& v) {
+        std::vector<std::string>& ids = out.say[event];
+        if (v.type == Json::Type::Array)
+            for (const Json& id : v.arr)
+                ids.push_back(id.str());
+        else
+            ids.push_back(v.str());
+    });
     for (const Json& o : list(a, "emitters")) {
         EmitterDef e;
         e.sound = text(o, "sound");
@@ -196,6 +204,15 @@ bool checkAudio(const GameData& d, const std::set<std::string>& flags, std::stri
     };
     if (!line(a.intro, "audio intro"))
         return false;
+    for (const auto& [event, ids] : a.say) {
+        if (ids.empty()) {
+            err = "audio: 'say' event '" + event + "' needs at least one line";
+            return false;
+        }
+        for (const std::string& id : ids)
+            if (id.empty() || !line(id, "say " + event))
+                return false;
+    }
     for (const ItemDef& i : d.items)
         for (const Effect& e : i.effects)
             if (e.kind == Effect::Kind::Voice && !line(e.arg, i.id))

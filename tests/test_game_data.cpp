@@ -380,3 +380,23 @@ TEST_CASE("game data: missions, a recipe and the objectives that belong to them 
     CHECK_FALSE(vf::game::parseGameData(std::string(base) + R"(
       "missions": [ { "id": "main", "unlock": "item:nothing" } ] })", d, err));
 }
+
+TEST_CASE("game data: the say table names events and lines that exist")
+{
+    const std::string audio =
+        R"("audio": { "voices": { "a": "audio/voice/a.mp3", "b": "audio/voice/b.mp3" },
+                       "say": { "fire_lit": ["a", "b"], "refuse": "b" } },)";
+    GameData d;
+    std::string err;
+    REQUIRE(parseGameData(replaced(validGame(), "\"title\"", audio + "\"title\""), d, err));
+    REQUIRE(d.audio.say.count("fire_lit") == 1);
+    CHECK(d.audio.say["fire_lit"].size() == 2);
+    CHECK(d.audio.say["refuse"] == std::vector<std::string> { "b" });
+    // a line the voices table does not have, and an event with no line at all
+    const std::string bad =
+        R"("audio": { "voices": { "a": "audio/voice/a.mp3" }, "say": { "fire_lit": ["gone"] } },)";
+    CHECK(mentions(errorOf(replaced(validGame(), "\"title\"", bad + "\"title\"")), "gone"));
+    const std::string empty =
+        R"("audio": { "voices": { "a": "audio/voice/a.mp3" }, "say": { "fire_lit": [] } },)";
+    CHECK(mentions(errorOf(replaced(validGame(), "\"title\"", empty + "\"title\"")), "fire_lit"));
+}

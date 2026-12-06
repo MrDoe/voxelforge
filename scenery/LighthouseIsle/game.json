@@ -177,50 +177,50 @@
       "message": "An empty bottle with a cork. Lower it into a well on a rope, then drink with Q."
     },
     {
-      "id": "recipebook", "icon": "book", "prop": "recipebook", "name": "The cook's recipe book",
+      "id": "recipebook", "icon": "book", "prop": "recipebook", "voice": "recipebook", "name": "The cook's recipe book",
       "prompt": "Open the recipe book",
       "message": "The cook's recipe book. A new mission is in your mission book (J).",
       "note": "Soup of the day. Two vegetables from the bed beside the house, a sprig of herbs, and a bottle of fresh water. Put it all in the pot over a good fire and let it simmer until the kitchen smells of summer. Eat it hot.   - the cook"
     },
     {
-      "id": "carrots_a", "icon": "carrot", "prop": "carrots_a", "name": "Carrots", "ingredient": "vegetable", "growMinutes": 8,
+      "id": "carrots_a", "icon": "carrot", "prop": "carrots_a", "voice": "carrots", "name": "Carrots", "ingredient": "vegetable", "growMinutes": 8,
       "prompt": "Pull the carrots", "message": "Fresh carrots."
     },
     {
-      "id": "carrots_b", "icon": "carrot", "prop": "carrots_b", "name": "Carrots", "ingredient": "vegetable", "growMinutes": 8,
+      "id": "carrots_b", "icon": "carrot", "prop": "carrots_b", "voice": "carrots", "name": "Carrots", "ingredient": "vegetable", "growMinutes": 8,
       "prompt": "Pull the carrots", "message": "Fresh carrots."
     },
     {
-      "id": "cabbage_a", "icon": "cabbage", "prop": "cabbage_a", "name": "Cabbage", "ingredient": "vegetable", "growMinutes": 8,
+      "id": "cabbage_a", "icon": "cabbage", "prop": "cabbage_a", "voice": "cabbage", "name": "Cabbage", "ingredient": "vegetable", "growMinutes": 8,
       "prompt": "Cut the cabbage", "message": "A firm green cabbage."
     },
     {
-      "id": "herbs_a", "icon": "herb", "prop": "herbs_a", "name": "Herbs", "ingredient": "herb", "growMinutes": 8,
+      "id": "herbs_a", "icon": "herb", "prop": "herbs_a", "voice": "herbs", "name": "Herbs", "ingredient": "herb", "growMinutes": 8,
       "prompt": "Pick the herbs", "message": "A fragrant handful of herbs."
     },
     {
-      "id": "herbs_b", "icon": "herb", "prop": "herbs_b", "name": "Herbs", "ingredient": "herb", "growMinutes": 8,
+      "id": "herbs_b", "icon": "herb", "prop": "herbs_b", "voice": "herbs", "name": "Herbs", "ingredient": "herb", "growMinutes": 8,
       "prompt": "Pick the herbs", "message": "A fragrant handful of herbs."
     },
     {
-      "id": "rope", "icon": "rope", "prop": "rope", "name": "Rope",
+      "id": "rope", "icon": "rope", "prop": "rope", "voice": "rope", "name": "Rope",
       "prompt": "Take the rope",
       "message": "A coil of stout hemp rope, left by the old boat. Long enough to lower a bottle down a well."
     },
     {
-      "id": "axe", "icon": "axe", "prop": "axe", "name": "Axe",
+      "id": "axe", "icon": "axe", "prop": "axe", "voice": "axe", "name": "Axe",
       "prompt": "Take the axe",
       "grants": ["chop"], "tool": "chop", "toolName": "Axe", "held": "micro/isle_hold_axe.vxw",
       "message": "A felling axe. Hold the left mouse button at the chopping block to split logs."
     },
     {
-      "id": "corn_a", "icon": "corn", "prop": "corn_a", "name": "Corn", "meal": true, "cook": true,
+      "id": "corn_a", "icon": "corn", "prop": "corn_a", "voice": "corn", "name": "Corn", "meal": true, "cook": true,
       "prompt": "Pick a corn cob",
       "message": "A ripe cob of corn. Grill it over a fire (F at the fire).",
       "eat": "You grill the corn over the fire and eat it, sweet and smoky."
     },
     {
-      "id": "corn_b", "icon": "corn", "prop": "corn_b", "name": "Corn", "meal": true, "cook": true,
+      "id": "corn_b", "icon": "corn", "prop": "corn_b", "voice": "corn", "name": "Corn", "meal": true, "cook": true,
       "prompt": "Pick a corn cob",
       "message": "A ripe cob of corn. Grill it over a fire (F at the fire).",
       "eat": "You grill the corn over the fire and eat it, sweet and smoky."
@@ -357,6 +357,19 @@
       "goat": ["audio/sfx/goat_1.flac", "audio/sfx/goat_2.flac", "audio/sfx/goat_3.flac"],
       "waves": ["audio/sfx/waves.flac"]
     },
+    "say": {
+      "chop": ["chop_1", "chop_2"], "wood_enough": "wood_enough",
+      "stone": ["stone_1", "stone_2"], "stones_enough": "stones_enough",
+      "eat_corn": "eat_corn", "refuse": ["refuse_1", "refuse_2"],
+      "torch_on": ["torch_on_1", "torch_on_2"],
+      "fire_lit": ["fire_lit_1", "fire_lit_2"], "fire_out": "fire_out",
+      "mission_done_soup": "soup_done",
+      "swim_first": "swim_first", "dive_first": "dive_first",
+      "breath_low": ["breath_low_1", "breath_low_2"],
+      "surface": ["surface_1", "surface_2"], "gasp": "gasp",
+      "reef_found": "reef_found", "coral_colours": "coral_colours",
+      "fish_school": "fish_school", "fish_close": "fish_close", "deep_water": "deep_water"
+    },
     "voices": {
       "backpack": "audio/voice/backpack.mp3",
       "thirsty": "audio/voice/thirsty.mp3",
@@ -365,6 +378,40 @@
       "bottle": "audio/voice/bottle.mp3",
       "coconut": "audio/voice/coconut.mp3",
       "well": "audio/voice/well.mp3",
+      "rope": "audio/voice/rope.mp3",
+      "axe": "audio/voice/axe.mp3",
+      "recipebook": "audio/voice/recipebook.mp3",
+      "carrots": "audio/voice/carrots.mp3",
+      "cabbage": "audio/voice/cabbage.mp3",
+      "herbs": "audio/voice/herbs.mp3",
+      "corn": "audio/voice/corn.mp3",
+      "chop_1": "audio/voice/chop_1.mp3",
+      "chop_2": "audio/voice/chop_2.mp3",
+      "wood_enough": "audio/voice/wood_enough.mp3",
+      "stone_1": "audio/voice/stone_1.mp3",
+      "stone_2": "audio/voice/stone_2.mp3",
+      "stones_enough": "audio/voice/stones_enough.mp3",
+      "eat_corn": "audio/voice/eat_corn.mp3",
+      "refuse_1": "audio/voice/refuse_1.mp3",
+      "refuse_2": "audio/voice/refuse_2.mp3",
+      "torch_on_1": "audio/voice/torch_on_1.mp3",
+      "torch_on_2": "audio/voice/torch_on_2.mp3",
+      "fire_lit_1": "audio/voice/fire_lit_1.mp3",
+      "fire_lit_2": "audio/voice/fire_lit_2.mp3",
+      "fire_out": "audio/voice/fire_out.mp3",
+      "soup_done": "audio/voice/soup_done.mp3",
+      "swim_first": "audio/voice/swim_first.mp3",
+      "dive_first": "audio/voice/dive_first.mp3",
+      "breath_low_1": "audio/voice/breath_low_1.mp3",
+      "breath_low_2": "audio/voice/breath_low_2.mp3",
+      "surface_1": "audio/voice/surface_1.mp3",
+      "surface_2": "audio/voice/surface_2.mp3",
+      "gasp": "audio/voice/gasp.mp3",
+      "reef_found": "audio/voice/reef_found.mp3",
+      "coral_colours": "audio/voice/coral_colours.mp3",
+      "fish_school": "audio/voice/fish_school.mp3",
+      "fish_close": "audio/voice/fish_close.mp3",
+      "deep_water": "audio/voice/deep_water.mp3",
       "cog": "audio/voice/cog.mp3",
       "compass": "audio/voice/compass.mp3",
       "door_locked": "audio/voice/door_locked.mp3",

@@ -625,6 +625,7 @@ void App::gameSetFire(bool lit)
     else
         g.state.litRegions.erase(region);
     gamePaintRegion(region, lit);
+    gameSay(lit ? "fire_lit" : "fire_out", 60.f);
     vkDeviceWaitIdle(m_ctx.device());
     uploadLightSources(); // the flames are a light now (or no longer)
 }
@@ -651,6 +652,7 @@ bool App::gameChop(glm::vec3 ro, glm::vec3 rd)
         g.audio.play("pickup");
         gameMessage("A log falls apart (" + std::to_string(g.state.wood) + " of " +
                     std::to_string(chop.need) + ").");
+        gameSay(g.state.wood >= chop.need ? "wood_enough" : "chop", 120.f);
         gameSave();
     }
     return true;
@@ -946,6 +948,7 @@ void App::gameDig()
     // A tool is never used on an animal.
     if (animalOnRay(ro, rd, inReach ? hit.dist : g.data.reach)) {
         gameMessage(g.data.animalRefusal);
+        gameSay("refuse", 25.f);
         return;
     }
     const std::string tool = g.state.heldTool(g.data);
@@ -1007,6 +1010,7 @@ void App::gameDig()
             g.audio.play("pickup");
             gameMessage("A stone breaks loose (" + std::to_string(g.state.stones) + " of " +
                         std::to_string(g.data.quarry.need) + ").");
+            gameSay(g.state.stones >= g.data.quarry.need ? "stones_enough" : "stone", 150.f);
         } else if (g.state.stones >= g.data.quarry.need) {
             gameMessage("You have all the stones you need.");
         }
@@ -1042,6 +1046,7 @@ void App::gameEat()
         const vf::game::ItemDef* item = g.data.item(eaten);
         g.audio.play(item && item->cook ? "pickup" : "step_stone");
         gameMessage(item && !item->eatMessage.empty() ? item->eatMessage : "You eat it.");
+        gameSay("eat_" + eaten, 20.f); // e.g. eat_corn: the grilled cob
         gameSave();
     } else if (!g.player.onTrunk) {
         bool corn = false, nut = false;
@@ -1160,6 +1165,8 @@ void App::gameToggleTorch()
         return;
     g.state.torchOn = !g.state.torchOn;
     g.audio.play("click");
+    if (g.state.torchOn)
+        gameSay("torch_on", 120.f);
     spdlog::info("game: torch {}", g.state.torchOn ? "on" : "off");
 }
 
@@ -1172,6 +1179,7 @@ void App::gameCheckMissions()
         const std::string seen = "mission:" + m.id + ":open", done = "mission:" + m.id + ":done";
         if (g.state.missionOpen(g.data, m) && !g.state.has(seen)) {
             g.state.flags.insert(seen);
+            gameSay("mission_open_" + m.id, 30.f);
             if (m.id != "main") {
                 gameMessage("New mission: " + m.title + "  (J)");
                 g.audio.play("pickup");
@@ -1179,6 +1187,7 @@ void App::gameCheckMissions()
         }
         if (g.state.has(seen) && g.state.missionDone(g.data, m) && !g.state.has(done)) {
             g.state.flags.insert(done);
+            gameSay("mission_done_" + m.id, 30.f);
             gameMessage("Mission complete: " + m.title);
         }
     }

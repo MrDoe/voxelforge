@@ -161,6 +161,9 @@ struct AudioDef {
     std::map<std::string, std::string> music;  // "title", "explore", "win"
     std::map<std::string, std::string> voices; // line id -> file
     std::string intro;                         // line read with the intro text
+    // What he says at a moment of play: event name -> voice line ids, taken in turn
+    // ("fire_lit", "dive_first", ...; the names the game code calls, see gameSay)
+    std::map<std::string, std::vector<std::string>> say;
     std::vector<EmitterDef> emitters;
 };
 
