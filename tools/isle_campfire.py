@@ -8,8 +8,8 @@ Writes scenery/LighthouseIsle/isle_campfire.vxw through `vf_mcp write_object`.
 The kindling is authored as the fire's FLAMES (material 10, glowing); a new game
 paints those cells to charred wood (material 17) and the game paints them back
 to glowing while the fire burns (game.json region "campfire", the same way the
-lamps are switched). Run with the built vf_mcp; the pit stands on the flat meadow south of the
-cottage (clear of the trees).
+lamps are switched). Run with the built vf_mcp; the pit stands in the open meadow beside the gravel path,
+at least 4 m from any trunk.
 """
 import math
 import os
@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import isle_barn as barn  # noqa: E402  terrain heights
 from isle_buildings import ROOT, index, write_layer  # noqa: E402
 
-CENTRE = (-14.6, -16.4)             # where the pit is (m); also in game.json "fire"
+CENTRE = (-6.5, -16.0)              # where the pit is (m); also in game.json "fire"
 STONE, WOOD, FLAME, CHAR = 35, 6, 10, 17
 TONE = {STONE: (104, 96, 88), WOOD: (150, 98, 58), FLAME: (255, 120, 30), CHAR: (44, 34, 28)}
 
