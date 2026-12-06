@@ -9,7 +9,7 @@ separately. The edits are saved with the world.
 A scenery can also be played as a first-person game: see
 [Castaway](#castaway-the-game).
 
-![The Voxelforge editor in the meadow next to the barn: the sidebar shows the Carve brush](docs/images/editor_dig.jpg)
+![The island seen from the water, with the lighthouse on the left](docs/images/castaway_evening.jpg)
 
 *The editor. The sidebar on the left is the whole interface: Edit, World,
 Render, Textures, Mesh, AI and Animate.*
