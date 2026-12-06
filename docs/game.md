@@ -26,6 +26,7 @@ in fullscreen.
 | `E` or `Enter` | use: pick up, operate |
 | left mouse button (held) | use the tool in your hand: the spade digs soft ground, the pickaxe also digs into rock and breaks stones loose, the axe chops logs at a chopping block. The tool is seen in your hand and swings with each blow |
 | `1`-`9`, mouse wheel | take a tool in hand (the tools you carry, in the order you found them; the one in your hand is lit in the bar at the bottom) |
+| `J` | the mission book: the missions you have opened, the steps done and the one to do now; **Follow this mission** puts its step first on the screen (also **Mission book** in the bag) |
 | `I` or `Tab` | the bag: your tools (click one to take it in hand), what you carry, and buttons for **Drink**, **Eat** and the torch |
 | `L` | torch, once you have one (held in your left hand while it burns) |
 | `Q` | drink from the full bottle |
@@ -89,6 +90,12 @@ chopping block, lay and light a fire with them (it takes a torch to light it; on
 laying burns six minutes) and grill the corn that grows by the cottage. None of
 this is required for the story, but it feeds you.
 
+**Side mission: a pot of soup.** A recipe book lies on the cottage's kitchen table;
+reading it opens the mission "A pot of soup" in the mission book. The vegetable bed
+west of the cottage has carrots, a cabbage and herbs (they grow back after a while);
+with two vegetables, a handful of herbs, a full bottle and a burning fire, `E` at the
+fire cooks the soup and you eat it.
+
 The day starts at 07:00 and one game minute passes every three seconds. After
 about half an hour it reaches dusk (17:45) and holds there until the great lamp
 is lit; then night falls. If you reach the lamp early, you can rest until dusk.
@@ -132,18 +139,21 @@ stops with a message naming the broken entry.
 | `surfaces[]` | per material id: `name` (counted when dug), `sound` (`sand`, `grass`, `wood`, `stone`), `diggable` (the spade takes it), `hard` (rock: only the pickaxe takes it) |
 | `props[]` | `id`, `file` (a micro `.vxw` in the scenery), `pos` (centre of the base), `yaw`, `tilt` (about X), `scale`. Props exist only in the game, not in `world.json` |
 | `machines[]` | `layer` (a micro layer of `world.json`), `runsWhen` (flag), `brokenFile`: until the flag holds, the broken file stands in its place, still |
-| `items[]` | `id`, `prop`, `name`, `prompt`, `message`, `voice`, `grants` (`dig`, `compass`, `torch`, `pick`), `buried` (can only be taken once it is dug out), `meal` (opened with the pickaxe and eaten; back after `refillMinutes`), `tool` (the ability it grants that makes it a tool: `dig`, `pick`, `chop`), `toolName` (what the bag calls it), `held` (a micro file of the model in the hand; its grip is at the bottom, its haft along `+y`, its edge towards `+z`; see `tools/isle_micro.py`), `cook` (a meal that is grilled at a burning fire instead, F; needs `meal` and a `fire` block), `eat` (text shown when eaten), `effects` |
+| `items[]` | `id`, `prop`, `name`, `prompt`, `message`, `voice`, `grants` (`dig`, `compass`, `torch`, `pick`), `buried` (can only be taken once it is dug out), `meal` (opened with the pickaxe and eaten; back after `refillMinutes`), `tool` (the ability it grants that makes it a tool: `dig`, `pick`, `chop`), `toolName` (what the bag calls it), `held` (a micro file of the model in the hand; its grip is at the bottom, its haft along `+y`, its edge towards `+z`; see `tools/isle_micro.py`), `ingredient` (a kind of the recipe, e.g. `vegetable`; picked, carried, used up by cooking; the plant bears again after `growMinutes`), `cook` (a meal that is grilled at a burning fire instead, F; needs `meal` and a `fire` block), `eat` (text shown when eaten), `effects` |
 | `interactables[]` | `id`, `pos`, `radius`, `prompt`, `needs` (flags), `missing` (text), `missingVoice`, `dusk` (only at the clock's `stop`; earlier, the player is offered a rest), `effects` |
 | `audio` | sounds, music, speech and placed sounds; see [Sound](#sound) |
 | `regions[]` | `id`, `min`, `max`, `lit`, `unlit`: a new game paints `lit` voxels in the box to `unlit`; the `light` effect paints every `unlit` voxel in the box to `lit` |
 | `marks[]` | painted onto the ground at a new game: `shape` (`cross`, `disk`), `center`, `half` (arm length or radius), `width` (cross arm), `mat` |
-| `objectives[]` | `text`, `until` (flag), optional `marker` for the compass |
+| `objectives[]` | `text`, `until` (flag), optional `marker` for the compass, optional `mission` (the mission it is a step of; `main` when absent) |
+| `missions[]` | `id`, `title`, `text`, `unlock` (flag that opens it in the book; empty: from the start), `done` (flag that completes it; empty: when its last objective is done). Without `missions` the objectives are one list. The step shown first is the followed mission's; one step of another open mission is shown beside it. A new or finished mission says so |
+| `recipe` | `name`, `needs` (ingredient kind to count), `water` (a full bottle too, emptied by it), `message`, `voice`: cooked and eaten with `E` at the burning fire when the ingredients are carried |
 
 Flags: `item:<id>` is set by picking an item up, `done:<id>` by finishing an
 interaction, `won` by the `win` effect. The survival rules set `done:wellsite`,
 `done:well`, `done:drink`, `done:stones`, `done:picked`, `done:eat`, `done:wood`
 (the first log) and `done:fire` (the first fire), and `fire:lit` while a fire
-burns (an emitter may wait for it). Each effect is a one-key object:
+burns (an emitter may wait for it), `have:<kind>` while enough of an ingredient is carried
+for the recipe, and `done:cooked` when it is cooked. Each effect is a one-key object:
 
 | Effect | Value |
 |---|---|

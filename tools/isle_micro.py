@@ -404,6 +404,61 @@ def hold_torch():
     return c
 
 
+def recipebook():
+    """A cook's book lying shut: a red leather cover with gold lines, pale pages."""
+    c = Cells(0.004)
+    cover, pages, gold = (146, 38, 38), (232, 218, 184), (206, 164, 60)
+    c.fill([-0.095, 0.0, -0.125], [0.095, 0.036, 0.125], lambda p: True, PLAIN, cover, 8, 1)
+    c.fill([-0.087, 0.006, -0.12], [0.092, 0.030, 0.12], lambda p: True, PLAIN, pages, 5, 2)
+    c.fill([-0.095, 0.0, -0.125], [-0.080, 0.036, 0.125], lambda p: True, PLAIN, (120, 28, 28), 6, 3)
+    for z in (-0.07, 0.0, 0.07):                   # gold lines across the cover
+        c.fill([-0.07, 0.036, z - 0.004], [0.07, 0.040, z + 0.004], lambda p: True, PLAIN, gold, 4, 4)
+    c.fill([-0.04, 0.036, -0.03], [0.04, 0.041, 0.03], lambda p: True, PLAIN, gold, 4, 5)
+    return c
+
+
+def carrots():
+    """Two carrots in the ground: their orange shoulders and a fan of feathery tops."""
+    c = Cells(0.004)
+    for k, (dx, dz, tilt) in enumerate(((-0.05, 0.0, 0.2), (0.06, 0.02, -0.25))):
+        c.ball((dx, 0.012, dz), (0.034, 0.03, 0.034), PLAIN, (232, 122, 28), 10, 10 + k)
+        for n in range(7):
+            a = n * math.tau / 7 + k
+            lean = 0.06 + 0.05 * (n % 3)
+            top = (dx + math.cos(a) * lean + tilt * 0.1, 0.20 + 0.04 * (n % 2), dz + math.sin(a) * lean)
+            c.limb((dx, 0.03, dz), top, 0.012, 0.007, PLAIN, (84 + 12 * (n % 3), 150, 62), 10, 20 + n)
+            c.ball(top, (0.022, 0.016, 0.022), PLAIN, (96, 160, 70), 10, 30 + n)
+    return c
+
+
+def cabbage():
+    """A round green cabbage in its outer leaves."""
+    c = Cells(0.005)
+    c.ball((0.0, 0.11, 0.0), (0.12, 0.11, 0.12), PLAIN, (150, 188, 104), 12, 1, bumps=0.06)
+    c.ball((0.0, 0.13, 0.0), (0.09, 0.09, 0.09), PLAIN, (178, 208, 130), 10, 2)
+    for n in range(7):
+        a = n * math.tau / 7
+        c.ball((math.cos(a) * 0.11, 0.045, math.sin(a) * 0.11), (0.09, 0.03, 0.08), PLAIN,
+               (88, 138, 70), 12, 5 + n, bumps=0.1)
+    return c
+
+
+def herbs():
+    """A small bushy herb with fine leaves and a few lilac flowers."""
+    c = Cells(0.004)
+    for n in range(11):
+        a = n * 2.4
+        r = 0.02 + 0.035 * (n % 4)
+        top = (math.cos(a) * r, 0.14 + 0.05 * (n % 3), math.sin(a) * r)
+        c.limb((0.0, 0.0, 0.0), top, 0.011, 0.008, PLAIN, (74, 128, 60), 10, 1 + n)
+        c.ball(top, (0.032, 0.026, 0.032), PLAIN, (92 + 10 * (n % 3), 156, 74), 12, 20 + n)
+    for n in range(4):
+        a = n * 1.7 + 0.5
+        c.ball((math.cos(a) * 0.05, 0.25, math.sin(a) * 0.05), (0.012, 0.012, 0.012), PLAIN,
+               (176, 128, 210), 8, 40 + n)
+    return c
+
+
 def note():
     """The keeper's note: a sheet with lines of writing, held down by an ink pot."""
     c = Cells(0.008)
@@ -694,6 +749,10 @@ OBJECTS = {
     "isle_axe": axe,
     "isle_chopblock": chopblock,
     "isle_corn": corn,
+    "isle_recipebook": recipebook,
+    "isle_carrots": carrots,
+    "isle_cabbage": cabbage,
+    "isle_herbs": herbs,
     "isle_hold_spade": hold_spade,
     "isle_hold_pick": hold_pick,
     "isle_hold_axe": hold_axe,

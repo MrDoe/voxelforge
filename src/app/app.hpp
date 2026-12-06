@@ -1511,6 +1511,8 @@ public:
     bool gameEquip(const std::string& itemId);
     void gameUpdateHeld(float dt); // pose the tools in the player's hands
     void drawGameInventory();
+    void drawGameMissions();   // the mission book
+    void gameCheckMissions();  // "new mission" and "mission complete" messages
     // an animal (a walking or flying micro object) on the view ray within maxDist
     bool animalOnRay(glm::vec3 ro, glm::vec3 rd, float maxDist) const;
     void gameBuildWell();

@@ -589,7 +589,10 @@ void App::gameFindSpot(glm::vec3 ro, glm::vec3 rd)
     } else if (const vf::game::FireDef& fire = g.data.fire;
                fire.enabled && spotInView(fire.pos, fire.radius, ro, rd, g.data.reach + 0.8f)) {
         const std::string logs = std::to_string(fire.logs);
-        if (g.state.wood >= fire.logs) {
+        if (g.state.canCook(g.data)) {
+            g.prompt = "Cook " + g.data.recipe.name;
+            g.targetSpot = 4;
+        } else if (g.state.wood >= fire.logs) {
             g.prompt = g.state.fireBurns() ? "Put logs on the fire" : "Light the fire";
             g.targetSpot = 3;
         } else if (g.state.fireBurns()) {
@@ -657,7 +660,15 @@ bool App::gameChop(glm::vec3 ro, glm::vec3 rd)
 void App::gameUseSpot()
 {
     GameRuntime& g = m_game;
-    if (g.targetSpot == 3) {
+    if (g.targetSpot == 4) {
+        if (!g.state.cook(g.data))
+            return;
+        g.audio.play("pickup");
+        gameMessage(g.data.recipe.message.empty() ? "You cook " + g.data.recipe.name + " and eat it."
+                                                  : g.data.recipe.message);
+        if (!g.data.recipe.voice.empty())
+            gameSpeak(g.data.recipe.voice);
+    } else if (g.targetSpot == 3) {
         const vf::game::FireDef& fire = g.data.fire;
         const bool burning = g.state.fireBurns();
         switch (g.state.layFire(fire)) {
@@ -1117,6 +1128,27 @@ void App::gameToggleTorch()
     spdlog::info("game: torch {}", g.state.torchOn ? "on" : "off");
 }
 
+// A mission that has just opened or been finished says so, once (the flags
+// keep it in the save).
+void App::gameCheckMissions()
+{
+    GameRuntime& g = m_game;
+    for (const vf::game::MissionDef& m : g.data.missions) {
+        const std::string seen = "mission:" + m.id + ":open", done = "mission:" + m.id + ":done";
+        if (g.state.missionOpen(g.data, m) && !g.state.has(seen)) {
+            g.state.flags.insert(seen);
+            if (m.id != "main") {
+                gameMessage("New mission: " + m.title + "  (J)");
+                g.audio.play("pickup");
+            }
+        }
+        if (g.state.has(seen) && g.state.missionDone(g.data, m) && !g.state.has(done)) {
+            g.state.flags.insert(done);
+            gameMessage("Mission complete: " + m.title);
+        }
+    }
+}
+
 bool App::gameEquip(const std::string& itemId)
 {
     GameRuntime& g = m_game;
@@ -1198,6 +1230,7 @@ GameKeys App::gamePollKeys()
     k.pause = down(GLFW_KEY_ESCAPE);
     k.fullscreen = down(GLFW_KEY_F11);
     k.bag = down(GLFW_KEY_I) || down(GLFW_KEY_TAB);
+    k.book = down(GLFW_KEY_J);
     for (int n = 0; n < 9; ++n)
         if (down(GLFW_KEY_1 + n))
             k.slot = n + 1;
@@ -1426,8 +1459,18 @@ bool App::gameMenu(const std::string& action)
         g.screen = GameScreen::Playing;
         gameMessage("You rest until the sun is low.");
         gameSave();
-    } else if (action == "close" && (at == GameScreen::Rest || at == GameScreen::Inventory)) {
+    } else if (action == "close" && (at == GameScreen::Rest || at == GameScreen::Inventory ||
+                                     at == GameScreen::Missions)) {
         g.screen = GameScreen::Playing;
+    } else if (action == "missions" &&
+               (at == GameScreen::Playing || at == GameScreen::Inventory)) {
+        g.screen = GameScreen::Missions;
+    } else if (action.rfind("track ", 0) == 0 && at == GameScreen::Missions) {
+        const vf::game::MissionDef* m = g.data.mission(action.substr(6));
+        if (!m || !g.state.missionOpen(g.data, *m))
+            return false;
+        g.state.tracked = m->id;
+        gameSave();
     } else if (action == "inventory" && at == GameScreen::Playing) {
         g.screen = GameScreen::Inventory;
     } else if (action.rfind("equip ", 0) == 0 &&
@@ -1591,6 +1634,8 @@ void App::updateGame(float dt)
     g.prevMeal = keys.meal;
     const bool bagEdge = keys.bag && !g.prevBag;
     g.prevBag = keys.bag;
+    const bool bookEdge = keys.book && !g.prevBook;
+    g.prevBook = keys.book;
     const int slotEdge = keys.slot != g.prevSlot ? keys.slot : 0;
     g.prevSlot = keys.slot;
     const bool pauseEdge = keys.pause && !g.prevPause;
@@ -1615,6 +1660,8 @@ void App::updateGame(float dt)
             g.screen = GameScreen::Playing;
         }
     } else if (g.screen == GameScreen::Inventory && bagEdge) {
+        g.screen = GameScreen::Playing;
+    } else if (g.screen == GameScreen::Missions && bookEdge) {
         g.screen = GameScreen::Playing;
     } else if (g.screen == GameScreen::Intro && (useEdge || jumpEdge)) {
         gameMenu("begin");
@@ -1690,6 +1737,9 @@ void App::updateGame(float dt)
         }
         if (bagEdge)
             g.screen = GameScreen::Inventory;
+        else if (bookEdge)
+            g.screen = GameScreen::Missions;
+        gameCheckMissions();
         g.digCooldown -= dt;
         if (keys.dig && g.digCooldown <= 0.0f && !g.reloadPending) {
             gameDig();

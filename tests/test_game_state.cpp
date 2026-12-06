@@ -760,3 +760,99 @@ TEST_CASE("tools: a save without a tool in hand takes the first one carried")
     s.normaliseEquipped(d);
     CHECK(s.equipped.empty());
 }
+
+namespace {
+GameData soupQuest()
+{
+    GameData d;
+    std::string err;
+    const bool ok = vf::game::parseGameData(R"({
+      "spawn": { "pos": [0,0,0] }, "needs": {},
+      "fire": { "pos": [0,0,0], "region": "fl" },
+      "regions": [ { "id": "fl", "min": [0,0,0], "max": [1,1,1], "lit": 10, "unlit": 17 } ],
+      "props": [ { "id": "p1", "file": "micro/a.vxw" }, { "id": "p2", "file": "micro/a.vxw" },
+                 { "id": "p3", "file": "micro/a.vxw" }, { "id": "p4", "file": "micro/a.vxw" },
+                 { "id": "p5", "file": "micro/a.vxw" } ],
+      "items": [
+        { "id": "book", "prop": "p1" },
+        { "id": "bottle", "prop": "p5" },
+        { "id": "carrot", "prop": "p2", "ingredient": "vegetable", "growMinutes": 2 },
+        { "id": "cabbage", "prop": "p3", "ingredient": "vegetable" },
+        { "id": "thyme", "prop": "p4", "ingredient": "herb" }
+      ],
+      "recipe": { "name": "soup", "needs": { "vegetable": 2, "herb": 1 }, "water": true },
+      "missions": [
+        { "id": "main", "title": "Main" },
+        { "id": "soup", "title": "Soup", "unlock": "item:book", "done": "done:cooked" }
+      ],
+      "objectives": [
+        { "text": "main step", "until": "item:bottle" },
+        { "mission": "soup", "text": "veg", "until": "have:vegetable" },
+        { "mission": "soup", "text": "herb", "until": "have:herb" },
+        { "mission": "soup", "text": "cook", "until": "done:cooked" }
+      ]
+    })", d, err);
+    REQUIRE_MESSAGE(ok, err);
+    return d;
+}
+} // namespace
+
+TEST_CASE("missions: the book lists what is open; a mission opens with its flag and is tracked")
+{
+    GameData d = soupQuest();
+    GameState s;
+    CHECK(s.missionOpen(d, *d.mission("main")));
+    CHECK_FALSE(s.missionOpen(d, *d.mission("soup")));
+    CHECK(s.trackedMission(d) == "main");
+    CHECK(d.objectives[size_t(s.objectiveIndex(d))].text == "main step");
+    CHECK(s.otherObjectiveIndex(d) == -1);
+    std::vector<Effect> fx;
+    REQUIRE(s.collect(d, "book", fx));
+    CHECK(s.missionOpen(d, *d.mission("soup")));
+    CHECK(s.trackedMission(d) == "main"); // the new mission does not take the screen
+    CHECK(d.objectives[size_t(s.otherObjectiveIndex(d))].text == "veg");
+    s.tracked = "soup";
+    CHECK(d.objectives[size_t(s.objectiveIndex(d))].text == "veg");
+    CHECK(d.objectives[size_t(s.otherObjectiveIndex(d))].text == "main step");
+    s.flags.insert("done:cooked");
+    CHECK(s.missionDone(d, *d.mission("soup")));
+    CHECK(s.trackedMission(d) == "main"); // a finished mission is let go
+    GameState t;
+    s.tracked = "soup";
+    REQUIRE(t.fromJson(s.toJson()));
+    CHECK(t.tracked == "soup");
+}
+
+TEST_CASE("cooking: enough ingredients, a burning fire and a full bottle; the plants grow again")
+{
+    const GameData d = soupQuest();
+    GameState s;
+    std::vector<Effect> fx;
+    CHECK_FALSE(s.canCook(d));
+    REQUIRE(s.collect(d, "carrot", fx));
+    CHECK_FALSE(s.has("have:vegetable")); // two are needed
+    REQUIRE(s.collect(d, "cabbage", fx));
+    CHECK(s.has("have:vegetable"));
+    REQUIRE(s.collect(d, "thyme", fx));
+    CHECK(s.has("have:herb"));
+    CHECK(s.taken(*d.item("carrot"))); // carried
+    s.flags.insert("item:bottle");
+    s.bottleFull = true;
+    CHECK_FALSE(s.canCook(d));         // the fire is out
+    s.fireLeft = 60.f;
+    CHECK(s.canCook(d));
+    s.bottleFull = false;
+    CHECK_FALSE(s.canCook(d));         // no water
+    s.bottleFull = true;
+    s.hunger = 0.1f;
+    REQUIRE(s.cook(d));
+    CHECK(s.hunger == 1.f);
+    CHECK(s.has("done:cooked"));
+    CHECK_FALSE(s.has("have:vegetable"));
+    CHECK_FALSE(s.bottleFull);
+    CHECK(s.inventory.empty());
+    CHECK(s.taken(*d.item("carrot")));    // growing
+    s.advanceNeeds(d.needs, 3.f * 60.f, fx);
+    CHECK_FALSE(s.taken(*d.item("carrot"))); // two minutes: back
+    CHECK(s.taken(*d.item("cabbage")));      // the default is the meals' 20 minutes
+}

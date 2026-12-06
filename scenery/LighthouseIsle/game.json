@@ -89,14 +89,22 @@
     { "id": "coconut_b", "file": "micro/isle_coconuts.vxw", "pos": [4.0, 5.63, -20.5] },
     // an empty bottle on the cottage table
     { "id": "bottle", "file": "micro/isle_bottle.vxw", "pos": [-14.85, 2.99, -5.2], "scale": 1.3 },
+    // the cook's recipe book on the kitchen table, beside the bottle
+    { "id": "recipebook", "file": "micro/isle_recipebook.vxw", "pos": [-15.25, 2.99, -5.45], "scale": 1.3, "yaw": 20 },
+    // the vegetable bed west of the cottage (tools/isle_vegbed.py); the plants grow again
+    { "id": "carrots_a", "file": "micro/isle_carrots.vxw", "pos": [-23.0, 0.99, -5.8], "scale": 1.7, "yaw": 10 },
+    { "id": "cabbage_a", "file": "micro/isle_cabbage.vxw", "pos": [-22.0, 0.99, -5.8], "scale": 1.6, "yaw": 40 },
+    { "id": "carrots_b", "file": "micro/isle_carrots.vxw", "pos": [-21.0, 0.99, -5.8], "scale": 1.7, "yaw": 200 },
+    { "id": "herbs_a", "file": "micro/isle_herbs.vxw", "pos": [-22.5, 0.99, -5.15], "scale": 1.9, "yaw": 0 },
+    { "id": "herbs_b", "file": "micro/isle_herbs.vxw", "pos": [-21.5, 0.99, -5.15], "scale": 1.9, "yaw": 90 },
     // a coil of rope by the old rowboat on the south beach
     { "id": "rope", "file": "micro/isle_rope.vxw", "pos": [-9.9, 0.52, -22.2], "scale": 2.5, "yaw": 40 },
     // the open meadow beside the gravel path: a chopping block (no item: it stays) and the axe beside it
     { "id": "chopblock", "file": "micro/isle_chopblock.vxw", "pos": [-8.0, 0.5, -18.2], "scale": 1.3, "yaw": 20 },
     { "id": "axe", "file": "micro/isle_axe.vxw", "pos": [-7.1, 0.5, -18.6], "scale": 1.6, "yaw": 150 },
-    // two corn plants by the fire pit; the cobs grow back
-    { "id": "corn_a", "file": "micro/isle_corn.vxw", "pos": [-5.0, 1.0, -15.0], "scale": 1.4, "yaw": 15 },
-    { "id": "corn_b", "file": "micro/isle_corn.vxw", "pos": [-4.8, 0.7, -16.6], "scale": 1.4, "yaw": 200 },
+    // two corn plants on the meadow west of the cottage, far from the fire pit; the cobs grow back
+    { "id": "corn_a", "file": "micro/isle_corn.vxw", "pos": [-24.6, 0.5, -3.0], "scale": 1.4, "yaw": 15 },
+    { "id": "corn_b", "file": "micro/isle_corn.vxw", "pos": [-23.5, 0.5, -2.2], "scale": 1.4, "yaw": 200 },
     // the keeper's pickaxe, at the foot of the volcano
     { "id": "pickaxe", "file": "micro/isle_pickaxe.vxw", "pos": [-4.0, 2.32, 4.8], "scale": 1.5, "yaw": 25 },
     // on the sea chest in the bedroom above the barn
@@ -167,6 +175,32 @@
       "id": "bottle", "prop": "bottle", "voice": "bottle", "name": "Bottle",
       "prompt": "Take the bottle",
       "message": "An empty bottle with a cork. Lower it into a well on a rope, then drink with Q."
+    },
+    {
+      "id": "recipebook", "prop": "recipebook", "name": "The cook's recipe book",
+      "prompt": "Open the recipe book",
+      "message": "The cook's recipe book. A new mission is in your mission book (J).",
+      "note": "Soup of the day. Two vegetables from the bed beside the house, a sprig of herbs, and a bottle of fresh water. Put it all in the pot over a good fire and let it simmer until the kitchen smells of summer. Eat it hot.   - the cook"
+    },
+    {
+      "id": "carrots_a", "prop": "carrots_a", "name": "Carrots", "ingredient": "vegetable", "growMinutes": 8,
+      "prompt": "Pull the carrots", "message": "Fresh carrots."
+    },
+    {
+      "id": "carrots_b", "prop": "carrots_b", "name": "Carrots", "ingredient": "vegetable", "growMinutes": 8,
+      "prompt": "Pull the carrots", "message": "Fresh carrots."
+    },
+    {
+      "id": "cabbage_a", "prop": "cabbage_a", "name": "Cabbage", "ingredient": "vegetable", "growMinutes": 8,
+      "prompt": "Cut the cabbage", "message": "A firm green cabbage."
+    },
+    {
+      "id": "herbs_a", "prop": "herbs_a", "name": "Herbs", "ingredient": "herb", "growMinutes": 8,
+      "prompt": "Pick the herbs", "message": "A fragrant handful of herbs."
+    },
+    {
+      "id": "herbs_b", "prop": "herbs_b", "name": "Herbs", "ingredient": "herb", "growMinutes": 8,
+      "prompt": "Pick the herbs", "message": "A fragrant handful of herbs."
     },
     {
       "id": "rope", "prop": "rope", "name": "Rope",
@@ -363,6 +397,18 @@
       {"pos": [12.5, 6.0, -5.2], "sound": "creak", "every": [1.6, 3.4], "near": 3, "far": 24, "gain": 0.6, "when": "done:windmill"}
     ]
   },
+  // The soup: what the recipe book asks for, cooked and eaten at the burning fire.
+  "recipe": {
+    "name": "the soup", "needs": { "vegetable": 2, "herb": 1 }, "water": true,
+    "message": "You simmer the vegetables and herbs in the fresh water over the fire. A warm, fragrant soup: you eat it down to the last spoonful."
+  },
+  // The mission book (J). Each objective belongs to a mission ("main" when it says nothing).
+  "missions": [
+    { "id": "main", "title": "Light the lighthouse",
+      "text": "A ship passes the island tonight. The great lamp on the eastern headland has to burn when it does." },
+    { "id": "soup", "title": "A pot of soup", "unlock": "item:recipebook", "done": "done:cooked",
+      "text": "The cook left a recipe book in the cottage kitchen. Gather vegetables and herbs from the bed beside the house and cook a soup over a fire." }
+  ],
   "objectives": [
     { "text": "Your things must have washed up too. Search the shore to the west.", "until": "item:backpack", "marker": [-23.1, 0.5, -17.2] },
     // first the day's needs: water, then food
@@ -384,6 +430,11 @@
     { "text": "Fit the cog into the dynamo to bring back the power.", "until": "done:windmill", "marker": [12.5, 3.4, -5.2] },
     { "text": "The power is back. Play the cassette in the cottage.", "until": "done:radio", "marker": [-11.8, 2.4, -9.0] },
     { "text": "Dig up the petrol under the red cross on the south beach.", "until": "item:gascan", "marker": [6.0, -0.2, -26.45] },
-    { "text": "Climb the lighthouse and start the great lamp.", "until": "done:generator", "marker": [27.05, 16.3, -4.0] }
+    { "text": "Climb the lighthouse and start the great lamp.", "until": "done:generator", "marker": [27.05, 16.3, -4.0] },
+    // the soup (mission "soup")
+    { "mission": "soup", "text": "Pick two vegetables from the bed west of the cottage: carrots and cabbage.", "until": "have:vegetable", "marker": [-22.0, 1.2, -5.8] },
+    { "mission": "soup", "text": "Pick a handful of herbs from the same bed.", "until": "have:herb", "marker": [-22.0, 1.2, -5.15] },
+    { "mission": "soup", "text": "Make a fire to cook on: chop wood with the axe and light it with the torch.", "until": "done:fire", "marker": [-6.5, 1.0, -16.0] },
+    { "mission": "soup", "text": "Fill the bottle at your well, then cook the soup at the fire.", "until": "done:cooked", "marker": [-6.5, 1.0, -16.0] }
   ]
 }

@@ -159,7 +159,7 @@ bool GameState::advanceFire(float seconds)
 
 bool GameState::taken(const ItemDef& item) const
 {
-    if (!item.meal)
+    if (!item.meal && item.ingredient.empty())
         return has("item:" + item.id);
     return regrow.count(item.id) != 0 ||
            std::find(inventory.begin(), inventory.end(), item.id) != inventory.end();
@@ -279,6 +279,11 @@ bool GameState::collect(const GameData& d, const std::string& itemId,
         equipped = itemId; // a tool just found is taken in hand
     if (item->meal)
         flags.insert("done:picked"); // whichever palm it came from
+    if (!item->ingredient.empty()) {
+        const auto need = d.recipe.needs.find(item->ingredient);
+        if (carried(d, item->ingredient) >= (need == d.recipe.needs.end() ? 1 : need->second))
+            flags.insert("have:" + item->ingredient);
+    }
     std::vector<Effect> fx { { Effect::Kind::Sound, "pickup" } };
     if (!item->message.empty())
         fx.push_back({ Effect::Kind::Message, item->message });
@@ -307,12 +312,105 @@ InteractResult GameState::interact(const GameData& d, const std::string& id,
     return InteractResult::Done;
 }
 
-int GameState::objectiveIndex(const GameData& d) const
+int GameState::missionStep(const GameData& d, const std::string& mission) const
 {
     for (size_t i = 0; i < d.objectives.size(); ++i)
-        if (!has(d.objectives[i].until))
+        if (d.objectives[i].mission == mission && !has(d.objectives[i].until))
             return int(i);
     return int(d.objectives.size());
+}
+
+bool GameState::missionOpen(const GameData& d, const MissionDef& m) const
+{
+    (void)d;
+    return m.unlock.empty() || has(m.unlock);
+}
+
+bool GameState::missionDone(const GameData& d, const MissionDef& m) const
+{
+    if (!m.done.empty())
+        return has(m.done);
+    return missionStep(d, m.id) == int(d.objectives.size());
+}
+
+std::string GameState::trackedMission(const GameData& d) const
+{
+    const auto live = [&](const MissionDef& m) { return missionOpen(d, m) && !missionDone(d, m); };
+    if (const MissionDef* m = d.mission(tracked); m && live(*m))
+        return m->id;
+    for (const MissionDef& m : d.missions)
+        if (live(m))
+            return m.id;
+    return {};
+}
+
+int GameState::objectiveIndex(const GameData& d) const
+{
+    if (d.missions.empty()) {
+        for (size_t i = 0; i < d.objectives.size(); ++i)
+            if (!has(d.objectives[i].until))
+                return int(i);
+        return int(d.objectives.size());
+    }
+    return missionStep(d, trackedMission(d));
+}
+
+int GameState::otherObjectiveIndex(const GameData& d) const
+{
+    const std::string now = trackedMission(d);
+    for (const MissionDef& m : d.missions) {
+        if (m.id == now || !missionOpen(d, m) || missionDone(d, m))
+            continue;
+        const int step = missionStep(d, m.id);
+        if (step < int(d.objectives.size()))
+            return step;
+    }
+    return -1;
+}
+
+int GameState::carried(const GameData& d, const std::string& kind) const
+{
+    int n = 0;
+    for (const std::string& id : inventory)
+        if (const ItemDef* item = d.item(id); item && item->ingredient == kind)
+            ++n;
+    return n;
+}
+
+bool GameState::canCook(const GameData& d) const
+{
+    if (!d.recipe.enabled || !fireBurns() || (d.recipe.water && !bottleFull))
+        return false;
+    for (const auto& [kind, n] : d.recipe.needs)
+        if (carried(d, kind) < n)
+            return false;
+    return true;
+}
+
+bool GameState::cook(const GameData& d)
+{
+    if (!canCook(d))
+        return false;
+    for (const auto& [kind, n] : d.recipe.needs) {
+        for (int taken = 0; taken < n; ++taken) {
+            for (auto it = inventory.begin(); it != inventory.end(); ++it) {
+                const ItemDef* item = d.item(*it);
+                if (!item || item->ingredient != kind)
+                    continue;
+                regrow[item->id] =
+                    60.f * (item->growMinutes > 0.f ? item->growMinutes : d.needs.refillMinutes);
+                inventory.erase(it);
+                break;
+            }
+        }
+        flags.erase("have:" + kind);
+    }
+    if (d.recipe.water)
+        bottleFull = false;
+    eat();
+    flags.insert("done:cooked");
+    flags.insert("done:eat");
+    return true;
 }
 
 std::string GameState::toJson() const
@@ -350,6 +448,7 @@ std::string GameState::toJson() const
         root.set("well", std::move(w));
     }
     root.set("fed", Json::makeBool(fed));
+    root.set("tracked", Json::makeString(tracked));
     root.set("equipped", Json::makeString(equipped));
     Json p = Json::makeArray();
     for (int c = 0; c < 3; ++c)
@@ -425,6 +524,8 @@ bool GameState::fromJson(const std::string& text)
         s.bottleFull = v->boolean(false);
     if (const Json* v = root.find("equipped"); v && v->type == Json::Type::String)
         s.equipped = v->s;
+    if (const Json* v = root.find("tracked"); v && v->type == Json::Type::String)
+        s.tracked = v->s;
     if (const Json* v = root.find("fed"))
         s.fed = v->boolean(false);
     if (const Json* v = root.find("yaw"))

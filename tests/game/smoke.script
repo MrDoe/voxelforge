@@ -58,6 +58,33 @@ meal
 wait 0.2
 expect flag done:eat
 
+# the soup: the recipe book opens a mission, the plants are picked, it is cooked at the fire
+carry recipebook
+wait 0.2
+expect said New mission
+menu missions
+expect screen book
+menu track soup
+menu close
+expect screen playing
+carry carrots_a
+carry cabbage_a
+expect flag have:vegetable
+expect noflag have:herb
+carry herbs_a
+expect flag have:herb
+carry bottle
+fill
+teleport -6.5 1.4 -14.6
+lookat -6.5 0.95 -16.0
+wait 0.3
+expect prompt Cook
+use
+expect flag done:cooked
+expect noflag have:vegetable
+wait 0.3
+expect said Mission complete
+
 # tools: the bag equips them, the pickaxe digs rock and breaks stones loose, and an
 # animal is never struck
 carry backpack

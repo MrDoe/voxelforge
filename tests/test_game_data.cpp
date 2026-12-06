@@ -359,3 +359,24 @@ TEST_CASE("game data: a tool must be an ability its own item grants")
         R"("items": [ { "id": "axe", "prop": "p", "grants": ["chop"], "tool": "chop",
                         "held": "../outside.vxw" } ] })", d, err));
 }
+
+TEST_CASE("game data: missions, a recipe and the objectives that belong to them are checked")
+{
+    GameData d;
+    std::string err;
+    const char* base = R"({ "spawn": { "pos": [0,0,0] },
+      "props": [ { "id": "p", "file": "micro/a.vxw" } ],
+      "items": [ { "id": "carrot", "prop": "p", "ingredient": "vegetable" } ],)";
+    CHECK(vf::game::parseGameData(std::string(base) + R"(
+      "recipe": { "needs": { "vegetable": 1 } },
+      "missions": [ { "id": "main", "title": "M" }, { "id": "soup", "title": "S", "done": "done:cooked" } ],
+      "objectives": [ { "text": "a", "until": "have:vegetable", "mission": "soup" } ] })", d, err));
+    CHECK_FALSE(vf::game::parseGameData(std::string(base) + R"(
+      "recipe": { "needs": { "herb": 1 } } })", d, err));
+    CHECK(err.find("herb") != std::string::npos);
+    CHECK_FALSE(vf::game::parseGameData(std::string(base) + R"(
+      "missions": [ { "id": "main", "title": "M" } ],
+      "objectives": [ { "text": "a", "until": "have:vegetable", "mission": "ghost" } ] })", d, err));
+    CHECK_FALSE(vf::game::parseGameData(std::string(base) + R"(
+      "missions": [ { "id": "main", "unlock": "item:nothing" } ] })", d, err));
+}

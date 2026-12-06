@@ -131,6 +131,10 @@ struct ItemDef {
     // calls it when that differs from the item (the spade on the backpack); `held`
     // is a micro file of the model in the player's hand (empty: not shown).
     std::string tool, toolName, held;
+    // An ingredient (of a recipe): taken, carried until it is cooked; the plant
+    // bears again after `growMinutes` real minutes (0: the needs' refillMinutes).
+    std::string ingredient;
+    float growMinutes = 0.f;
 };
 
 // A sound with a place in the world: either a micro layer that carries it (an
@@ -185,9 +189,27 @@ struct MarkDef {
     int mat = -1;
 };
 
+// A mission in the mission book: its steps are the objectives that name it.
+struct MissionDef {
+    std::string id, title, text;
+    std::string unlock; // flag that adds it to the book (empty: from the start)
+    std::string done;   // flag that completes it (empty: when its last step is done)
+};
+
+// What can be cooked at the burning fire from the ingredients carried.
+struct RecipeDef {
+    bool enabled = false;
+    std::string name;
+    std::map<std::string, int> needs; // ingredient kind -> how many
+    bool water = false;               // also a full bottle, emptied by the cooking
+    std::string message;              // shown when it is cooked and eaten
+    std::string voice;
+};
+
 struct ObjectiveDef {
     std::string text;
     std::string until;          // flag that completes it
+    std::string mission = "main"; // the mission it is a step of
     bool hasMarker = false;
     glm::vec3 marker { 0.f };   // compass target
 };
@@ -218,6 +240,8 @@ struct GameData {
     std::vector<RegionDef> regions;
     std::vector<MarkDef> marks;
     std::vector<ObjectiveDef> objectives;
+    std::vector<MissionDef> missions;
+    RecipeDef recipe;
     AudioDef audio;
 
     const ItemDef* item(const std::string& id) const;
@@ -226,6 +250,7 @@ struct GameData {
     const InteractDef* interactable(const std::string& id) const;
     const RegionDef* region(const std::string& id) const;
     const SurfaceDef* surface(int mat) const;
+    const MissionDef* mission(const std::string& id) const;
 };
 
 bool parseGameData(const std::string& text, GameData& out, std::string& err);

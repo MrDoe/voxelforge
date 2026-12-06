@@ -362,6 +362,33 @@ bool crossCheck(const GameData& d, std::string& err)
         flags.insert("done:wood");
     if (d.fire.enabled)
         flags.insert({ "done:fire", "fire:lit" });
+    // ingredients: "have:<kind>" while enough are carried for the recipe
+    for (const ItemDef& i : d.items)
+        if (!i.ingredient.empty())
+            flags.insert("have:" + i.ingredient);
+    if (d.recipe.enabled) {
+        flags.insert("done:cooked");
+        for (const auto& [kind, n] : d.recipe.needs) {
+            const bool known = std::any_of(d.items.begin(), d.items.end(), [&](const ItemDef& i) {
+                return i.ingredient == kind;
+            });
+            if (!known || n < 1) {
+                err = "\"recipe\": no item is an ingredient of kind '" + kind + "'";
+                return false;
+            }
+        }
+    }
+    for (const MissionDef& m : d.missions)
+        for (const std::string& f : { m.unlock, m.done })
+            if (!f.empty() && !flags.count(f)) {
+                err = "mission '" + m.id + "' waits for unknown flag '" + f + "'";
+                return false;
+            }
+    for (const ObjectiveDef& o : d.objectives)
+        if (!d.missions.empty() && !d.mission(o.mission)) {
+            err = "objective '" + o.text + "' belongs to unknown mission '" + o.mission + "'";
+            return false;
+        }
     for (const ItemDef& i : d.items)
         if (i.meal)
             flags.insert({ "done:picked", "done:eat" });
@@ -433,6 +460,14 @@ const ItemDef* GameData::itemForProp(const std::string& propId) const
     for (const ItemDef& i : items)
         if (i.prop == propId)
             return &i;
+    return nullptr;
+}
+
+const MissionDef* GameData::mission(const std::string& id) const
+{
+    for (const MissionDef& m : missions)
+        if (m.id == id)
+            return &m;
     return nullptr;
 }
 
@@ -642,6 +677,8 @@ bool parseGameData(const std::string& src, GameData& out, std::string& err)
         i.note = text(o, "note");
         i.meal = flagOf(o, "meal", false);
         i.cook = flagOf(o, "cook", false);
+        i.ingredient = text(o, "ingredient");
+        i.growMinutes = number(o, "growMinutes", 0.f);
         i.tool = text(o, "tool");
         i.toolName = text(o, "toolName", i.name);
         i.held = text(o, "held");
@@ -703,8 +740,32 @@ bool parseGameData(const std::string& src, GameData& out, std::string& err)
         ObjectiveDef ob;
         ob.text = text(o, "text");
         ob.until = text(o, "until");
+        ob.mission = text(o, "mission", "main");
         ob.hasMarker = vec3Of(o, "marker", ob.marker);
         d.objectives.push_back(std::move(ob));
+    }
+    for (const Json& o : list(root, "missions")) {
+        MissionDef m;
+        m.id = text(o, "id");
+        m.title = text(o, "title", m.id);
+        m.text = text(o, "text");
+        m.unlock = text(o, "unlock");
+        m.done = text(o, "done");
+        d.missions.push_back(std::move(m));
+    }
+    if (const Json* r = root.find("recipe"); r && r->type == Json::Type::Object) {
+        d.recipe.enabled = true;
+        d.recipe.name = text(*r, "name", "a meal");
+        d.recipe.water = flagOf(*r, "water", false);
+        d.recipe.message = text(*r, "message");
+        d.recipe.voice = text(*r, "voice");
+        if (const Json* n = r->find("needs"); n && n->type == Json::Type::Object)
+            for (size_t i = 0; i < n->keys.size(); ++i)
+                d.recipe.needs[n->keys[i]] = int(n->arr[i].num(0));
+        if (d.recipe.needs.empty()) {
+            err = "\"recipe\": needs at least one ingredient";
+            return false;
+        }
     }
     if (!crossCheck(d, err))
         return false;

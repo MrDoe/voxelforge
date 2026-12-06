@@ -86,7 +86,9 @@ These replace older statements below where they differ.
 - **The camp** in the open meadow beside the gravel path, away from the trees: a fire pit (stone ring, logs
   and a spit; `tools/isle_campfire.py`, flames switched by the game's `campfire`
   region), a chopping block with an axe beside it, two corn plants, and a coil of
-  rope by the rowboat (the props come from `tools/isle_micro.py`). See
+  rope by the rowboat (the props come from `tools/isle_micro.py`). West of the cottage
+  stand a raised vegetable bed (`tools/isle_vegbed.py`; carrots, cabbage and herbs as props)
+  and the corn; the cook's recipe book lies on the kitchen table. See
   [Game mode](game.md).
 - The **rowboat** lies on the grass by the shore; the bedroom at the volcano is
   disabled in the manifest.

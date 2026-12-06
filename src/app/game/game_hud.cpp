@@ -119,8 +119,13 @@ void App::drawGameHud()
         const int step = g.state.objectiveIndex(g.data);
         if (step < int(g.data.objectives.size())) {
             const vf::game::ObjectiveDef& ob = g.data.objectives[size_t(step)];
-            plate(dl, ImVec2(margin, margin), ImVec2(0.f, 0.f), ob.text, fs, kInk,
-                  screen.x * 0.30f);
+            const ImVec2 end = plate(dl, ImVec2(margin, margin), ImVec2(0.f, 0.f), ob.text, fs,
+                                     kInk, screen.x * 0.30f);
+            const int other = g.state.otherObjectiveIndex(g.data);
+            if (other >= 0)
+                plate(dl, ImVec2(margin, end.y + fs * 0.3f), ImVec2(0.f, 0.f),
+                      "Also: " + g.data.objectives[size_t(other)].text, fs * 0.8f, kDim,
+                      screen.x * 0.30f);
             if (g.state.can("compass") && ob.hasMarker) {
                 // north is +Z, east +X (yaw 0 looks east)
                 const float width = screen.x * 0.34f;
@@ -190,7 +195,7 @@ void App::drawGameHud()
                             held ? kInk : kDim, item ? item->toolName.c_str() : "?");
             }
         }
-        std::string keys = "WASD walk   Shift run   Space jump   E use   I bag";
+        std::string keys = "WASD walk   Shift run   Space jump   E use   I bag   J missions";
         if (!g.state.heldTool(g.data).empty())
             keys += "   Left mouse use the tool   1-9 or wheel change tool";
         if (g.state.can("torch"))
@@ -312,6 +317,9 @@ void App::drawGameHud()
     case GameScreen::Inventory:
         drawGameInventory();
         break;
+    case GameScreen::Missions:
+        drawGameMissions();
+        break;
     case GameScreen::Rest:
         title("Too early");
         ImGui::TextWrapped("A lamp is wasted in daylight: no ship would see it. Wait for "
@@ -408,7 +416,61 @@ void App::drawGameInventory()
     }
     ImGui::Spacing();
     ImGui::Separator();
+    act("Mission book  (J)", "missions", true, ImVec2(-1.f, fs * 1.8f));
     act("Close  (I)", "close", true, ImVec2(-1.f, fs * 1.8f));
+}
+
+// The mission book: the missions that have been opened, the steps done and the
+// one to do now. A tap on "Follow" puts a mission's step first on the screen.
+void App::drawGameMissions()
+{
+    GameRuntime& g = m_game;
+    const float fs = ImGui::GetFontSize();
+    ImGui::PushStyleColor(ImGuiCol_Text, kGold);
+    ImGui::TextUnformatted("Mission book");
+    ImGui::PopStyleColor();
+    ImGui::Separator();
+    const std::string followed = g.state.trackedMission(g.data);
+    bool any = false;
+    for (const vf::game::MissionDef& m : g.data.missions) {
+        if (!g.state.missionOpen(g.data, m))
+            continue;
+        any = true;
+        const bool done = g.state.missionDone(g.data, m);
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_Text, done ? kDim : kGold);
+        ImGui::TextWrapped("%s%s", m.title.c_str(), done ? "   (done)" : "");
+        ImGui::PopStyleColor();
+        if (!m.text.empty())
+            ImGui::TextWrapped("%s", m.text.c_str());
+        const int now = g.state.missionStep(g.data, m.id);
+        for (size_t i = 0; i < g.data.objectives.size(); ++i) {
+            const vf::game::ObjectiveDef& o = g.data.objectives[i];
+            if (o.mission != m.id || int(i) > now)
+                continue; // the steps still to come are not known yet
+            const bool stepDone = g.state.has(o.until);
+            ImGui::PushStyleColor(ImGuiCol_Text, stepDone ? kDim : kInk);
+            ImGui::TextWrapped("%s %s", stepDone ? "[x]" : "[ ]", o.text.c_str());
+            ImGui::PopStyleColor();
+        }
+        if (!done && m.id != followed) {
+            const std::string label = "Follow this mission##" + m.id;
+            if (ImGui::Button(label.c_str(), ImVec2(-1.f, fs * 1.8f))) {
+                g.audio.play("click");
+                gameMenu("track " + m.id);
+            }
+        } else if (!done) {
+            ImGui::TextDisabled("Shown on the screen");
+        }
+        ImGui::Separator();
+    }
+    if (!any)
+        ImGui::TextDisabled("No missions yet.");
+    ImGui::Spacing();
+    if (ImGui::Button("Close  (J)", ImVec2(-1.f, fs * 1.8f))) {
+        g.audio.play("click");
+        gameMenu("close");
+    }
 }
 
 // The Options menu: fullscreen, quality presets, the individual rendering

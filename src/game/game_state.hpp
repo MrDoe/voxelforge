@@ -50,6 +50,7 @@ struct GameState {
     bool barrelFull = false; // a bottleful kept in the kitchen
     std::map<std::string, float> regrow; // eaten meals: seconds until back
     std::string equipped;               // the tool in the hand (an item id), or none
+    std::string tracked;                // the mission whose step is shown first
     glm::vec3 pos { 0.f }; // feet
     float yaw = 0.f, pitch = 0.f;
 
@@ -119,8 +120,29 @@ struct GameState {
     void eat() { hunger = 1.f; fed = true; }
     bool dead() const { return thirst <= 0.f || hunger <= 0.f; }
     bool weak() const { return thirst < 0.1f || hunger < 0.1f; }
-    // The first objective still open; objectives.size() when all are done.
+    // The step to show first: the tracked mission's first open objective (with
+    // no missions defined: the first open one of all); objectives.size() when
+    // there is none.
     int objectiveIndex(const GameData& d) const;
+    // A step of another open mission, to show beside it; -1 when there is none.
+    int otherObjectiveIndex(const GameData& d) const;
+
+    // ---- the mission book
+    bool missionOpen(const GameData& d, const MissionDef& m) const; // in the book
+    bool missionDone(const GameData& d, const MissionDef& m) const;
+    // The tracked mission if it is open and not done, else the first one that is.
+    std::string trackedMission(const GameData& d) const;
+    // First open objective of a mission; objectives.size() when all are done.
+    int missionStep(const GameData& d, const std::string& mission) const;
+
+    // ---- cooking
+    // How many ingredients of a kind are carried.
+    int carried(const GameData& d, const std::string& kind) const;
+    // Enough for the recipe, a burning fire (and a full bottle if it asks).
+    bool canCook(const GameData& d) const;
+    // Cook and eat it: the ingredients and the water are used up, the plants
+    // grow again, hunger is stilled.
+    bool cook(const GameData& d);
 
     std::string toJson() const;
     bool fromJson(const std::string& text);

@@ -153,3 +153,14 @@ real minutes and more logs add time, the flames are lit voxels of the scenery
 (so they cast light like the lamps), corn plants stand by the fire pit.
 Not done: voice lines for the new items (the speech needs CosyVoice), frame cost
 on the phone, phone controls for chopping and grilling.
+
+## Addendum 2 (6 December): the mission book and the soup
+
+Decided by the player-owner: a **mission book** in the UI (`J`), and a new side mission:
+a recipe book lies in the cottage kitchen; vegetables and herbs are gathered from a
+bed beside the house and cooked over a fire. The corn must not grow right at the fire
+pit. Built as data (`missions`, `recipe`, ingredient items); the main story is the
+mission "main". Builder's choices: the soup needs two vegetables, a handful of herbs
+and a full bottle, is cooked and eaten at once, and the plants grow again after eight
+minutes. Not done: voice lines, phone controls for the book (the Android port has the
+bag but not yet the book).
