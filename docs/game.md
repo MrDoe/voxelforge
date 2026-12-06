@@ -184,6 +184,10 @@ These are scenery features, visible in the editor too.
   0 = east). Without it the air is still. A headless render shows the moment
   given by `--animtime`.
 - A micro layer's `"scale"` grows it about its base centre.
+- Walking animals turn with weight: the turning speed is eased (a sheep manages about
+  60 degrees a second, a crab twice that), the head leads the turn, the feet step while
+  the body comes round, and the further round an animal still has to go the less it
+  walks off, so it turns first and sets off after.
 - A micro layer's `"behaviour"` moves it:
   `grazer speed radius stride` (walks and grazes), `scuttle speed radius` (a
   small rigid walker), `spin ax ay az degreesPerSecond`, or

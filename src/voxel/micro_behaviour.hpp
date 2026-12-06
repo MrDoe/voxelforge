@@ -150,6 +150,9 @@ struct MicroBehaviour {
     // collision response sets it (a direction the animal must try) instead
     // of jumping the heading: a jump is applied EVERY frame while the
     // obstacle is still there, and the animal spins in place.
+    // The yaw RATE (rad/s), eased: a turn starts and ends gently, like a body
+    // with weight, instead of changing speed from one frame to the next.
+    float yawVel = 0.f;
     float headingTarget = 0.f;
     bool hasHeadingTarget = false;
 

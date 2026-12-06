@@ -798,3 +798,37 @@ TEST_CASE("micro behaviour: the gait bob never overwrites the ground clamp")
     }
     CHECK(bobbed); // the bob is still part of the rendered pose
 }
+
+TEST_CASE("micro behaviour: an animal turns round with weight - eased, slowly, and before it walks off")
+{
+    using namespace vf::voxel;
+    MicroBehaviour b;
+    REQUIRE(b.configure("grazer 0.2 2 0.5"));
+    b.reset(glm::vec3(0.f), 0.f);
+    b.command = MicroBehaviour::Command::Walk;
+    b.heading = 0.f;
+    b.headingTarget = 3.0f; // nearly about face
+    b.hasHeadingTarget = true;
+    float lastRate = 0.f, peak = 0.f, biggestJump = 0.f;
+    float t = 0.f, walked = 0.f;
+    glm::vec3 was = b.offset;
+    while (t < 8.f && b.hasHeadingTarget) {
+        b.update(1.f / 60.f);
+        t += 1.f / 60.f;
+        peak = std::max(peak, std::abs(b.yawVel));
+        biggestJump = std::max(biggestJump, std::abs(b.yawVel - lastRate));
+        lastRate = b.yawVel;
+        if (t < 1.5f)
+            walked += glm::length(b.offset - was);
+        was = b.offset;
+    }
+    CHECK_FALSE(b.hasHeadingTarget);                  // it got round
+    CHECK(b.heading == doctest::Approx(3.0f).epsilon(0.02));
+    CHECK(peak <= 1.1f);                              // never a spin
+    CHECK(peak > 0.5f);                               // but a real turn
+    CHECK(biggestJump <= 3.3f / 60.f + 1e-4f);        // the rate is eased, never jumps
+    CHECK(t > 2.0f);                                  // a body that size takes its time
+    // in the first second and a half it hardly leaves its place: 0.2 m/s would be 0.3 m
+    CHECK(walked < 0.12f);
+    CHECK(std::abs(b.gait) > 0.5f);                   // the feet still step round
+}

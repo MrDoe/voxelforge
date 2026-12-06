@@ -86,6 +86,7 @@ void MicroBehaviour::reset(glm::vec3 pos, float seedIn)
     scanAge = 1e9f;
     escapeValid = false;
     turnLean = 0.f;
+    yawVel = 0.f;
     angle = startAngle;
     airTime = 0.f;
     if (kind != Kind::Grazer) {
@@ -373,19 +374,31 @@ void MicroBehaviour::update(float dt)
     // A pending target (the collision response) wins over the wander, and
     // the turn is RATE LIMITED: the animal swings its body round instead of
     // snapping, and the wander resumes when it has arrived.
+    //
+    // The yaw RATE is what is eased, not the heading: it follows the wanted rate
+    // with a limited acceleration, and the wanted rate towards a target is
+    // proportional to the angle left, so the body speeds up into the turn and
+    // slows into its end. A sheep turns about 60 degrees a second, not 115 as
+    // the old fixed rate said, and a small crab twice as fast.
+    const float maxTurn = rigid ? 2.6f : 1.05f;  // rad/s
+    const float turnAccel = rigid ? 10.f : 3.2f; // rad/s^2
+    float remaining = 0.f; // the angle left to a target, signed
+    float wantRate = 0.f;
     if (hasHeadingTarget) {
-        float d = headingTarget - heading;
-        while (d > 3.14159265f) d -= 6.28318531f;
-        while (d < -3.14159265f) d += 6.28318531f;
-        const float maxTurn = 2.0f * dt;   // rad/s (faster turn, less spinning)
-        if (std::abs(d) <= maxTurn) {
-            heading = headingTarget;
-            hasHeadingTarget = false;
-        } else {
-            heading += (d > 0.f ? maxTurn : -maxTurn);
-        }
+        remaining = headingTarget - heading;
+        while (remaining > 3.14159265f) remaining -= 6.28318531f;
+        while (remaining < -3.14159265f) remaining += 6.28318531f;
+        wantRate = glm::clamp(remaining * 2.2f, -maxTurn, maxTurn);
     } else {
-        heading += (0.45f * std::sin(wander * 0.6f + seed) + 1.1f * pull) * dt;
+        wantRate = 0.45f * std::sin(wander * 0.6f + seed) + 1.1f * pull;
+    }
+    const float maxDv = turnAccel * dt;
+    yawVel += glm::clamp(wantRate - yawVel, -maxDv, maxDv);
+    heading += yawVel * dt;
+    if (hasHeadingTarget && std::abs(remaining - yawVel * dt) < 0.03f &&
+        std::abs(yawVel) < 0.2f) {
+        heading = headingTarget; // arrived
+        hasHeadingTarget = false;
     }
     if (heading > 3.14159265f) heading -= 6.28318531f;
     if (heading < -3.14159265f) heading += 6.28318531f;
@@ -397,7 +410,18 @@ void MicroBehaviour::update(float dt)
     while (yawDelta > 3.14159265f) yawDelta -= 6.28318531f;
     while (yawDelta < -3.14159265f) yawDelta += 6.28318531f;
     const float turnRate = yawDelta / std::max(dt, 1e-4f);
-    const float leanTarget = glm::clamp(-turnRate * 0.05f, -0.16f, 0.16f);
+    // How much of its walking speed the animal keeps: it turns first and walks
+    // after - the further round it still has to go, the less it advances, until
+    // it all but pivots on the spot (with its feet stepping, see below). A
+    // gentle wander curve costs only a little speed.
+    float moveFrac = 1.f;
+    if (hasHeadingTarget)
+        moveFrac = 1.f - 0.92f * smoothstep01((std::abs(remaining) - 0.2f) / 0.8f);
+    else
+        moveFrac = 1.f - 0.5f * std::min(1.f, std::abs(yawVel) / 0.6f);
+    // A body banks into a corner it is walking through, not into a turn on the spot.
+    const float leanTarget =
+        glm::clamp(-turnRate * 0.12f * std::max(moveFrac, 0.25f), -0.12f, 0.12f);
     turnLean += (leanTarget - turnLean) * std::min(1.f, dt * 7.f);
 
     // Smooth the head turn toward its target so the head eases rather than
@@ -410,7 +434,7 @@ void MicroBehaviour::update(float dt)
             while (d < -3.14159265f) d += 6.28318531f;
             headTurn = glm::clamp(d, -0.6f, 0.6f);
         } else {
-            headTurn = glm::clamp(turnRate * 0.30f, -0.35f, 0.35f);
+            headTurn = glm::clamp(turnRate * 0.45f, -0.4f, 0.4f);
         }
         float d = headTurn - headTurnCur;
         const float maxH = 3.0f * dt;
@@ -428,7 +452,7 @@ void MicroBehaviour::update(float dt)
         // A clip carries the speed it was authored for, so playback and
         // travel stay in step; `clipSpeed` is the studio's transport control
         // (a slower playback must also cover less ground).
-        const float step = (clipMode ? clip->speed * clipSpeed : speed) * dt;
+        const float step = (clipMode ? clip->speed * clipSpeed : speed) * dt * moveFrac;
         offset.x += std::sin(heading) * step;
         offset.z += std::cos(heading) * step;
         if (!clipMode) {
@@ -437,7 +461,7 @@ void MicroBehaviour::update(float dt)
             // otherwise the legs freeze and the body slides. Add a contribution
             // proportional to the yaw change, so a turn looks like stepping
             // around rather than pivoting on frozen feet.
-            const float turnStep = std::abs(yawDelta) * 0.35f; // metres-equivalent
+            const float turnStep = std::abs(yawDelta) * 0.5f; // metres-equivalent
             gait += ((step + turnStep) / std::max(0.05f, stride)) * 6.28318531f;
         }
     }
