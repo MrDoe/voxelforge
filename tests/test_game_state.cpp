@@ -856,3 +856,23 @@ TEST_CASE("cooking: enough ingredients, a burning fire and a full bottle; the pl
     CHECK_FALSE(s.taken(*d.item("carrot"))); // two minutes: back
     CHECK(s.taken(*d.item("cabbage")));      // the default is the meals' 20 minutes
 }
+
+TEST_CASE("tools: a tool can be put away, and a save that left the hand empty keeps it empty")
+{
+    const GameData d = toolQuest();
+    GameState s;
+    std::vector<Effect> fx;
+    REQUIRE(s.collect(d, "backpack", fx));
+    CHECK(s.heldTool(d) == "dig");
+    s.unequip();
+    CHECK(s.heldTool(d).empty());
+    GameState t;
+    REQUIRE(t.fromJson(s.toJson()));
+    t.normaliseEquipped(d);
+    CHECK(t.equipped.empty()); // the hand stays free after a load
+    // an older save without the key takes the first tool in hand
+    GameState old;
+    old.inventory = { "backpack" };
+    old.normaliseEquipped(d);
+    CHECK(old.equipped == "backpack");
+}

@@ -113,11 +113,12 @@ std::string GameState::heldTool(const GameData& d) const
 void GameState::normaliseEquipped(const GameData& d)
 {
     const std::vector<std::string> carried = tools(d);
-    if (!carried.empty() &&
-        std::find(carried.begin(), carried.end(), equipped) == carried.end())
-        equipped = carried.front();
-    else if (carried.empty())
+    if (carried.empty())
         equipped.clear();
+    else if (equipped.empty() ? !equippedSaved
+                              : std::find(carried.begin(), carried.end(), equipped) ==
+                                    carried.end())
+        equipped = carried.front();
 }
 
 bool GameState::chopLog(const ChopDef& chop)
@@ -522,8 +523,10 @@ bool GameState::fromJson(const std::string& text)
         s.barrelFull = v->boolean(false);
     if (const Json* v = root.find("bottleFull"))
         s.bottleFull = v->boolean(false);
-    if (const Json* v = root.find("equipped"); v && v->type == Json::Type::String)
+    if (const Json* v = root.find("equipped"); v && v->type == Json::Type::String) {
         s.equipped = v->s;
+        s.equippedSaved = true;
+    }
     if (const Json* v = root.find("tracked"); v && v->type == Json::Type::String)
         s.tracked = v->s;
     if (const Json* v = root.find("fed"))

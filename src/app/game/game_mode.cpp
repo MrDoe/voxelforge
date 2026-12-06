@@ -1184,9 +1184,16 @@ void App::gameCheckMissions()
     }
 }
 
-bool App::gameEquip(const std::string& itemId)
+bool App::gameEquip(const std::string& itemId, bool toggle)
 {
     GameRuntime& g = m_game;
+    if (toggle && g.state.equipped == itemId && g.state.heldTool(g.data) != "") {
+        g.state.unequip();
+        g.audio.play("click");
+        gameMessage("Your hands are free.");
+        gameSave();
+        return true;
+    }
     if (!g.state.equip(g.data, itemId))
         return false;
     g.audio.play("click");
@@ -1508,7 +1515,7 @@ bool App::gameMenu(const std::string& action)
         g.screen = GameScreen::Inventory;
     } else if (action.rfind("equip ", 0) == 0 &&
                (at == GameScreen::Inventory || at == GameScreen::Playing)) {
-        if (!gameEquip(action.substr(6)))
+        if (!gameEquip(action.substr(6), true))
             return false;
     } else if (action == "drink" && at == GameScreen::Inventory) {
         gameDrink();
@@ -1763,7 +1770,7 @@ void App::updateGame(float dt)
         if (slotEdge > 0) {
             const std::vector<std::string> carried = g.state.tools(g.data);
             if (size_t(slotEdge) <= carried.size())
-                gameEquip(carried[size_t(slotEdge) - 1]);
+                gameEquip(carried[size_t(slotEdge) - 1], true);
         } else if (keys.wheel != 0 && g.state.tools(g.data).size() > 1) {
             g.state.cycleTool(g.data, keys.wheel);
             gameEquip(g.state.equipped);

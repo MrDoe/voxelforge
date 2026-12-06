@@ -94,6 +94,8 @@ menu inventory
 expect screen bag
 menu equip backpack
 expect equipped backpack
+menu equip backpack
+expect hands free
 menu close
 expect screen playing
 equip pickaxe

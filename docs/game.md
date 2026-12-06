@@ -25,7 +25,7 @@ in fullscreen.
 | (steps and stairs) | climbed by walking; the view glides after the body instead of jumping a step at a time |
 | `E` or `Enter` | use: pick up, operate |
 | left mouse button (held) | use the tool in your hand: the spade digs soft ground, the pickaxe also digs into rock and breaks stones loose, the axe chops logs at a chopping block. The tool is seen in your hand and swings with each blow |
-| `1`-`9`, mouse wheel | take a tool in hand (the tools you carry, in the order you found them; the one in your hand is lit in the bar at the bottom) |
+| `1`-`9`, mouse wheel | take a tool in hand (the tools you carry, in the order you found them; the one in your hand is lit in the bar at the bottom); the same number again, or the same tool in the bag, puts it away and frees your hands |
 | `J` | the mission book: the missions you have opened, the steps done and the one to do now; **Follow this mission** puts its step first on the screen (also **Mission book** in the bag) |
 | `I` or `Tab` | the bag: your tools (click one to take it in hand), what you carry, and buttons for **Drink**, **Eat** and the torch |
 | `L` | torch, once you have one (held in your left hand while it burns) |

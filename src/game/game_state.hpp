@@ -50,6 +50,7 @@ struct GameState {
     bool barrelFull = false; // a bottleful kept in the kitchen
     std::map<std::string, float> regrow; // eaten meals: seconds until back
     std::string equipped;               // the tool in the hand (an item id), or none
+    bool equippedSaved = false;         // the save said what is in the hand (empty is an answer)
     std::string tracked;                // the mission whose step is shown first
     glm::vec3 pos { 0.f }; // feet
     float yaw = 0.f, pitch = 0.f;
@@ -91,7 +92,11 @@ struct GameState {
     void cycleTool(const GameData& d, int step);
     // The tool kind in the hand ("dig", "pick", "chop"), empty with nothing.
     std::string heldTool(const GameData& d) const;
-    // After a load: an empty or stale hand takes the first tool carried.
+    // Put the tool in the hand away.
+    void unequip() { equipped.clear(); }
+    // After a load: a stale hand takes the first tool carried, and so does an
+    // empty one in a save that never said (an older save); a hand the save
+    // left empty on purpose stays empty.
     void normaliseEquipped(const GameData& d);
     // One blow of the axe at a chopping block. True when a log falls.
     bool chopLog(const ChopDef& chop);

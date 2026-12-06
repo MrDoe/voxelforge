@@ -366,6 +366,8 @@ GameKeys App::gameScriptKeys(float dt)
             ok = g.state.equipped == arg;
             if (!ok)
                 spdlog::info("game script: '{}' in hand", g.state.equipped);
+        } else if (what == "hands") { // "expect hands free"
+            ok = g.state.heldTool(g.data).empty();
         } else if (what == "tool") {
             is >> arg;
             ok = g.state.heldTool(g.data) == arg;

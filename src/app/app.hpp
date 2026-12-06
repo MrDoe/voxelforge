@@ -1513,7 +1513,8 @@ public:
     void gameDrink();
     void gameEat();                // F: a coconut, or a cob at the fire
     void gameToggleTorch();
-    bool gameEquip(const std::string& itemId);
+    // Take a tool in hand; with `toggle` the tool already in the hand is put away.
+    bool gameEquip(const std::string& itemId, bool toggle = false);
     void gameUpdateHeld(float dt); // pose the tools in the player's hands
     void drawGameInventory();
     void drawGameMissions();   // the mission book
