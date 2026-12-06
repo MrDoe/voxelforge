@@ -60,3 +60,8 @@ __pycache__/
 /comp.spv
 tests/screenshots/**/*.ppm
 tests/screenshots/*.ppm
+
+# local scratch data and the backups "Clear live edits" leaves next to the overlay
+.opencode/tmp/
+.opencode/fur_stats.json
+scenery/*/runtime_edits.vxw.cleared-*
