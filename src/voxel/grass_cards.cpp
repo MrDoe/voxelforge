@@ -73,6 +73,11 @@ int grassBiomeAt(float x, float z, int mat, float blur)
     return bn < 0.54f ? 0 : bn < 0.62f ? 1 : bn < 0.70f ? 2 : 3;
 }
 
+bool grassStalksAt(float x, float z)
+{
+    return vnoise(x, z, 38.0f, 555u) > 0.73f;
+}
+
 std::vector<GrassCard> buildGrassCards(const GrassCardLayerFn& layerForCard,
                                        float spacing, int perCell, const glm::vec4* region)
 {
@@ -118,12 +123,16 @@ std::vector<GrassCard> buildGrassCards(const GrassCardLayerFn& layerForCard,
         // no clump stands, the original grass cards fill the ground, more of
         // them in some places than in others, so the meadow is the one we had
         // with the flowers and weeds of the sheets in it.
-        if (sheet && hash01(id, 11u) > bio.sheetDensity * 0.17f *
+        // In some stretches (about a third of the isle) the old ground cover grows in
+        // place of most of it: the nandina stalks, dense, with only a few flowers.
+        const bool stalks = grassStalksAt(x, z);
+        if (sheet && hash01(id, 11u) > (stalks ? 0.4f : 1.0f) * bio.sheetDensity * 0.17f *
                                           (0.35f + 1.1f * vnoise(x, z, 9.0f, 90u))) {
-            if (hash01(id, 15u) >= bio.oldShare * 0.75f * (0.55f + 0.9f * vnoise(x, z, 14.0f, 77u)))
+            const float share = stalks ? 0.6f : bio.oldShare * 0.75f * (0.55f + 0.9f * vnoise(x, z, 14.0f, 77u));
+            if (hash01(id, 15u) >= share)
                 continue;
             sheet = false;
-            cardLayer = kOldGrassLayer;
+            cardLayer = stalks ? kNandinaLayer : kOldGrassLayer;
         }
 
         const glm::vec2 g = hm.gradient(x, z);
