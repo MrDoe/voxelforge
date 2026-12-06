@@ -146,7 +146,9 @@ float microVoxelSize()
 // WHICH worlds microMap evaluates, one bit each. A query first selects the
 // worlds it can meet at all; evaluating every object on the map at every step
 // of every ray made the cost grow with the number of objects anywhere.
-uvec4 gMicroMask = uvec4(0u);
+// 160 worlds = five words (MAX_MICRO_WORLDS, micro_rig.glsl)
+uint gMicroMask[5] = uint[5](0u, 0u, 0u, 0u, 0u);
+void microClearMask() { for (int k = 0; k < 5; ++k) gMicroMask[k] = 0u; }
 
 // The frame and the box a world is sampled in (see microMapWorld).
 bool microNearWorld(int w, vec3 p, float margin)
@@ -161,7 +163,7 @@ bool microNearWorld(int w, vec3 p, float margin)
 // Select the worlds within `margin` of a point.
 void microSelectNear(vec3 p, float margin)
 {
-    gMicroMask = uvec4(0u);
+    microClearMask();
     for (int w = 0; w < wt.uWorldInfo.x && w < MAX_MICRO_WORLDS; ++w)
         if (wt.uWorlds[w].arot0.w < 0.5 && microNearWorld(w, p, margin))
             gMicroMask[w >> 5] |= 1u << (w & 31);
@@ -170,7 +172,7 @@ void microSelectNear(vec3 p, float margin)
 // Select the worlds whose box a ray passes through within maxDist.
 void microSelectRay(vec3 ro, vec3 rd, float maxDist)
 {
-    gMicroMask = uvec4(0u);
+    microClearMask();
     for (int w = 0; w < wt.uWorldInfo.x && w < MAX_MICRO_WORLDS; ++w) {
         if (wt.uWorlds[w].arot0.w > 0.5)
             continue; // static and baked: no live shadow or AO from it
@@ -195,7 +197,7 @@ void microSelectRay(vec3 ro, vec3 rd, float maxDist)
 float microMap(vec3 p)
 {
     float d = 1e30;
-    for (int k = 0; k < 4; ++k)
+    for (int k = 0; k < 5; ++k)
         for (uint bits = gMicroMask[k]; bits != 0u; bits &= bits - 1u) {
             const int w = k * 32 + findLSB(bits);
             d = min(d, microMapWorld(w, p, wt.uWorlds[w].geo.x,
@@ -484,7 +486,7 @@ bool microTrace(vec3 ro, vec3 rd, float tMax, out float tHit, out int outWorld)
 float microVisibility(vec3 ro, vec3 rd, float maxDist)
 {
     microSelectRay(ro, rd, maxDist);
-    if (gMicroMask == uvec4(0u))
+    if ((gMicroMask[0] | gMicroMask[1] | gMicroMask[2] | gMicroMask[3] | gMicroMask[4]) == 0u)
         return 1.0; // nothing on the way
     // ESCAPE THE SURFACE FIRST. The traced hit point sits fractionally INSIDE
     // the solid (the bisection keeps the inside sample), so a visibility ray
