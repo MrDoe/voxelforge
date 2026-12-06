@@ -50,7 +50,8 @@ soft.
 | ![The stone and timber barn at the end of the gravel path, with the cottage beside it](docs/images/isle_barn_meadow.jpg) | ![The barn's front wall with a lantern and leaf shadows on the stone](docs/images/castaway_barn.jpg) |
 
 The [renderer comparison](docs/rendering-comparison.md) has close-up crops and
-timings for both modes.
+timings for both modes. More screenshots from the work on Castaway, newest first, are
+collected on one page: [Castaway Screenshots](https://claude.ai/code/artifact/3f47dad2-926a-4f63-afe9-dde8021451d9).
 
 ## Quick start
 
