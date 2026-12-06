@@ -48,7 +48,7 @@ COTTAGE_SHIFT = -4.5                    # metres east
 MATS = {"plank": 46, "log": 47, "beam": 48, "post": 49, "warm_v": 50, "warm_h": 51,
         "floor": 52, "rubble": 53, "shingle": 54, "rug": 55, "glow": 56}
 TEXTURE_SCALE = {"plank": 1.8, "log": 1.8, "beam": 1.6, "post": 1.2, "warm_v": 1.8,
-                 "warm_h": 1.8, "floor": 1.5, "rubble": 1.1, "shingle": 1.2, "rug": 3.2,
+                 "warm_h": 1.8, "floor": 1.5, "rubble": 1.6, "shingle": 1.5, "rug": 3.2,
                  "glow": 1.0}
 # a material's light is its texture's mean colour times three times this
 GLOW_STRENGTH = 1.1
@@ -59,7 +59,7 @@ LINEN, CLOTH, IRON, PAINT, LEAF, GRAVEL = 16, 44, 45, 24, 8, 4
 DARK = IRON                             # joints and checks: the near-black iron
 TONE = {PLANK: (132, 108, 84), LOG: (112, 92, 74), BEAM: (128, 106, 85), POST: (134, 111, 89),
         WARM_V: (128, 86, 52), WARM_H: (122, 81, 48), FLOOR: (136, 96, 62),
-        RUBBLE: (122, 112, 98), SHINGLE: (124, 80, 55), RUG: (96, 74, 66),
+        RUBBLE: (150, 138, 118), SHINGLE: (150, 84, 58), RUG: (96, 74, 66),
         FLAME: (255, 188, 96), LINEN: (226, 222, 210), CLOTH: (130, 44, 40),
         IRON: (44, 40, 36), GRAVEL: (132, 124, 110)}
 
@@ -149,17 +149,17 @@ def front(v):
     v.box(-3.2, -0.5, 0.2, 0.4, -0.1, 0.2, BEAM)                  # sill beam
     v.box(-3.3, -2.8, 0.4, 4.1, -0.1, 0.2, POST)                  # corner post
     v.box(-3.3, -3.2, FOOT, 0.4, -0.1, 0.2, RUBBLE)
-    v.box(-2.8, -0.5, 0.4, 4.1, 0.0, 0.2, PLANK)
+    v.box(-2.8, -0.5, 0.4, 4.1, 0.0, 0.2, RUBBLE)           # field stone, as the reference
     v.box(-0.5, 0.0, FOOT, 3.6, -0.1, 0.3, POST)                  # left jamb
     v.box(2.8, 3.2, FOOT, 3.6, -0.1, 0.3, POST)                   # right jamb
-    v.box(3.7, RIGHT, FOOT, 4.1, 0.0, 0.2, LOG)                   # log wall
+    v.box(3.7, RIGHT, FOOT, 4.1, 0.0, 0.2, RUBBLE)                # stone wall
     v.box(-0.5, 3.2, 3.6, 4.1, -0.1, 0.3, BEAM)                   # lintel
     v.box(-2.6, RIGHT, 4.1, 4.6, -0.2, 0.2, BEAM)                 # wall plate
     v.box(-3.3, -2.6, 4.0, 5.1, -0.3, 0.2, POST)                  # its bracket
     # gable boards up to the roof
     v.columns(LEFT, RIGHT, 0.0, 0.2, lambda X: 4.6, lambda X: max(4.6, roof_under(X) + 0.3),
-              PLANK)
-    v.box(LEFT, -2.8, 4.0, 4.6, 0.0, 0.2, PLANK)
+              RUBBLE)
+    v.box(LEFT, -2.8, 4.0, 4.6, 0.0, 0.2, RUBBLE)
     v.box(3.2, 3.7, FOOT, 4.1, -0.3, 0.1, POST)                   # outer right post
     v.columns(3.2, 3.7, -0.3, 0.0, lambda X: 4.0, lambda X: roof_under(X), POST)
 

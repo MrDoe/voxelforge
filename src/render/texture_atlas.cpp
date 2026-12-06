@@ -1,4 +1,5 @@
 #include "render/texture_atlas.hpp"
+#include "voxel/grass_cards.hpp"
 #include "voxel/common.hpp"
 #include "voxel/heightmap.hpp"
 #include "voxel/scenery.hpp"
@@ -217,6 +218,17 @@ bool TexAtlas::load(const Context& ctx, const std::string& manifestPath)
                              "(texture on material {})", r.file, r.layer, r.mat);
             }
             m_cardLayer[r.mat] = r.layer;
+            // the meadow sheet's companion rides along: its cards mix both
+            if (r.layer == voxel::kMeadowSheetLayer)
+                for (const auto& c : lib) {
+                    std::vector<uint8_t> raw;
+                    int cw = 0, ch = 0;
+                    if (voxel::isPlantSheetCompanion(c.layer) && !c.file.empty() &&
+                        voxel::loadPngRGBA8(cardDir + c.file, raw, cw, ch)) {
+                        resample(raw, cw, ch, layers[size_t(c.layer)]);
+                        spdlog::info("texture atlas: foliage card '{}' -> layer {}", c.file, c.layer);
+                    }
+                }
         }
     }
 

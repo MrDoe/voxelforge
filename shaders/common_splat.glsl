@@ -276,13 +276,19 @@ vec3 shadeSurfel(vec3 p, vec3 rd, vec3 alb, vec2 rr, vec3 ro, vec3 n,
     vec3 F = fresnelSchlick(f0, vdh);
     float fAvg = (F.r + F.g + F.b) * 0.3333;
     vec3 spec = pbrSpec(n, V, kSunDir, f0, rough);
+    // grass (a ground material that grows cards) mirrors nothing
+    const bool matte = uTex.matTex[mId].w >= 0.0;
+    if (matte)
+        spec = vec3(0.0);
 
 vec3 col = alb * (1.0 - fAvg) * (sunCol() * ndl * sh + amb + bounce)
               + spec * sunCol() * ndl * sh
               + spec * alb * 0.30 * sunCol() * sh; // albedo-scale multi-scatter compensation
 
     // IBL: image-based lighting for realistic ambient fill
-    vec3 ibl = iblContribution(n, V, f0, rough) * (0.12 + 0.14 * ao) * skyIbl;
+    vec3 ibl = (matte ? iblIrradiance(n) * (1.0 - f0) * (1.0 - f0)
+                      : iblContribution(n, V, f0, rough)) *
+               (0.12 + 0.14 * ao) * skyIbl;
     col += ibl;
 
     // Enclosed-space fill: a dim, albedo-scaled bounce standing in for the

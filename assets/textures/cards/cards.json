@@ -1,28 +1,36 @@
 {
- "layerBase": 57,
- "size": 512,
  "cards": {
+  "bark_old": 65,
+  "bark_palm": 66,
   "grass": 57,
   "jungle": 58,
-  "oak": 59,
   "laurel": 60,
-  "nandina": 61,
   "leaves_broad": 62,
   "leaves_olive": 63,
+  "meadow": 67,
+  "meadow_b": 69,
+  "nandina": 61,
+  "oak": 59,
   "palm_frond": 64,
-  "bark_old": 65,
-  "bark_palm": 66
+  "wild": 68,
+  "wild_b": 70
  },
  "files": {
+  "bark_old": "card_65_bark_old.png",
+  "bark_palm": "card_66_bark_palm.png",
   "grass": "card_57_grass.png",
   "jungle": "card_58_jungle.png",
-  "oak": "card_59_oak.png",
   "laurel": "card_60_laurel.png",
-  "nandina": "card_61_nandina.png",
   "leaves_broad": "card_62_leaves_broad.png",
   "leaves_olive": "card_63_leaves_olive.png",
+  "meadow": "card_67_meadow.png",
+  "meadow_b": "card_69_meadow_b.png",
+  "nandina": "card_61_nandina.png",
+  "oak": "card_59_oak.png",
   "palm_frond": "card_64_palm_frond.png",
-  "bark_old": "card_65_bark_old.png",
-  "bark_palm": "card_66_bark_palm.png"
- }
+  "wild": "card_68_wild.png",
+  "wild_b": "card_70_wild_b.png"
+ },
+ "layerBase": 57,
+ "size": 512
 }

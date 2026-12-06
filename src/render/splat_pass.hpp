@@ -89,6 +89,8 @@ public:
     // Kernel tuning: y = Gaussian variance sigma2 (normalized disk units),
     // z = quad half-size. x = buried flag, managed via setBuried (not
     // setParams); the global opacity lives in uSplat2.y (VF_SPLAT_OPACITY).
+    // Peak alpha of a disk's Gaussian: 0.9 in the editor, 1 while playing.
+    void setOpacity(float v) { m_opacity = v; }
     void setParams(float sigma2, float extent)
     {
         m_params.y = sigma2;
@@ -408,6 +410,7 @@ private:
     void refreshEnvCache();
     glm::vec4 m_params { 0.0f, 0.5f, 1.02f, 0.0f };
     float m_radiusScale = 1.0f;
+    float m_opacity = 0.9f;
     float m_splatEdgeStart = 0.0f;
     float m_splatSealAlpha = 0.0f;
     float m_softRims = 0.0f;

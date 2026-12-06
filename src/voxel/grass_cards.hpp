@@ -15,6 +15,21 @@
 
 namespace vf::voxel {
 
+// The atlas layer of the "meadow" plant sheet (assets/textures/cards/cards.json,
+// tools/pack_plant_sheet.py): four plants in a 2x2 grid. A card standing on it
+// picks one plant and is sized for it; the choice rides in the fractional part
+// of GrassCard::rootLayer.w, (cell + 1) / 8, which grass.frag unpacks.
+constexpr int kMeadowSheetLayer = 67;
+// Its companion, tools/pack_wild_sheet.py: tall grass, short grass, dandelions
+// and wildflowers. Cards on the meadow sheet's binding draw from both sheets;
+// the sheet is the integer part of rootLayer.w, so the shader needs no list.
+constexpr int kWildSheetLayer = 68;
+// Second arrangements of the same plants (the tools' --seed), so one plant is
+// not one picture; the renderer mirrors cards on top of that.
+constexpr int kMeadowSheetLayerB = 69;
+constexpr int kWildSheetLayerB = 70;
+inline bool isPlantSheetCompanion(int layer) { return layer >= 68 && layer <= 70; }
+
 // 64 B, four vec4s, matching the shader's gCards[] layout.
 struct alignas(16) GrassCard {
     // xyz = world-space root, w = shared atlas layer for the photo card

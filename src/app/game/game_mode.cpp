@@ -1066,6 +1066,7 @@ void App::gameApplySettings()
     m_resolutionScale = s.resolutionScale; // applied between frames
     gameApplyClock(); // the sun shows a picked time at once, also in the menu
     m_splatPass.setRadiusScale(s.splatSize);
+    m_splatPass.setOpacity(1.0f);
     m_furPass.setCoats(s.animalFur);
     m_furEnabled = s.animalFur;
     m_furPerCell = s.furDensity;

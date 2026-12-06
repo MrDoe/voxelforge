@@ -36,6 +36,17 @@ inline uint32_t cellIndexInBrick(int lx, int ly, int lz)
            uint32_t(lx & 7);
 }
 
+// Material of the terrain cell (x, y, z) in a column whose adopted top is
+// colTop[...]: the column material, or soil below the turf crust.
+inline uint8_t terrainCellMat(const std::vector<int16_t>& colTop,
+                              const std::vector<uint8_t>& colMat, int latN, int x, int y,
+                              int z)
+{
+    const size_t i = size_t(z) * size_t(latN) + size_t(x);
+    const uint8_t m = colMat[i];
+    return i < colTop.size() ? terrainMatAtDepth(m, int(colTop[i]) - y) : m;
+}
+
 inline void paletteOf(uint8_t mat, uint8_t& r, uint8_t& g, uint8_t& b,
                       uint8_t& refl, uint8_t& rough)
 {
@@ -164,6 +175,7 @@ uint32_t ChunkStore::ensureBrick(int ci, Chunk& c, uint32_t key)
     // Materialise the block's current cells (solid boxes / empty air) so the
     // new brick starts coherent, then the caller overwrites its target cell.
     const int gx0 = (ci % kChunkGridN) * CHUNK_N;
+    const int gy0 = ((ci / kChunkGridN) % kChunkGridN) * CHUNK_N;
     const int gz0 = (ci / (kChunkGridN * kChunkGridN)) * CHUNK_N;
     const int bx = int(key & 7) * BRICK_N, by = int((key >> 3) & 7) * BRICK_N,
               bz = int((key >> 6) & 7) * BRICK_N;
@@ -178,8 +190,8 @@ uint32_t ChunkStore::ensureBrick(int ci, Chunk& c, uint32_t key)
                         cell.solid = true;
                         cell.sdfRaw = -1;
                         if (b.terrain)
-                            cell.mat = m_colMat[size_t(gz0 + lz) * m_latN +
-                                                size_t(gx0 + lx)];
+                            cell.mat = terrainCellMat(m_colTop, m_colMat, m_latN, gx0 + lx,
+                                                      gy0 + ly, gz0 + lz);
                         else
                             cell.mat = b.mat;
                         paletteOf(cell.mat, cell.r, cell.g, cell.b, cell.reflectivity,
@@ -244,7 +256,7 @@ StoreCell ChunkStore::cellAt(int x, int y, int z) const
     if (c.state == Chunk::State::Solid) {
         out.solid = true;
         out.sdfRaw = -127;
-        out.mat = m_colMat.empty() ? 2 : m_colMat[size_t(z) * m_latN + size_t(x)];
+        out.mat = m_colMat.empty() ? 2 : terrainCellMat(m_colTop, m_colMat, m_latN, x, y, z);
         paletteOf(out.mat, out.r, out.g, out.b, out.reflectivity, out.roughness);
         return out;
     }
@@ -258,7 +270,7 @@ StoreCell ChunkStore::cellAt(int x, int y, int z) const
             lz >= b.z && lz < b.z + b.side) {
             out.solid = true;
             out.sdfRaw = -1;
-            out.mat = b.terrain ? m_colMat[size_t(z) * m_latN + size_t(x)] : b.mat;
+            out.mat = b.terrain ? terrainCellMat(m_colTop, m_colMat, m_latN, x, y, z) : b.mat;
             paletteOf(out.mat, out.r, out.g, out.b, out.reflectivity, out.roughness);
             return out;
         }
@@ -1507,12 +1519,12 @@ void ChunkStore::rebuildChunk(int ci)
                     kind[k] = int8_t(words[k * 2] >> 24) <= 0 ? 2 : 0;
                 }
     }
-    auto fillBoxCell = [&](size_t k, int x, int z, const SolidBox& b) {
+    auto fillBoxCell = [&](size_t k, int x, int y, int z, const SolidBox& b) {
         StoreCell cell;
         cell.solid = true;
         cell.sdfRaw = -1;
         cell.a = 0; // no texture override: boxes are bulk-filled regions
-        cell.mat = b.terrain ? m_colMat[size_t(z) * m_latN + size_t(x)] : b.mat;
+        cell.mat = b.terrain ? terrainCellMat(m_colTop, m_colMat, m_latN, x, y, z) : b.mat;
         paletteOf(cell.mat, cell.r, cell.g, cell.b, cell.reflectivity, cell.roughness);
         encodeCell(words.data() + k * 2, cell);
     };
@@ -1527,7 +1539,7 @@ void ChunkStore::rebuildChunk(int ci)
                     if (fromBrick[k])
                         continue; // bricks win over overlapping boxes
                     kind[k] = 1;
-                    fillBoxCell(k, x + gx0, z + gz0, b);
+                    fillBoxCell(k, x + gx0, y + gy0, z + gz0, b);
                 }
     }
     if (c.state == Chunk::State::Solid)
@@ -1538,7 +1550,7 @@ void ChunkStore::rebuildChunk(int ci)
                     if (fromBrick[k])
                         continue;
                     kind[k] = 1;
-                    fillBoxCell(k, lx + gx0, lz + gz0,
+                    fillBoxCell(k, lx + gx0, ly + gy0, lz + gz0,
                                 SolidBox { 0, 0, 0, int16_t(CHUNK_N), 2, true });
                 }
 

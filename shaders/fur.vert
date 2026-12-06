@@ -181,5 +181,6 @@ void main()
     const float vy = dot(rel, pc.camUp.xyz);
     const float wq = vz;
     const vec2 ndc = vec2(vx / (wq * pc.a.x * pc.a.y), -vy / (wq * pc.a.x));
-    gl_Position = vec4(ndc * wq, 0.0, wq);
+    // leaf.vert's depth, so that a tree card in front hides the fur
+    gl_Position = vec4(ndc * wq, wq * wq / (abs(wq) + 1.0), wq);
 }

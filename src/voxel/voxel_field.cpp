@@ -340,6 +340,7 @@ void VoxelField::build(const std::vector<VoxelRecord>& records,
 
     // ---- terrain columns ---------------------------------------------------
     m_colTop = colTop;
+    m_colTopBase = colTop;
     m_colMat = colMat;
     m_heightTex.resize(size_t(N) * N);
     for (size_t i = 0; i < m_heightTex.size(); ++i) {
@@ -774,7 +775,8 @@ VoxelField::Sample VoxelField::sample(int cx, int cy, int cz) const
         float py = -0.5f * WORLD + (float(cy) + 0.5f) * VOXEL;
         out.d = py - smoothTerrainY(wx, wz);
         int ix = std::clamp(cx, 0, m_latN - 1), iz = std::clamp(cz, 0, m_latN - 1);
-        out.mat = terrainMat(ix, iz);
+        out.mat = terrainMatAtDepth(terrainMat(ix, iz),
+                                    int(m_colTopBase[size_t(iz) * m_latN + size_t(ix)]) - cy);
     }
 
     // objects: sparse signed field (overrides terrain when closer)

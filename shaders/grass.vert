@@ -116,5 +116,6 @@ void main()
     const float vx = dot(rel, pc.camRight.xyz);
     const float vy = dot(rel, pc.camUp.xyz);
     const vec2 ndc = vec2(vx / (vz * pc.a.x * pc.a.y), -vy / (vz * pc.a.x));
-    gl_Position = vec4(ndc * vz, 0.0, vz);
+    // leaf.vert's depth, so that a tree card in front hides the blade
+    gl_Position = vec4(ndc * vz, vz * vz / (abs(vz) + 1.0), vz);
 }

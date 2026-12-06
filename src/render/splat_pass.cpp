@@ -2208,7 +2208,7 @@ void SplatPass::record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D
         params.w = m_env.debugVal;
     if (m_env.radius >= 0.0f)
         m_radiusScale = m_env.radius;
-    float opacity = m_env.opacity >= 0.0f ? m_env.opacity : 0.9f;
+    float opacity = m_env.opacity >= 0.0f ? m_env.opacity : m_opacity;
     // depth-resolve tolerance in NDC depth units (the same 1-exp(-0.02t)
     // metric gl_Position.z carries): the opaque band keeps
     // [nearest, nearest + tol], so only the front surface band accumulates.

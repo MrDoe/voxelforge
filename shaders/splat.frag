@@ -469,11 +469,13 @@ void main()
         // baked with it, and re-evaluating the gate per fragment would tear
         // the terminator along the surfel boundaries.
         float shB = ((gRenderFlags & 2) != 0 && dot(n, kSunDir) > 0.02) ? surfelBakedShadow(vShade.w) : 1.0;
-        // The splat sun shadow is BAKED at the last full bake's sun. If a day
-        // clock moves the sun without a re-bake (game mode), fade the stale
-        // shadow toward lit instead of leaving it pointing the wrong way.
-        // uSplat3.z = 1 at the bake direction, so editors are untouched.
-        shB = mix(1.0, shB, sp.uSplat3.z);
+        // The splat sun shadow is BAKED at the last full bake's sun;
+        // uSplat3.z says how far the shown sun still matches it (1 = fully).
+        // Under cover (no open sky above) a stale shadow fades to NO sun, since
+        // "lit" would remove the roof; and a surface turned from the sun gets
+        // none either, or its bumped normal catches it with no shadow test.
+        if (surfelIsObject(vMat.w) && surfelBakedSky(vShade.w) < 0.5 && (gRenderFlags & 2) != 0)
+            shB = dot(n, kSunDir) > 0.02 ? surfelBakedShadow(vShade.w) * sp.uSplat3.z : 0.0;
         float aoB = ((gRenderFlags & 1) != 0) ? clamp(aoBaked, 0.0, 1.0) : 1.0;
         vec3 bentB = normalize(vShade.xyz);
         vec3 albEff = alb;  // the albedo shadeSurfel actually shaded with
@@ -496,7 +498,7 @@ void main()
         gLight = col;  // captured HERE: the fog/mist composite below is a
                        // property of the atmosphere between eye and surface,
                        // not of this surface's light response
-        gRough = rr.y;
+        gRough = uTex.matTex[mId].w >= 0.0 ? 2.0 : rr.y; // 2 = grass: no SSR
         gRefl = rr.x;
         float fog = 1.0 - exp(-t * 0.0016);
         vec3 fc = fogColor(rd, q);

@@ -24,7 +24,7 @@ const int kPaletteN = 57;
 // run-time lookup in one makes a phone GPU compiler (Adreno 810) copy the whole
 // table into per-pixel memory, which cost the terrain pass 60 ms a frame.
 layout(std140, set = 0, binding = 23) uniform TexTable {
-    vec4 matTex[67];   // x = layer index (-1 = none, palette), y = m/tile,
+    vec4 matTex[71];   // x = layer index (-1 = none, palette), y = m/tile,
                        // z = emissive scale (0 = this texture does not emit)
     vec3 palette[57];  // albedo per material id
     vec2 matRefl[57];  // reflectance, roughness (0..1)

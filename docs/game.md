@@ -14,7 +14,7 @@ scenery folder. The first game is **Castaway** on LighthouseIsle.
 The game opens on the main menu (continue or start, new game, options, quit)
 in fullscreen.
 
-![Castaway's main menu over the island in the evening](images/castaway_title.png)
+![Castaway's main menu over the island in the evening](images/castaway_title.jpg)
 
 | Input | What it does |
 |---|---|

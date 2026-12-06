@@ -129,6 +129,7 @@ private:
     bool m_built = false;
 
     std::vector<int16_t> m_colTop;
+    std::vector<int16_t> m_colTopBase; // column tops before carve/raise: the turf depth reference
     std::vector<uint8_t> m_colMat;
     std::vector<glm::vec2> m_heightTex;
 

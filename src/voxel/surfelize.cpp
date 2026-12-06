@@ -264,7 +264,20 @@ glm::vec3 heightfieldNormal(const VoxelField& field, glm::vec3 p) {
         heightAt(field, p.x - e2, p.z) - heightAt(field, p.x + e2, p.z),
         2.0f * e2,
         heightAt(field, p.x, p.z - e2) - heightAt(field, p.x, p.z + e2)));
-    return safeNormalize(glm::mix(nFine, nWide, 0.55f));
+    glm::vec3 n = safeNormalize(glm::mix(nFine, nWide, 0.55f));
+    // On a gentle, even slope the 10 cm lattice steps of the height texture
+    // still reach the fine and the wide normal as faint terraces (a path on a
+    // hillside showed them as waves). Where the surface is nearly straight over
+    // a wider reach too, use that reach's normal: the same slope, no steps.
+    // Curved or steep ground (rocks, banks) keeps the fine normal.
+    const float eFar = 1.6f;
+    const glm::vec3 nFar = safeNormalize(glm::vec3(
+        heightAt(field, p.x - eFar, p.z) - heightAt(field, p.x + eFar, p.z),
+        2.0f * eFar,
+        heightAt(field, p.x, p.z - eFar) - heightAt(field, p.x, p.z + eFar)));
+    const float straight = glm::smoothstep(0.985f, 0.998f, glm::dot(nWide, nFar));
+    const float gentle = 1.0f - glm::smoothstep(0.35f, 0.55f, glm::length(glm::vec2(nFar.x, nFar.z)));
+    return safeNormalize(glm::mix(n, nFar, 0.95f * straight * gentle));
 }
 
 // Mean outward direction over the 6 face neighbours that are air (field
@@ -2856,7 +2869,18 @@ glm::vec3 storeHeightfieldNormal(const ChunkStore& store, glm::vec3 p, int hintY
         return glm::vec3(0.0f);
     const glm::vec3 nWide = safeNormalize(glm::vec3(wx0 - wx1, 2.0f * e, wz0 - wz1));
     const glm::vec3 nFine = safeNormalize(glm::vec3(fx0 - fx1, 2.0f * e2, fz0 - fz1));
-    return safeNormalize(glm::mix(nFine, nWide, 0.55f));
+    glm::vec3 n = safeNormalize(glm::mix(nFine, nWide, 0.55f));
+    // Same gentle-slope rule as the bake's heightfieldNormal(): where the
+    // ground is straight over a wider reach too, use that reach's normal.
+    const float eFar = 1.6f;
+    const float gx0 = H(-eFar, 0.f), gx1 = H(eFar, 0.f), gz0 = H(0.f, -eFar), gz1 = H(0.f, eFar);
+    if (gx0 <= kStoreTopMissing || gx1 <= kStoreTopMissing ||
+        gz0 <= kStoreTopMissing || gz1 <= kStoreTopMissing)
+        return n;
+    const glm::vec3 nFar = safeNormalize(glm::vec3(gx0 - gx1, 2.0f * eFar, gz0 - gz1));
+    const float straight = glm::smoothstep(0.985f, 0.998f, glm::dot(nWide, nFar));
+    const float gentle = 1.0f - glm::smoothstep(0.35f, 0.55f, glm::length(glm::vec2(nFar.x, nFar.z)));
+    return safeNormalize(glm::mix(n, nFar, 0.95f * straight * gentle));
 }
 
 std::vector<SurfelCand> collectChunkCandidates(const ChunkStore& store, int chunk,

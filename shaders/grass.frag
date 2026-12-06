@@ -38,15 +38,38 @@ layout(location = 4) out vec4 oE;
 void main()
 {
     // Clamp UVs: the atlas sampler is REPEAT, so edge texels would wrap.
-    const vec2 uv = clamp(vUV, vec2(0.0), vec2(1.0));
-    const vec4 tex = textureLod(uTexAtlas, vec3(uv, vCard.x), 0.0);
+    vec2 uv = clamp(vUV, vec2(0.0), vec2(1.0));
+    // A card on a plant sheet carries its cell in the fraction of the layer,
+    // (cell + 1) / 8; the sheet holds a 2x2 grid of plants, foot at the
+    // bottom of each cell, and the card's root edge is vUV.y = 0.
+    const float layer = floor(vCard.x);
+    const float cell = round(fract(vCard.x) * 8.0) - 1.0;
+    if (vCard.w > 0.5)
+        uv.x = 1.0 - uv.x; // half the cards are mirrored
+    if (cell >= 0.0) {
+        uv.y = 1.0 - uv.y;
+        uv = (uv + vec2(mod(cell, 2.0), floor(cell * 0.5))) * 0.5;
+    }
+    const vec4 tex = textureLod(uTexAtlas, vec3(uv, layer), 0.0);
     // pc.misc.z is tonemapLook in the shared push, which neither grass stage
     // reads; FurPass re-pushes just the grass draw with the opacity slider
     // there. Scaling here (rather than in the composite) makes every
     // accumulation term — and so the final 1-exp(-sumA) coverage — fade
     // together, and keeps the sun-shadow tagging in oE.w consistent.
     const float opacity = clamp(pc.misc.z, 0.0f, 1.0f);
-    const float alpha = tex.a * vCard.y * vEnergy * opacity;
+    // The composite turns the summed alpha into coverage = 1 - exp(-sum), so a
+    // card of opacity o must add -ln(1 - o): then one card covers exactly o,
+    // where the plain sum left a solid leaf at 60 % and the meadow see-through.
+    // The photo's alpha is soft (resampled edges, half-covered interiors):
+    // push it toward 0 or 1 so a blade is either there or not, and a card
+    // reaches full strength. A blade widened to 1.5 px keeps most of its
+    // strength (sqrt of the ink ratio), or distant grass fades to a haze.
+    const float crisp = smoothstep(0.10, 0.50, tex.a);
+    const float solid = clamp(crisp * max(vCard.y, 0.97), 0.0, 0.995);
+    // The root fades in over the first tenth of the card, so no blade shows
+    // the card's straight lower edge: it sinks into the turf instead.
+    const float rootFade = smoothstep(0.0, 0.14, vUV.y);
+    const float alpha = -log(1.0 - solid * rootFade) * sqrt(vEnergy) * opacity;
     if (alpha < 0.01)
         discard;
 

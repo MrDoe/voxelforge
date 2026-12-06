@@ -131,6 +131,9 @@ void main()
         float gloss = 1.0 - smoothstep(0.20, 0.32, rough);
         amt = max(amt, gloss * 0.55);
     }
+    // grass is marked by a roughness of 2 in the guidance lane
+    if (hitType < 1.5 && imageLoad(uGAlb, pix).a > 1.5)
+        amt = 0.0;
     if (amt <= 0.006) {
         imageStore(uOut, pix, vec4(baseCol, 1.0));
         return;

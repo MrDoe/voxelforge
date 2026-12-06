@@ -622,6 +622,13 @@ bool FurPass::init(const Context& ctx)
         VkFormat fmts[kAccCount] = { accFmt, accFmt, accFmt, accFmt, accFmt };
         prc.colorAttachmentCount = kAccCount;
         prc.pColorAttachmentFormats = fmts;
+        // tested against the tree cards' depth, never written
+        prc.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT;
+        VkPipelineDepthStencilStateCreateInfo ds {
+            VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO
+        };
+        ds.depthTestEnable = VK_TRUE;
+        ds.depthCompareOp = VK_COMPARE_OP_LESS;
 
         VkPipelineColorBlendAttachmentState cba[kAccCount] = {};
         for (int i = 0; i < kAccCount; ++i) {
@@ -659,6 +666,7 @@ bool FurPass::init(const Context& ctx)
         gpi.pViewportState = &vp;
         gpi.pRasterizationState = &rs;
         gpi.pMultisampleState = &ms;
+        gpi.pDepthStencilState = &ds;
         gpi.pColorBlendState = &cb;
         gpi.pDynamicState = &dy;
         gpi.layout = m_layout;
@@ -703,6 +711,10 @@ bool FurPass::init(const Context& ctx)
         VkFormat fmts[kAccCount] = { accFmt, accFmt, accFmt, accFmt, accFmt };
         prc.colorAttachmentCount = kAccCount;
         prc.pColorAttachmentFormats = fmts;
+        prc.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT;
+        VkPipelineDepthStencilStateCreateInfo ds { VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
+        ds.depthTestEnable = VK_TRUE; // against the tree cards, never written
+        ds.depthCompareOp = VK_COMPARE_OP_LESS;
         VkPipelineColorBlendAttachmentState cba[kAccCount] = {};
         for (int i = 0; i < kAccCount; ++i) {
             cba[i].blendEnable = VK_TRUE;
@@ -732,6 +744,7 @@ bool FurPass::init(const Context& ctx)
         gpi.pViewportState = &vp;
         gpi.pRasterizationState = &rs;
         gpi.pMultisampleState = &ms;
+        gpi.pDepthStencilState = &ds;
         gpi.pColorBlendState = &cb;
         gpi.pDynamicState = &dy;
         gpi.layout = m_layout;
@@ -1206,7 +1219,7 @@ void FurPass::record(VkCommandBuffer cmd, const RaymarchPush& push)
         depth.imageView = m_leafDepth.view;
         depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
         depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         depth.clearValue.depthStencil = { 1.0f, 0 };
         VkRenderingInfo ri { VK_STRUCTURE_TYPE_RENDERING_INFO };
         ri.renderArea = { { 0, 0 }, { W, H } };
@@ -1234,6 +1247,11 @@ void FurPass::record(VkCommandBuffer cmd, const RaymarchPush& push)
         mb.dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
         mb.dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
                            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+        mb.srcStageMask |= VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+        mb.srcAccessMask |= VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        mb.dstStageMask |= VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                           VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+        mb.dstAccessMask |= VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
         VkDependencyInfo di { VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
         di.memoryBarrierCount = 1;
         di.pMemoryBarriers = &mb;
@@ -1262,6 +1280,14 @@ void FurPass::record(VkCommandBuffer cmd, const RaymarchPush& push)
         ri.layerCount = 1;
         ri.colorAttachmentCount = kAccCount;
         ri.pColorAttachments = colors;
+        // what stands behind a leaf or a trunk must not add to its pixel
+        VkRenderingAttachmentInfo depth { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO };
+        depth.imageView = m_leafDepth.view;
+        depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+        depth.loadOp = hasLeaves ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
+        depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        depth.clearValue.depthStencil = { 1.0f, 0 };
+        ri.pDepthAttachment = &depth;
         vkCmdBeginRendering(cmd, &ri);
         const VkViewport vp { 0.0f, 0.0f, float(W), float(H), 0.0f, 1.0f };
         vkCmdSetViewport(cmd, 0, 1, &vp);

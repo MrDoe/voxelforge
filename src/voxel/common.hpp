@@ -302,6 +302,20 @@ struct SceneSample {
     uint8_t mat;
 };
 
+// Soil under the turf. A landscape column stores one material, its top one, so
+// a pit dug into grass would show grass blades and photo all the way down.
+// Cells deeper than kTopsoilCells below the column's original top read as soil
+// (palette id 2) instead when that top is grass (palette ids 0 and 1); every
+// other material, and everything within the crust, keeps the column material.
+// VoxelField::sample, the ChunkStore cell lookups and the brick materialiser
+// all call this one rule, so the full bake and a live edit agree.
+inline constexpr uint8_t kMatSoil = 2;
+inline constexpr int kTopsoilCells = 4;
+inline uint8_t terrainMatAtDepth(uint8_t columnMat, int depthCells)
+{
+    return (columnMat <= 1 && depthCells >= kTopsoilCells) ? kMatSoil : columnMat;
+}
+
 // material selection shared by scene(), worldgen and the worldfile generator
 // terrain material bands shared by worldgen, probes and the worldfile generator.
 // wd = WATER_LEVEL - H (>0 submerged); n = per-point variation noise.

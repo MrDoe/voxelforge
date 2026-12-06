@@ -31,8 +31,10 @@ layout(location = 1) out vec3 vN;
 layout(location = 2) out vec2 vUV;
 layout(location = 3) flat out vec4 vCard; // layer, openness, seed, -
 layout(location = 4) flat out vec3 vTint;
-layout(location = 5) out vec3 vSide; // bark: the card's own axes, for rounding
-layout(location = 6) out vec3 vFront;
+// bark: the length of limb the quad has to cover
+layout(location = 7) flat out vec4 vEndA; // xyz, radius
+layout(location = 8) flat out vec4 vEndB; // xyz, radius
+layout(location = 9) flat out vec2 vRun;  // picture's v at A, v from A to B
 
 void main()
 {
@@ -48,19 +50,29 @@ void main()
     const float seed = fract(sin(float(ci) * 12.9898 + 78.233) * 43758.5453);
 
     const bool bark = base.w > 999.5;
+    const float s = (gl_VertexIndex & 2) == 0 ? 0.0 : 1.0;
+    const float us = (gl_VertexIndex & 1) == 0 ? -1.0 : 1.0;
     const vec3 toCam = normalize(pc.camPos.xyz - (base.xyz + axisW.xyz * 0.5));
     vec3 side = cross(axis, toCam);
     const float sl = length(side);
     side = sl > 1e-4 ? side / sl : vec3(1.0, 0.0, 0.0);
+    vec3 pos = base.xyz + axisW.xyz * s + side * (us * width * 0.5);
 
-    const float s = (gl_VertexIndex & 2) == 0 ? 0.0 : 1.0;
-    const float us = (gl_VertexIndex & 1) == 0 ? -1.0 : 1.0;
-    const float wide = bark ? mix(width, nOpen.x, s) : width;
-    vec3 pos = base.xyz + axisW.xyz * s + side * (us * wide * 0.5);
-    // a round limb stands out in front of its own axis: bring its card there,
-    // before the thinner voxel wood inside it
-    if (bark)
-        pos += toCam * (wide * 0.5);
+    // A length of limb is a rounded cone, traced in the fragment stage; the
+    // quad only has to cover it: a square to the viewer round its bounding
+    // ball. (The tool writes the axis 8% long.)
+    const vec3 endB = base.xyz + axisW.xyz / 1.08;
+    vEndA = vec4(base.xyz, width * 0.5);
+    vEndB = vec4(endB, nOpen.x * 0.5);
+    vRun = vec2(nOpen.y, nOpen.z / 1.08);
+    if (bark) {
+        const vec3 mid = (base.xyz + endB) * 0.5;
+        const float ball = len / 2.16 + 0.5 * max(width, nOpen.x);
+        const float dist = length(mid - pc.camPos.xyz);
+        // the ball's outline seen from near by is wider than the ball
+        const float grow = ball * min(dist / sqrt(max(dist * dist - ball * ball, 1e-4)), 4.0);
+        pos = mid + (pc.camRight.xyz * us + pc.camUp.xyz * (s * 2.0 - 1.0)) * grow * 1.15;
+    }
 
     const float t = pc.misc.y;
     const float sway = sin(t * 1.4 + dot(base.xz, pc.b.yz) * 0.5) +
@@ -71,12 +83,8 @@ void main()
     vWorld = pos;
     vN = nOpen.xyz;
     // the picture's top is the card's base
-    vUV = vec2(us * 0.5 + 0.5, bark ? nOpen.y + nOpen.z * s : s);
+    vUV = vec2(us * 0.5 + 0.5, s);
     vCard = vec4(bark ? base.w - 1000.0 : base.w, nOpen.w, seed, bark ? 1.0 : 0.0);
-    vSide = side;
-    vFront = normalize(cross(side, axis));
-    if (dot(vFront, toCam) < 0.0)
-        vFront = -vFront;
     vTint = tint.rgb;
 
     const vec3 rel = pos - pc.camPos.xyz;

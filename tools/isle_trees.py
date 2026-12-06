@@ -199,6 +199,26 @@ def crown_point(rng, centre, radii, low=0.35):
             return tuple(centre[i] + d[i] * radii[i] for i in range(3))
 
 
+def trunk_cards(cards, foot, mid, fork, r0):
+    """The trunk's bark from below the ground to the fork: one curve drawn
+    towards `mid`, thickening smoothly to its foot. Short sideways lengths
+    would show as flat bands, and an end at ground level as a box."""
+    def point(t):
+        return tuple((1 - t) ** 2 * foot[i] + 2 * t * (1 - t) * mid[i] + t * t * fork[i]
+                     for i in range(3))
+
+    def radius(h, t):
+        return r0 * (1.0 - 0.1 * t + 0.45 * max(0.0, 1.0 - h / 0.6) ** 2)
+
+    pieces = max(3, int(math.dist(foot, fork) / 0.17))
+    pts = [(foot[0], foot[1] - 0.55, foot[2])] + [point(k / pieces) for k in range(pieces + 1)]
+    at = [0.0] + [k / pieces for k in range(pieces + 1)]
+    v = 0.0
+    for k in range(len(pts) - 1):
+        wa, wb = (2.15 * radius(max(0.0, pts[j][1] - foot[1]), at[j]) for j in (k, k + 1))
+        v = cards.bark("bark_old", pts[k], pts[k + 1], wa, wb, v)
+
+
 def broadleaf(layer, cards, rng, x, y, z, height, spread, kind, dapples=False):
     """A trunk that forks and a crown of leaf sprays on crooked limbs."""
     olive = kind == "olive"
@@ -217,10 +237,13 @@ def broadleaf(layer, cards, rng, x, y, z, height, spread, kind, dapples=False):
     fork = (x + lean[0], y + fork_h, z + lean[2])
     bend = 0.14 if olive else 0.07
     mid = add(((x + fork[0]) / 2, (y + fork[1]) / 2, (z + fork[2]) / 2), jolt(rng, bend))
+    # the voxel wood; its cards are laid by trunk_cards() as one smooth stem
     flare = (x, y + 0.35, z)
-    v = wood(layer, cards, rng, (x, y - 0.2, z), flare, r0 * 1.45, r0 * 1.08)
-    v = wood(layer, cards, rng, flare, mid, r0 * 1.08, r0, v)
-    wood(layer, cards, rng, mid, fork, r0, r0 * 0.9, v)
+    unused = Cards(cards.layers)
+    wood(layer, unused, rng, (x, y - 0.2, z), flare, r0 * 1.45, r0 * 1.08)
+    wood(layer, unused, rng, flare, mid, r0 * 1.08, r0)
+    wood(layer, unused, rng, mid, fork, r0, r0 * 0.9)
+    trunk_cards(cards, (x, y, z), mid, fork, r0)
     for k in range(5):                                      # roots flaring out
         a = k * 1.257 + rng.uniform(-0.3, 0.3)
         wood(layer, cards, rng, (x, y + 0.25, z),
