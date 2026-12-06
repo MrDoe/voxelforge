@@ -49,6 +49,7 @@ struct GameState {
     bool bottleFull = false;
     bool barrelFull = false; // a bottleful kept in the kitchen
     std::map<std::string, float> regrow; // eaten meals: seconds until back
+    std::string equipped;               // the tool in the hand (an item id), or none
     glm::vec3 pos { 0.f }; // feet
     float yaw = 0.f, pitch = 0.f;
 
@@ -81,6 +82,16 @@ struct GameState {
     // One blow of the pickaxe on ground of material `mat`. True when it brings
     // a stone loose.
     bool strikeRock(const QuarryDef& quarry, int mat);
+    // The tools carried (items with a `tool`), in the order they were found.
+    std::vector<std::string> tools(const GameData& d) const;
+    // Take a carried tool in the hand; false when it is not carried or no tool.
+    bool equip(const GameData& d, const std::string& itemId);
+    // The next (+1) or previous (-1) carried tool.
+    void cycleTool(const GameData& d, int step);
+    // The tool kind in the hand ("dig", "pick", "chop"), empty with nothing.
+    std::string heldTool(const GameData& d) const;
+    // After a load: an empty or stale hand takes the first tool carried.
+    void normaliseEquipped(const GameData& d);
     // One blow of the axe at a chopping block. True when a log falls.
     bool chopLog(const ChopDef& chop);
     // Lay logs on the fire (lighting it, if it is out). Missing = a needed flag

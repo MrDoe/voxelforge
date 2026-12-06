@@ -24,7 +24,8 @@ struct SurfaceDef {
     int mat = -1;
     std::string name;
     std::string sound;     // footstep family: "sand", "grass", "wood", "stone"
-    bool diggable = false;
+    bool diggable = false; // the spade takes it
+    bool hard = false;     // rock: only the pickaxe takes it
 };
 
 struct PropDef {
@@ -124,6 +125,12 @@ struct ItemDef {
     bool meal = false;   // opened with the pickaxe and eaten; hangs again later
     bool cook = false;   // a meal that is grilled at a burning fire instead
     std::string eatMessage; // shown when it is eaten
+    // A tool: it can be equipped (the bag, the number keys, the mouse wheel) and
+    // works when used with the left mouse button. `tool` is the ability it
+    // grants that the use needs ("dig", "pick", "chop"); `toolName` what the bag
+    // calls it when that differs from the item (the spade on the backpack); `held`
+    // is a micro file of the model in the player's hand (empty: not shown).
+    std::string tool, toolName, held;
 };
 
 // A sound with a place in the world: either a micro layer that carries it (an
@@ -193,6 +200,8 @@ struct GameData {
     PlayerParams player;
     float reach = 2.8f;
     float digDiameter = 0.7f;
+    float pickDiameter = 0.45f; // one blow of the pickaxe (m)
+    std::string animalRefusal = "I don't do things like that.";
     std::vector<SurfaceDef> surfaces;
     std::vector<PropDef> props;
     std::vector<MachineDef> machines;

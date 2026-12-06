@@ -824,6 +824,32 @@ App::pickMicroObjects(const std::vector<vf::voxel::MicroOccluder>& occ, glm::vec
     return best;
 }
 
+// Is an animal (a micro object that walks, scuttles or flies) on the ray within
+// maxDist? Found by the object's own behaviour, not by its name.
+bool App::animalOnRay(glm::vec3 ro, glm::vec3 rd, float maxDist) const
+{
+    using Kind = vf::voxel::MicroBehaviour::Kind;
+    for (size_t i = 0; i < m_microOccluders.size() && i < m_microBehaviours.size(); ++i) {
+        const vf::voxel::MicroBehaviour& b = m_microBehaviours[i];
+        const vf::voxel::MicroOccluder& o = m_microOccluders[i];
+        if (!b.active || !o.field || (b.kind != Kind::Grazer && b.kind != Kind::Soar))
+            continue;
+        const glm::vec3 lro = b.toLocal(ro), lrd = b.dirToLocal(rd);
+        const glm::vec3 inv = glm::vec3(1.0f) / lrd;
+        const glm::vec3 t0 = (o.aabbMin - lro) * inv, t1 = (o.aabbMax - lro) * inv;
+        const glm::vec3 tlo = glm::min(t0, t1), thi = glm::max(t0, t1);
+        const float tEnter = glm::max(glm::max(tlo.x, tlo.y), tlo.z);
+        const float tExit = glm::min(glm::min(thi.x, thi.y), thi.z);
+        if (tExit <= glm::max(tEnter, 0.f) || tEnter > maxDist)
+            continue;
+        const vf::voxel::MicroPick p =
+            vf::voxel::pickMicroField(*o.field, o.worldOffset, lro, lrd);
+        if (p.hit && p.dist <= maxDist)
+            return true;
+    }
+    return false;
+}
+
 vf::voxel::WorldAABB App::layerBounds(const std::string& file) const
 {
     // A MICRO layer is not in the merged world, so its box comes from its own

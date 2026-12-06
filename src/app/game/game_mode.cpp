@@ -25,6 +25,10 @@ namespace app {
 namespace {
 
 constexpr float kDigCooldown = 0.28f;  // seconds between spade strokes
+constexpr float kSwingSeconds = 0.34f; // one blow of the tool in the hand
+// Where the models of the tools wait while they are not in a hand: a corner
+// of the world high over the sea (open sky, where the light is) (the game poses them in front of the camera).
+const glm::vec3 kHeldParking(-49.0f, 38.0f, -49.0f);
 constexpr float kMessageTime = 7.0f;
 constexpr float kAutosaveEvery = 5.0f;
 constexpr float kPickPad = 0.12f;      // small items get this much aim slack (m)
@@ -102,6 +106,7 @@ bool App::initGame()
         fresh = true;
         break;
     }
+    g.state.normaliseEquipped(g.data);
     if (fresh) {
         g.state = vf::game::GameState::newGame(g.data);
         g.prepareWorld = true;
@@ -196,6 +201,18 @@ bool App::gameRefreshProps()
         l.scale = p.scale;
         layers.push_back(std::move(l));
     }
+    for (const vf::game::ItemDef& item : g.data.items) {
+        if (item.held.empty())
+            continue;
+        vf::voxel::worldfile::WorldLayer l;
+        l.file = item.held;
+        l.role = "micro";
+        l.name = "game:held:" + item.id;
+        for (int c = 0; c < 3; ++c)
+            l.pos[c] = kHeldParking[c];
+        layers.push_back(std::move(l));
+    }
+    g.heldWorld.clear(); // the worlds are renumbered by the reload
     m_extraMicroLayers = std::move(layers);
     m_microOverrides.clear();
     for (const vf::game::MachineDef& m : g.data.machines)
@@ -912,44 +929,42 @@ void App::gameUse()
 void App::gameDig()
 {
     GameRuntime& g = m_game;
-    const vf::voxel::PickHit hit = vf::voxel::rayPickStore(
-        m_layers.store(), m_camera.pos, m_camera.forward(), g.data.reach);
+    const glm::vec3 ro = m_camera.pos, rd = m_camera.forward();
+    const vf::voxel::PickHit hit = vf::voxel::rayPickStore(m_layers.store(), ro, rd, g.data.reach);
     const bool inReach = hit.hit && hit.dist <= g.data.reach;
-    if (gameChop(m_camera.pos, m_camera.forward()))
+    g.swing = 0.f; // the tool in the hand swings
+    // A tool is never used on an animal.
+    if (animalOnRay(ro, rd, inReach ? hit.dist : g.data.reach)) {
+        gameMessage(g.data.animalRefusal);
         return;
-    // the pickaxe takes the volcano's rock; the spade everything it can
-    if (inReach && g.state.can("pick")) {
-        const vf::game::DigCell at = gameCellQuery()(hit.voxel.x, hit.voxel.y, hit.voxel.z);
-        const std::vector<int>& rock = g.data.quarry.mats;
-        if (!at.object && std::find(rock.begin(), rock.end(), at.mat) != rock.end()) {
-            g.audio.play("step_stone");
-            if (g.state.strikeRock(g.data.quarry, at.mat)) {
-                g.audio.play("pickup");
-                gameMessage("A stone breaks loose (" + std::to_string(g.state.stones) + " of " +
-                            std::to_string(g.data.quarry.need) + ").");
-                gameSave();
-            } else if (g.state.stones >= g.data.quarry.need) {
-                gameMessage("You have all the stones you need.");
-            }
-            return;
-        }
     }
-    if (!g.state.can("dig")) {
-        gameMessage("You have nothing to dig with.");
+    const std::string tool = g.state.heldTool(g.data);
+    if (tool.empty()) {
+        gameMessage(g.state.tools(g.data).empty() ? "You have nothing to work with yet."
+                                                  : "Your hands are empty. Open the bag (I) "
+                                                    "or press 1 to take a tool.");
+        return;
+    }
+    if (tool == "chop") { // the axe works at a chopping block and nowhere else
+        if (!gameChop(ro, rd))
+            g.audio.play("click");
         return;
     }
     if (!inReach)
         return;
+    // The spade takes the soft ground; the pickaxe that and the rock.
+    const bool pick = tool == "pick";
     std::set<int> diggable;
     for (const vf::game::SurfaceDef& s : g.data.surfaces)
-        if (s.diggable)
+        if (s.diggable || (pick && s.hard))
             diggable.insert(s.mat);
-    const vf::game::DigPlan plan = vf::game::planDig(gameCellQuery(), hit.voxel,
-                                                     g.data.digDiameter, diggable);
+    const vf::game::DigPlan plan = vf::game::planDig(
+        gameCellQuery(), hit.voxel, pick ? g.data.pickDiameter : g.data.digDiameter, diggable);
     if (plan.cells.empty()) {
         g.audio.play("click");
         if (plan.refused > 0)
-            gameMessage("The spade can't dig this.");
+            gameMessage(pick ? "Even the pickaxe can't break this."
+                             : "The spade can't dig this. Rock needs a pickaxe.");
         return;
     }
     std::vector<vf::voxel::StoreEdit> edits;
@@ -966,10 +981,152 @@ void App::gameDig()
     for (const auto& [mat, n] : plan.removed)
         if (const vf::game::SurfaceDef* s = g.data.surface(mat))
             g.state.resources[s->name] += n;
-    g.audio.play("dig");
-    spdlog::info("game: dug {} voxels", plan.cells.size());
+    // rock broken loose gives stones: every few blows one
+    bool rock = false;
+    for (const auto& [mat, n] : plan.removed)
+        rock |= n > 0 && std::find(g.data.quarry.mats.begin(), g.data.quarry.mats.end(), mat) !=
+                             g.data.quarry.mats.end();
+    if (pick && rock) {
+        int mat = -1;
+        for (const auto& [m, n] : plan.removed)
+            if (n > 0 && std::find(g.data.quarry.mats.begin(), g.data.quarry.mats.end(), m) !=
+                             g.data.quarry.mats.end())
+                mat = m;
+        g.audio.play("step_stone");
+        if (g.state.strikeRock(g.data.quarry, mat)) {
+            g.audio.play("pickup");
+            gameMessage("A stone breaks loose (" + std::to_string(g.state.stones) + " of " +
+                        std::to_string(g.data.quarry.need) + ").");
+        } else if (g.state.stones >= g.data.quarry.need) {
+            gameMessage("You have all the stones you need.");
+        }
+    } else {
+        g.audio.play("dig");
+    }
+    spdlog::info("game: dug {} voxels with the {}", plan.cells.size(), tool);
     gameCheckWell(hit.voxel, plan.removed);
     gameSave();
+}
+
+void App::gameDrink()
+{
+    GameRuntime& g = m_game;
+    if (g.state.drinkBottle()) {
+        g.audio.play("click");
+        gameMessage("Cool, fresh water.");
+        gameSave();
+    } else if (g.state.has("item:bottle")) {
+        gameMessage("The bottle is empty. Fill it at the well.");
+    }
+}
+
+// F: break open a coconut with the pickaxe, or grill a cob at the burning fire.
+void App::gameEat()
+{
+    GameRuntime& g = m_game;
+    const vf::game::FireDef& fire = g.data.fire;
+    const bool atFire =
+        fire.enabled && glm::distance(g.player.pos, fire.pos) <= fire.radius + 1.2f;
+    std::string eaten;
+    if (!g.player.onTrunk && g.state.openMeal(g.data, atFire, &eaten)) {
+        const vf::game::ItemDef* item = g.data.item(eaten);
+        g.audio.play(item && item->cook ? "pickup" : "step_stone");
+        gameMessage(item && !item->eatMessage.empty() ? item->eatMessage : "You eat it.");
+        gameSave();
+    } else if (!g.player.onTrunk) {
+        bool corn = false, nut = false;
+        for (const std::string& id : g.state.inventory)
+            if (const vf::game::ItemDef* item = g.data.item(id); item && item->meal)
+                (item->cook ? corn : nut) = true;
+        if (corn && !atFire)
+            gameMessage("Grill the corn over a fire first.");
+        else if (nut && !g.state.can("pick"))
+            gameMessage("You need the pickaxe to break the coconut open.");
+        else if (!corn && !nut)
+            gameMessage("You carry nothing to eat.");
+    }
+}
+
+// The tool in the right hand and the torch in the left: each a micro object
+// parked high over the sea and moved in front of the camera by its animation
+// transform (the same one that walks the animals). A blow swings it.
+void App::gameUpdateHeld(float dt)
+{
+    GameRuntime& g = m_game;
+    g.swing += dt;
+    if (g.heldWorld.empty()) {
+        for (const vf::game::ItemDef& item : g.data.items) {
+            if (item.held.empty())
+                continue;
+            for (size_t i = 0; i < m_microOccluders.size(); ++i)
+                if (m_microOccluders[i].layerFile == item.held &&
+                    m_microOccluders[i].aabbMin.x < -40.f)
+                    g.heldWorld[item.id] = i;
+        }
+        if (g.heldWorld.empty())
+            return;
+    }
+    const bool visible = g.worldReady && !g.reloadPending &&
+                         (g.screen == GameScreen::Playing || g.screen == GameScreen::Inventory);
+    const glm::vec3 fwd = m_camera.forward(), right = m_camera.right();
+    const glm::vec3 up = glm::normalize(glm::cross(right, fwd)); // the view's own up
+    const auto ease = [](float x) { return x * x * (3.f - 2.f * x); };
+    for (const auto& [id, index] : g.heldWorld) {
+        const vf::game::ItemDef* item = g.data.item(id);
+        const vf::voxel::MicroOccluder& o = m_microOccluders[index];
+        const glm::vec3 base(0.5f * (o.aabbMin.x + o.aabbMax.x), o.aabbMin.y,
+                             0.5f * (o.aabbMin.z + o.aabbMax.z));
+        const bool inHand = item && !item->tool.empty() && id == g.state.equipped &&
+                            g.state.heldTool(g.data) == item->tool;
+        const bool torch = item && item->tool.empty() && g.state.torchOn &&
+                           std::find(item->grants.begin(), item->grants.end(), "torch") !=
+                               item->grants.end();
+        if (!visible || (!inHand && !torch)) {
+            m_microSvoPass.setWorldAnimation(index, glm::vec3(0.f), glm::mat3(1.f), base,
+                                             false);
+            continue;
+        }
+        // the blow: wind up, strike, come back
+        float angle = torch ? 0.30f + 0.04f * std::sin(g.time * 7.f)
+                            : glm::radians(60.f);
+        if (inHand && g.swing < kSwingSeconds) {
+            const float t = g.swing / kSwingSeconds;
+            const float back = glm::radians(-30.f), hit = glm::radians(80.f);
+            const float delta = t < 0.3f   ? back * ease(t / 0.3f)
+                                : t < 0.55f ? back + (hit - back) * ease((t - 0.3f) / 0.25f)
+                                            : hit * (1.f - ease((t - 0.55f) / 0.45f));
+            angle += delta;
+        }
+        const float c = std::cos(angle), sn = std::sin(angle);
+        // tool axes in the camera frame: x right, y up (the haft), z ahead
+        const glm::vec3 ax = right, ay = up * c + fwd * sn, az = fwd * c - up * sn;
+        const glm::mat3 R(ax, ay, az);
+        const glm::vec3 hand = m_camera.pos + right * (torch ? -0.32f : 0.30f) +
+                               up * (torch ? -0.42f : -0.46f) + fwd * (torch ? 0.50f : 0.58f);
+        m_microSvoPass.setWorldAnimation(index, hand - base, R, base, true);
+    }
+}
+
+void App::gameToggleTorch()
+{
+    GameRuntime& g = m_game;
+    if (!g.state.can("torch"))
+        return;
+    g.state.torchOn = !g.state.torchOn;
+    g.audio.play("click");
+    spdlog::info("game: torch {}", g.state.torchOn ? "on" : "off");
+}
+
+bool App::gameEquip(const std::string& itemId)
+{
+    GameRuntime& g = m_game;
+    if (!g.state.equip(g.data, itemId))
+        return false;
+    g.audio.play("click");
+    if (const vf::game::ItemDef* item = g.data.item(itemId))
+        gameMessage(item->toolName + " in your hand.");
+    gameSave();
+    return true;
 }
 
 void App::gameReturnToStart()
@@ -1040,6 +1197,15 @@ GameKeys App::gamePollKeys()
     k.meal = down(GLFW_KEY_F);
     k.pause = down(GLFW_KEY_ESCAPE);
     k.fullscreen = down(GLFW_KEY_F11);
+    k.bag = down(GLFW_KEY_I) || down(GLFW_KEY_TAB);
+    for (int n = 0; n < 9; ++n)
+        if (down(GLFW_KEY_1 + n))
+            k.slot = n + 1;
+    // the wheel changes the tool in the hand, like the number keys
+    if (m_window.mouseCaptured()) {
+        const float wheel = ImGui::GetIO().MouseWheel;
+        k.wheel = wheel > 0.f ? 1 : wheel < 0.f ? -1 : 0;
+    }
     // the button only digs while it belongs to the game, not to a menu
     k.dig = m_window.mouseCaptured() && m_window.mouseDown(GLFW_MOUSE_BUTTON_LEFT);
     return k;
@@ -1260,8 +1426,20 @@ bool App::gameMenu(const std::string& action)
         g.screen = GameScreen::Playing;
         gameMessage("You rest until the sun is low.");
         gameSave();
-    } else if (action == "close" && at == GameScreen::Rest) {
+    } else if (action == "close" && (at == GameScreen::Rest || at == GameScreen::Inventory)) {
         g.screen = GameScreen::Playing;
+    } else if (action == "inventory" && at == GameScreen::Playing) {
+        g.screen = GameScreen::Inventory;
+    } else if (action.rfind("equip ", 0) == 0 &&
+               (at == GameScreen::Inventory || at == GameScreen::Playing)) {
+        if (!gameEquip(action.substr(6)))
+            return false;
+    } else if (action == "drink" && at == GameScreen::Inventory) {
+        gameDrink();
+    } else if (action == "eat" && at == GameScreen::Inventory) {
+        gameEat();
+    } else if (action == "torch" && at == GameScreen::Inventory) {
+        gameToggleTorch();
     } else if (action == "retry" && at == GameScreen::GameOver) {
         gameNewGame(); // day one, on the beach
     } else if (action == "continue" && at == GameScreen::Title) {
@@ -1411,6 +1589,10 @@ void App::updateGame(float dt)
     g.prevDrink = keys.drink;
     const bool mealEdge = keys.meal && !g.prevMeal;
     g.prevMeal = keys.meal;
+    const bool bagEdge = keys.bag && !g.prevBag;
+    g.prevBag = keys.bag;
+    const int slotEdge = keys.slot != g.prevSlot ? keys.slot : 0;
+    g.prevSlot = keys.slot;
     const bool pauseEdge = keys.pause && !g.prevPause;
     const bool jumpEdge = keys.jump;
     const bool fullscreenEdge = keys.fullscreen && !g.prevFullscreen;
@@ -1432,6 +1614,8 @@ void App::updateGame(float dt)
         } else if (g.screen != GameScreen::Title && g.screen != GameScreen::GameOver) {
             g.screen = GameScreen::Playing;
         }
+    } else if (g.screen == GameScreen::Inventory && bagEdge) {
+        g.screen = GameScreen::Playing;
     } else if (g.screen == GameScreen::Intro && (useEdge || jumpEdge)) {
         gameMenu("begin");
         return; // the key that closed the panel does nothing else
@@ -1490,25 +1674,22 @@ void App::updateGame(float dt)
         gameFindTargets();
         if (useEdge)
             gameUse();
-        if (drinkEdge && g.state.drinkBottle()) {
-            g.audio.play("click");
-            gameMessage("Cool, fresh water.");
-            gameSave();
+        if (drinkEdge)
+            gameDrink();
+        if (mealEdge)
+            gameEat();
+        if (torchEdge)
+            gameToggleTorch();
+        if (slotEdge > 0) {
+            const std::vector<std::string> carried = g.state.tools(g.data);
+            if (size_t(slotEdge) <= carried.size())
+                gameEquip(carried[size_t(slotEdge) - 1]);
+        } else if (keys.wheel != 0 && g.state.tools(g.data).size() > 1) {
+            g.state.cycleTool(g.data, keys.wheel);
+            gameEquip(g.state.equipped);
         }
-        std::string eaten;
-        const vf::game::FireDef& fire = g.data.fire;
-        const bool atFire = fire.enabled && glm::distance(g.player.pos, fire.pos) <= fire.radius + 1.2f;
-        if (mealEdge && !g.player.onTrunk && g.state.openMeal(g.data, atFire, &eaten)) {
-            const vf::game::ItemDef* item = g.data.item(eaten);
-            g.audio.play(item && item->cook ? "pickup" : "step_stone");
-            gameMessage(item && !item->eatMessage.empty() ? item->eatMessage : "You eat it.");
-            gameSave();
-        }
-        if (torchEdge && g.state.can("torch")) {
-            g.state.torchOn = !g.state.torchOn;
-            g.audio.play("click");
-            spdlog::info("game: torch {}", g.state.torchOn ? "on" : "off");
-        }
+        if (bagEdge)
+            g.screen = GameScreen::Inventory;
         g.digCooldown -= dt;
         if (keys.dig && g.digCooldown <= 0.0f && !g.reloadPending) {
             gameDig();
@@ -1528,6 +1709,7 @@ void App::updateGame(float dt)
         }
     }
     g.prevDig = keys.dig;
+    gameUpdateHeld(dt);
     gameUpdateAudio(dt);
     gameUpdateTorch();
 }

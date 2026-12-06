@@ -346,6 +346,64 @@ def corn():
     return c
 
 
+# ---------------------------------------------------------------- held tools --
+# The tools as the player holds them (game.json items' "held"): the grip at the
+# bottom, the haft standing up the y axis, the working end on top and its edge or
+# point towards +z, which the game turns to face away from the player. They are
+# real size and have no manifest entry; the game poses them in front of the camera.
+
+def hold_spade():
+    """A folding spade: a wooden shaft with a grip, an iron blade at the end."""
+    c = Cells(0.005)
+    c.limb((0.0, 0.0, 0.0), (0.0, 0.62, 0.0), 0.017, 0.017, PLAIN, (146, 102, 60), 8, 1)
+    c.limb((-0.045, 0.0, 0.0), (0.045, 0.0, 0.0), 0.019, 0.019, PLAIN, (110, 76, 44), 8, 2)
+    c.fill([-0.085, 0.60, -0.011], [0.085, 0.92, 0.011],
+           lambda p: abs(p[0]) <= 0.085 - 0.07 * max(0.0, p[1] - 0.82) / 0.10, PLAIN,
+           (150, 152, 158), 8, 3)
+    c.limb((0.0, 0.58, 0.0), (0.0, 0.70, 0.0), 0.022, 0.020, PLAIN, (86, 86, 92), 6, 4)
+    return c
+
+
+def hold_pick():
+    """The keeper's pickaxe: a long haft, an iron head curved to a point each way."""
+    c = Cells(0.005)
+    c.limb((0.0, 0.0, 0.0), (0.0, 0.74, 0.0), 0.019, 0.021, PLAIN, (146, 102, 60), 8, 1)
+    c.limb((0.0, -0.01, 0.0), (0.0, 0.03, 0.0), 0.024, 0.024, PLAIN, (100, 70, 40), 6, 2)
+    c.limb((0.0, 0.76, 0.0), (0.0, 0.80, 0.0), 0.034, 0.034, PLAIN, (74, 72, 76), 6, 3)
+    for side in (-1.0, 1.0):
+        c.limb((0.0, 0.78, 0.0), (0.0, 0.775, side * 0.13), 0.026, 0.020, PLAIN, (104, 104, 110), 8, 4)
+        c.limb((0.0, 0.775, side * 0.13), (0.0, 0.725, side * 0.23), 0.020, 0.007, PLAIN,
+               (140, 140, 148), 8, 5)
+    return c
+
+
+def hold_axe():
+    """A felling axe: a straight haft and a broad iron head, the edge forward."""
+    c = Cells(0.005)
+    c.limb((0.0, 0.0, 0.0), (0.0, 0.70, 0.0), 0.018, 0.021, PLAIN, (146, 102, 60), 8, 1)
+    c.limb((0.0, -0.01, 0.0), (0.0, 0.03, 0.0), 0.023, 0.023, PLAIN, (100, 70, 40), 6, 2)
+
+    def head(p):                               # a wedge widening towards the edge
+        edge = max(0.0, p[2]) / 0.14
+        return abs(p[1] - 0.66) <= 0.045 + 0.05 * edge and abs(p[0]) <= 0.026 - 0.016 * edge
+
+    c.fill([-0.03, 0.55, -0.045], [0.03, 0.78, 0.15], head, PLAIN, (130, 132, 140), 8, 3)
+    c.limb((0.0, 0.62, -0.03), (0.0, 0.70, -0.03), 0.026, 0.026, PLAIN, (74, 72, 76), 6, 4)
+    return c
+
+
+def hold_torch():
+    """A torch: a stick with a tarred bundle and a flame (colour only, no glow)."""
+    c = Cells(0.005)
+    c.limb((0.0, 0.0, 0.0), (0.0, 0.46, 0.0), 0.019, 0.021, PLAIN, (120, 84, 50), 8, 1)
+    c.limb((0.0, 0.44, 0.0), (0.0, 0.58, 0.0), 0.034, 0.040, PLAIN, (50, 38, 32), 6, 2)
+    for k, (dx, dz, h) in enumerate(((0.0, 0.0, 0.20), (0.02, 0.0, 0.12), (-0.02, 0.01, 0.13),
+                                     (0.0, -0.02, 0.11), (0.01, 0.02, 0.10))):
+        c.limb((dx * 0.5, 0.56, dz * 0.5), (dx, 0.56 + h, dz), 0.034 - 0.004 * k, 0.008, PLAIN,
+               (255, 170 - 18 * k, 40), 10, 5 + k)
+    return c
+
+
 def note():
     """The keeper's note: a sheet with lines of writing, held down by an ink pot."""
     c = Cells(0.008)
@@ -636,6 +694,10 @@ OBJECTS = {
     "isle_axe": axe,
     "isle_chopblock": chopblock,
     "isle_corn": corn,
+    "isle_hold_spade": hold_spade,
+    "isle_hold_pick": hold_pick,
+    "isle_hold_axe": hold_axe,
+    "isle_hold_torch": hold_torch,
     "isle_cassette": cassette,
     "isle_lamp": lambda: lantern(True),
     "isle_lamp_off": lambda: lantern(False),

@@ -58,6 +58,26 @@ meal
 wait 0.2
 expect flag done:eat
 
+# tools: the bag equips them, the pickaxe digs rock and breaks stones loose, and an
+# animal is never struck
+carry backpack
+carry pickaxe
+expect equipped pickaxe
+menu inventory
+expect screen bag
+menu equip backpack
+expect equipped backpack
+menu close
+expect screen playing
+equip pickaxe
+teleport -4.0 2.4 5.6
+lookat -4.0 2.5 7.0
+dig 3
+expect stones 1
+faceanimal isle_sheep_1
+dig 1
+expect said I don't do
+
 pause
 menu options
 expect resolution 1.00

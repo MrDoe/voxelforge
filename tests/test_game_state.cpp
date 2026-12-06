@@ -700,3 +700,63 @@ TEST_CASE("story: the warnings and the finished well speak the lines the data na
     GameData b;
     CHECK_FALSE(vf::game::parseGameData(bad, b, err));
 }
+
+namespace {
+GameData toolQuest()
+{
+    GameData d;
+    std::string err;
+    const bool ok = vf::game::parseGameData(R"({
+      "spawn": { "pos": [0,0,0] },
+      "props": [ { "id": "p1", "file": "micro/a.vxw" }, { "id": "p2", "file": "micro/a.vxw" },
+                 { "id": "p3", "file": "micro/a.vxw" } ],
+      "items": [
+        { "id": "backpack", "prop": "p1", "grants": ["dig"], "tool": "dig", "toolName": "Spade" },
+        { "id": "pickaxe", "prop": "p2", "grants": ["pick"], "tool": "pick" },
+        { "id": "stick", "prop": "p3" }
+      ]
+    })", d, err);
+    REQUIRE_MESSAGE(ok, err);
+    return d;
+}
+} // namespace
+
+TEST_CASE("tools: a tool just found is in the hand; the bag, the keys and the wheel change it")
+{
+    const GameData d = toolQuest();
+    GameState s;
+    std::vector<Effect> fx;
+    CHECK(s.heldTool(d).empty());
+    CHECK_FALSE(s.equip(d, "backpack")); // not carried yet
+    REQUIRE(s.collect(d, "backpack", fx));
+    CHECK(s.equipped == "backpack");
+    CHECK(s.heldTool(d) == "dig");
+    REQUIRE(s.collect(d, "pickaxe", fx));
+    CHECK(s.heldTool(d) == "pick"); // the newest tool
+    REQUIRE(s.collect(d, "stick", fx));
+    CHECK(s.equipped == "pickaxe"); // not a tool: the hand stays
+    CHECK_FALSE(s.equip(d, "stick"));
+    CHECK(s.tools(d) == std::vector<std::string>({ "backpack", "pickaxe" }));
+    CHECK(s.equip(d, "backpack"));
+    s.cycleTool(d, 1);
+    CHECK(s.equipped == "pickaxe");
+    s.cycleTool(d, 1);
+    CHECK(s.equipped == "backpack"); // round
+    s.cycleTool(d, -1);
+    CHECK(s.equipped == "pickaxe");
+    GameState t;
+    REQUIRE(t.fromJson(s.toJson()));
+    CHECK(t.equipped == "pickaxe");
+}
+
+TEST_CASE("tools: a save without a tool in hand takes the first one carried")
+{
+    const GameData d = toolQuest();
+    GameState s;
+    s.inventory = { "stick", "pickaxe", "backpack" };
+    s.normaliseEquipped(d);
+    CHECK(s.equipped == "pickaxe");
+    s.inventory = { "stick" };
+    s.normaliseEquipped(d);
+    CHECK(s.equipped.empty());
+}

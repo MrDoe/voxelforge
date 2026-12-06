@@ -8,8 +8,9 @@
   // The game starts in the morning; one game minute passes every 3 seconds. The
   // day holds at dusk until the great lamp is lit, then night falls.
   "clock": { "start": "07:00", "stop": "17:45", "night": "20:00", "secondsPerMinute": 3 },
-  // Stones for the well come off the volcano's rock (material 35).
-  "quarry": { "mats": [35], "strikes": 3, "need": 12 },
+  // Stones for the well come off the rock (the volcano, material 35, and the light rocks 5 and 20):
+  // the pickaxe digs holes in it, and every third blow breaks a stone loose.
+  "quarry": { "mats": [35, 5, 20], "strikes": 3, "need": 12 },
   // The well: a hole dug on grass until water shows, lined with those stones.
   "well": { "ground": [0, 1, 8, 2], "sand": [3, 22, 7], "radius": 0.35, "stone": 35, "rings": 4, "voice": "well",
             // the water lies deep: the bottle goes down on a rope
@@ -35,7 +36,7 @@
   // Thirst and hunger: real minutes of play (defaults 18, 25, then 20).
   "needs": { "thirstVoice": "thirsty", "hungerVoice": "hungry" },
   "reach": 2.8,
-  "dig": { "diameter": 0.7 },
+  "dig": { "diameter": 0.7, "pickDiameter": 0.45, "animalRefusal": "I don't do things like that." },
   "surfaces": [
     { "mat": 0, "name": "turf", "sound": "grass", "diggable": true },
     { "mat": 1, "name": "turf", "sound": "grass", "diggable": true },
@@ -47,8 +48,9 @@
     { "mat": 4, "name": "gravel", "sound": "stone", "diggable": true },
     { "mat": 15, "name": "gravel", "sound": "stone", "diggable": true },
     { "mat": 23, "name": "gravel", "sound": "stone", "diggable": true },
-    { "mat": 5, "name": "stone", "sound": "stone" },
-    { "mat": 20, "name": "stone", "sound": "stone" },
+    { "mat": 5, "name": "rock", "sound": "stone", "hard": true },
+    { "mat": 20, "name": "rock", "sound": "stone", "hard": true },
+    { "mat": 35, "name": "volcanic rock", "sound": "stone", "hard": true },
     { "mat": 6, "name": "wood", "sound": "wood" },
     { "mat": 17, "name": "wood", "sound": "wood" },
     // the house, the barn and the upper house (tools/isle_buildings.py)
@@ -124,7 +126,7 @@
     {
       "id": "backpack", "prop": "backpack", "voice": "backpack", "name": "Backpack",
       "prompt": "Pick up your backpack",
-      "grants": ["dig"],
+      "grants": ["dig"], "tool": "dig", "toolName": "Spade", "held": "micro/isle_hold_spade.vxw",
       "message": "Your backpack washed ashore too. The folding spade is still strapped to it (hold the left mouse button to dig)."
     },
     {
@@ -136,7 +138,7 @@
     {
       "id": "torch", "prop": "torch", "voice": "torch", "name": "Torch",
       "prompt": "Take the torch",
-      "grants": ["torch"],
+      "grants": ["torch"], "held": "micro/isle_hold_torch.vxw",
       "message": "A torch with a little life left. Press L to light it."
     },
     {
@@ -158,8 +160,8 @@
     {
       "id": "pickaxe", "prop": "pickaxe", "voice": "pickaxe", "name": "Pickaxe",
       "prompt": "Take the pickaxe",
-      "grants": ["pick"],
-      "message": "A keeper's pickaxe. It breaks stones loose from the volcano's rock (hold the left mouse button)."
+      "grants": ["pick"], "tool": "pick", "toolName": "Pickaxe", "held": "micro/isle_hold_pick.vxw",
+      "message": "A keeper's pickaxe. It digs into rock and breaks stones loose (hold the left mouse button; 1-9 or the wheel changes the tool in your hand)."
     },
     {
       "id": "bottle", "prop": "bottle", "voice": "bottle", "name": "Bottle",
@@ -174,7 +176,7 @@
     {
       "id": "axe", "prop": "axe", "name": "Axe",
       "prompt": "Take the axe",
-      "grants": ["chop"],
+      "grants": ["chop"], "tool": "chop", "toolName": "Axe", "held": "micro/isle_hold_axe.vxw",
       "message": "A felling axe. Hold the left mouse button at the chopping block to split logs."
     },
     {

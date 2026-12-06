@@ -1505,6 +1505,14 @@ public:
     void gameUseSpot();
     void gameSetFire(bool lit); // the flames of the fire pit, lit or out
     bool gameChop(glm::vec3 ro, glm::vec3 rd); // a blow at a chopping block in view
+    void gameDrink();
+    void gameEat();                // F: a coconut, or a cob at the fire
+    void gameToggleTorch();
+    bool gameEquip(const std::string& itemId);
+    void gameUpdateHeld(float dt); // pose the tools in the player's hands
+    void drawGameInventory();
+    // an animal (a walking or flying micro object) on the view ray within maxDist
+    bool animalOnRay(glm::vec3 ro, glm::vec3 rd, float maxDist) const;
     void gameBuildWell();
     void gameCheckWell(glm::ivec3 dug, const std::map<int, int>& removed);
     GameKeys gamePollKeys();

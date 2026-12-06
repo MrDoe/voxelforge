@@ -58,6 +58,7 @@ const char* screenName(GameScreen s)
     case GameScreen::Note: return "note";
     case GameScreen::GameOver: return "gameover";
     case GameScreen::Rest: return "rest";
+    case GameScreen::Inventory: return "bag";
     }
     return "?";
 }
@@ -181,6 +182,27 @@ GameKeys App::gameScriptKeys(float dt)
             if (done && s.closest > 1.2f)
                 failure = "never reached the animal";
         }
+    } else if (cmd == "faceanimal") {
+        // stand a step away from an animal (a micro layer) and look at it
+        std::string layer;
+        is >> layer;
+        size_t animal = m_microOccluders.size();
+        for (size_t i = 0; i < m_microOccluders.size(); ++i)
+            if (m_microOccluders[i].layerFile == "micro/" + layer + ".vxw")
+                animal = i;
+        glm::vec3 lo, hi;
+        if (!is || !microWorldBounds(animal, lo, hi)) {
+            failure = "faceanimal needs the micro layer of an animal";
+        } else {
+            const glm::vec3 mid = 0.5f * (lo + hi);
+            g.player = {};
+            g.player.pos = glm::vec3(mid.x - 1.4f, lo.y + 0.2f, mid.z);
+            m_camera.pos = g.player.eyePos(g.data.player);
+            const glm::vec3 d = mid - m_camera.pos;
+            m_camera.yaw = std::atan2(d.z, d.x);
+            m_camera.pitch = std::atan2(d.y, std::sqrt(d.x * d.x + d.z * d.z));
+            done = true;
+        }
     } else if (cmd == "stones") {
         int n = -1;
         is >> n;
@@ -200,6 +222,12 @@ GameKeys App::gameScriptKeys(float dt)
             g.state.collect(g.data, id, ignored);
         else
             failure = "carry needs an item of the game";
+    } else if (cmd == "equip") {
+        std::string id;
+        is >> id;
+        done = gameEquip(id);
+        if (!done)
+            failure = "equip needs a tool that is carried";
     } else if (cmd == "wood") {
         int n = -1;
         is >> n;
@@ -325,6 +353,18 @@ GameKeys App::gameScriptKeys(float dt)
             ok = g.state.stones == n;
             if (!ok)
                 spdlog::info("game script: {} stones", g.state.stones);
+        } else if (what == "said") {
+            std::getline(is >> std::ws, arg);
+            for (const GameMessage& m : g.messages)
+                ok = ok || m.text.find(arg) != std::string::npos;
+        } else if (what == "equipped") {
+            is >> arg;
+            ok = g.state.equipped == arg;
+            if (!ok)
+                spdlog::info("game script: '{}' in hand", g.state.equipped);
+        } else if (what == "tool") {
+            is >> arg;
+            ok = g.state.heldTool(g.data) == arg;
         } else if (what == "wood") {
             int n = -1;
             is >> n;

@@ -24,10 +24,12 @@ in fullscreen.
 | `Space` | jump; swim up in water; held in a deep pit, climb out |
 | (steps and stairs) | climbed by walking; the view glides after the body instead of jumping a step at a time |
 | `E` or `Enter` | use: pick up, operate |
-| left mouse button (held) | dig, once you have the tool for it; with the axe, chop logs at the chopping block |
-| `L` | torch, once you have one |
+| left mouse button (held) | use the tool in your hand: the spade digs soft ground, the pickaxe also digs into rock and breaks stones loose, the axe chops logs at a chopping block. The tool is seen in your hand and swings with each blow |
+| `1`-`9`, mouse wheel | take a tool in hand (the tools you carry, in the order you found them; the one in your hand is lit in the bar at the bottom) |
+| `I` or `Tab` | the bag: your tools (click one to take it in hand), what you carry, and buttons for **Drink**, **Eat** and the torch |
+| `L` | torch, once you have one (held in your left hand while it burns) |
 | `Q` | drink from the full bottle |
-| `F` | break open a coconut with the pickaxe and eat it; at a burning fire, grill a corn cob and eat it |
+| `F` | break open a coconut with the pickaxe and eat it; at a burning fire, grill a corn cob and eat it (also **Eat** in the bag) |
 | `W` / `S` at a coconut palm | climb up and down; `Space` lets go |
 | `Esc` | pause menu: resume, options, main menu, return to the start, new game, quit |
 | `F11` | fullscreen on or off |
@@ -76,6 +78,11 @@ hotkeys, AI panel) is not available while playing.
 **Story:** you wash ashore in the morning and must light the lighthouse for a
 ship that passes at dusk. This page does not give away how.
 
+**Tools.** The pickaxe digs holes into the volcano and other rock (`hard`
+surfaces); every third blow breaks a stone loose, for the well. Rock in
+buildings and the lighthouse can not be dug. A tool is never used on an animal:
+the player says that he does not do such things.
+
 **Staying alive:** the water of your well lies too deep to reach by hand, so the
 bottle needs a rope. Besides the coconuts, you can chop logs with the axe at the
 chopping block, lay and light a fire with them (it takes a torch to light it; one
@@ -121,11 +128,11 @@ stops with a message naming the broken entry.
 | `climbables[]` | `base` (foot), `height`, `radius`: trunks that can be climbed |
 | `table`, `barrel` | `pos`, `radius`: the kitchen's table (eat and drink) and water barrel (keeps one bottleful) |
 | `reach` | how far the player can use and dig (m) |
-| `dig.diameter` | size of one spade stroke (m) |
-| `surfaces[]` | per material id: `name` (counted when dug), `sound` (`sand`, `grass`, `wood`, `stone`), `diggable` |
+| `dig` | `diameter` (one spade stroke, m), `pickDiameter` (one blow of the pickaxe), `animalRefusal` (what is said when a tool is swung at an animal) |
+| `surfaces[]` | per material id: `name` (counted when dug), `sound` (`sand`, `grass`, `wood`, `stone`), `diggable` (the spade takes it), `hard` (rock: only the pickaxe takes it) |
 | `props[]` | `id`, `file` (a micro `.vxw` in the scenery), `pos` (centre of the base), `yaw`, `tilt` (about X), `scale`. Props exist only in the game, not in `world.json` |
 | `machines[]` | `layer` (a micro layer of `world.json`), `runsWhen` (flag), `brokenFile`: until the flag holds, the broken file stands in its place, still |
-| `items[]` | `id`, `prop`, `name`, `prompt`, `message`, `voice`, `grants` (`dig`, `compass`, `torch`, `pick`), `buried` (can only be taken once it is dug out), `meal` (opened with the pickaxe and eaten; back after `refillMinutes`), `cook` (a meal that is grilled at a burning fire instead, F; needs `meal` and a `fire` block), `eat` (text shown when eaten), `effects` |
+| `items[]` | `id`, `prop`, `name`, `prompt`, `message`, `voice`, `grants` (`dig`, `compass`, `torch`, `pick`), `buried` (can only be taken once it is dug out), `meal` (opened with the pickaxe and eaten; back after `refillMinutes`), `tool` (the ability it grants that makes it a tool: `dig`, `pick`, `chop`), `toolName` (what the bag calls it), `held` (a micro file of the model in the hand; its grip is at the bottom, its haft along `+y`, its edge towards `+z`; see `tools/isle_micro.py`), `cook` (a meal that is grilled at a burning fire instead, F; needs `meal` and a `fire` block), `eat` (text shown when eaten), `effects` |
 | `interactables[]` | `id`, `pos`, `radius`, `prompt`, `needs` (flags), `missing` (text), `missingVoice`, `dusk` (only at the clock's `stop`; earlier, the player is offered a rest), `effects` |
 | `audio` | sounds, music, speech and placed sounds; see [Sound](#sound) |
 | `regions[]` | `id`, `min`, `max`, `lit`, `unlit`: a new game paints `lit` voxels in the box to `unlit`; the `light` effect paints every `unlit` voxel in the box to `lit` |

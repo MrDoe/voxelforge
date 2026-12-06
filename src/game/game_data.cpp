@@ -326,6 +326,18 @@ bool crossCheck(const GameData& d, std::string& err)
             return false;
         }
     }
+    for (const ItemDef& i : d.items) {
+        if (i.tool.empty())
+            continue;
+        if (std::find(i.grants.begin(), i.grants.end(), i.tool) == i.grants.end()) {
+            err = "item '" + i.id + "': tool '" + i.tool + "' is not an ability the item grants";
+            return false;
+        }
+        if (!i.held.empty() && (i.held.front() == '/' || i.held.find("..") != std::string::npos)) {
+            err = "item '" + i.id + "': \"held\" must be a file inside the scenery folder";
+            return false;
+        }
+    }
     // Flags a requirement or objective may wait for: pickups, finished
     // interactions and anything some effect sets.
     std::set<std::string> flags;
@@ -468,8 +480,11 @@ bool parseGameData(const std::string& src, GameData& out, std::string& err)
         }
     }
     d.reach = number(root, "reach", d.reach);
-    if (const Json* dig = root.find("dig"))
+    if (const Json* dig = root.find("dig")) {
         d.digDiameter = number(*dig, "diameter", d.digDiameter);
+        d.pickDiameter = number(*dig, "pickDiameter", d.pickDiameter);
+        d.animalRefusal = text(*dig, "animalRefusal", d.animalRefusal);
+    }
 
     if (const Json* c = root.find("clock"); c && c->type == Json::Type::Object) {
         d.clock.enabled = true;
@@ -595,6 +610,7 @@ bool parseGameData(const std::string& src, GameData& out, std::string& err)
         s.name = text(o, "name");
         s.sound = text(o, "sound", "stone");
         s.diggable = flagOf(o, "diggable", false);
+        s.hard = flagOf(o, "hard", false);
         d.surfaces.push_back(std::move(s));
     }
     for (const Json& o : list(root, "props")) {
@@ -626,6 +642,9 @@ bool parseGameData(const std::string& src, GameData& out, std::string& err)
         i.note = text(o, "note");
         i.meal = flagOf(o, "meal", false);
         i.cook = flagOf(o, "cook", false);
+        i.tool = text(o, "tool");
+        i.toolName = text(o, "toolName", i.name);
+        i.held = text(o, "held");
         i.eatMessage = text(o, "eat");
         if (!parseEffects(o, i.id, i.effects, err))
             return false;

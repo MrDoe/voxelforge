@@ -73,6 +73,53 @@ bool GameState::strikeRock(const QuarryDef& quarry, int mat)
     return true;
 }
 
+std::vector<std::string> GameState::tools(const GameData& d) const
+{
+    std::vector<std::string> out;
+    for (const std::string& id : inventory)
+        if (const ItemDef* item = d.item(id); item && !item->tool.empty())
+            out.push_back(id);
+    return out;
+}
+
+bool GameState::equip(const GameData& d, const std::string& itemId)
+{
+    const std::vector<std::string> carried = tools(d);
+    if (std::find(carried.begin(), carried.end(), itemId) == carried.end())
+        return false;
+    equipped = itemId;
+    return true;
+}
+
+void GameState::cycleTool(const GameData& d, int step)
+{
+    const std::vector<std::string> carried = tools(d);
+    if (carried.empty())
+        return;
+    const auto at = std::find(carried.begin(), carried.end(), equipped);
+    const int n = int(carried.size());
+    const int from = at == carried.end() ? (step > 0 ? -1 : 0) : int(at - carried.begin());
+    equipped = carried[size_t(((from + step) % n + n) % n)];
+}
+
+std::string GameState::heldTool(const GameData& d) const
+{
+    const ItemDef* item = equipped.empty() ? nullptr : d.item(equipped);
+    return item && std::find(inventory.begin(), inventory.end(), equipped) != inventory.end()
+               ? item->tool
+               : std::string();
+}
+
+void GameState::normaliseEquipped(const GameData& d)
+{
+    const std::vector<std::string> carried = tools(d);
+    if (!carried.empty() &&
+        std::find(carried.begin(), carried.end(), equipped) == carried.end())
+        equipped = carried.front();
+    else if (carried.empty())
+        equipped.clear();
+}
+
 bool GameState::chopLog(const ChopDef& chop)
 {
     if (!chop.enabled || !can(chop.ability) || wood >= chop.need)
@@ -228,6 +275,8 @@ bool GameState::collect(const GameData& d, const std::string& itemId,
     inventory.push_back(itemId);
     for (const std::string& a : item->grants)
         abilities.insert(a);
+    if (!item->tool.empty())
+        equipped = itemId; // a tool just found is taken in hand
     if (item->meal)
         flags.insert("done:picked"); // whichever palm it came from
     std::vector<Effect> fx { { Effect::Kind::Sound, "pickup" } };
@@ -301,6 +350,7 @@ std::string GameState::toJson() const
         root.set("well", std::move(w));
     }
     root.set("fed", Json::makeBool(fed));
+    root.set("equipped", Json::makeString(equipped));
     Json p = Json::makeArray();
     for (int c = 0; c < 3; ++c)
         p.push(Json::makeNumber(pos[c]));
@@ -373,6 +423,8 @@ bool GameState::fromJson(const std::string& text)
         s.barrelFull = v->boolean(false);
     if (const Json* v = root.find("bottleFull"))
         s.bottleFull = v->boolean(false);
+    if (const Json* v = root.find("equipped"); v && v->type == Json::Type::String)
+        s.equipped = v->s;
     if (const Json* v = root.find("fed"))
         s.fed = v->boolean(false);
     if (const Json* v = root.find("yaw"))
