@@ -1473,6 +1473,11 @@ public:
     void drawGameHud(); // game/game_hud.cpp
     bool gameRefreshProps();
     void gameReloadMicro();
+    // Show the props that lie about and hide the ones taken (or still growing),
+    // without rebuilding any micro object: a taken prop is moved far below the
+    // world by its animation transform and no longer solid.
+    void gameSyncProps();
+    std::vector<char> m_microHidden; // per micro world: moved away by gameSyncProps
     void gameApplyClock();
     // Read the saved display settings over the engine's own values and apply
     // them; every change is applied and saved at once.

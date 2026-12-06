@@ -83,6 +83,8 @@ bool App::microFieldSolidAt(size_t index, glm::vec3 p)
 {
     if (index >= m_microFields.size())
         return false;
+    if (index < m_microHidden.size() && m_microHidden[index])
+        return false; // a prop that has been taken
     const vf::voxel::MicroField& f = m_microFields[index];
     const vf::voxel::MicroOccluder& o = m_microOccluders[index];
     if (f.size3() == 0)

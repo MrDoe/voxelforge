@@ -137,6 +137,7 @@ void App::loadMicroObjects()
     const bool furEnabled = getenv("VF_FUR") == nullptr || atoi(getenv("VF_FUR")) != 0;
     int microWorldCount = 0;
     m_microFields.clear();
+    m_microHidden.clear(); // every world starts shown
     m_microOccluders.clear();
     m_furObjects.clear();
     m_furIndexOfMicro.clear();

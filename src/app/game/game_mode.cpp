@@ -177,9 +177,7 @@ bool App::gameRefreshProps()
     GameRuntime& g = m_game;
     std::vector<vf::voxel::worldfile::WorldLayer> layers;
     for (const vf::game::PropDef& p : g.data.props) {
-        const vf::game::ItemDef* item = g.data.itemForProp(p.id);
-        if (item && g.state.taken(*item))
-            continue;
+        // every prop is loaded, taken or not: gameSyncProps hides the taken ones
         vf::voxel::WorldFileData file;
         vf::voxel::MicroField field;
         std::string err;
@@ -213,6 +211,7 @@ bool App::gameRefreshProps()
         layers.push_back(std::move(l));
     }
     g.heldWorld.clear(); // the worlds are renumbered by the reload
+    g.propWorld.clear();
     m_extraMicroLayers = std::move(layers);
     m_microOverrides.clear();
     for (const vf::game::MachineDef& m : g.data.machines)
@@ -891,7 +890,7 @@ void App::gameUse()
         g.targetItem.clear();
         g.prompt.clear();
         g.hint.clear();
-        gameReloadMicro(); // without the prop
+        gameSyncProps(); // without the prop
         g.audio.mixer()->hush(); // a new remark replaces the old
         if (const vf::game::ItemDef* item = g.data.item(id); item && !item->note.empty()) {
             g.noteTitle = item->name;
@@ -1055,6 +1054,42 @@ void App::gameEat()
             gameMessage("You need the pickaxe to break the coconut open.");
         else if (!corn && !nut)
             gameMessage("You carry nothing to eat.");
+    }
+}
+
+void App::gameSyncProps()
+{
+    GameRuntime& g = m_game;
+    if (g.propWorld.empty()) {
+        for (const vf::game::PropDef& p : g.data.props) {
+            if (!g.data.itemForProp(p.id))
+                continue;
+            for (size_t i = 0; i < m_microOccluders.size(); ++i) {
+                const vf::voxel::MicroOccluder& o = m_microOccluders[i];
+                const glm::vec3 base(0.5f * (o.aabbMin.x + o.aabbMax.x), o.aabbMin.y,
+                                     0.5f * (o.aabbMin.z + o.aabbMax.z));
+                if (o.layerFile == p.file && glm::distance(base, p.pos) <= 0.5f)
+                    g.propWorld[p.id] = i;
+            }
+        }
+        if (g.propWorld.empty())
+            return;
+    }
+    for (const auto& [id, index] : g.propWorld) {
+        const vf::game::ItemDef* item = g.data.itemForProp(id);
+        if (!item || index >= m_microOccluders.size())
+            continue;
+        if (m_microHidden.size() <= index)
+            m_microHidden.resize(m_microOccluders.size(), 0);
+        const bool hide = g.state.taken(*item);
+        if (bool(m_microHidden[index]) == hide)
+            continue;
+        m_microHidden[index] = hide;
+        const vf::voxel::MicroOccluder& o = m_microOccluders[index];
+        const glm::vec3 base(0.5f * (o.aabbMin.x + o.aabbMax.x), o.aabbMin.y,
+                             0.5f * (o.aabbMin.z + o.aabbMax.z));
+        m_microSvoPass.setWorldAnimation(index, hide ? glm::vec3(0.f, -400.f, 0.f) : glm::vec3(0.f),
+                                         glm::mat3(1.f), base, hide);
     }
 }
 
@@ -1420,10 +1455,8 @@ void App::gameAdvanceNeeds(float dt)
     std::vector<vf::game::Effect> warnings;
     const size_t growing = g.state.regrow.size();
     g.state.advanceNeeds(g.data.needs, dt, warnings);
-    if (g.state.regrow.size() < growing) { // something hangs in its place again
-        gameRefreshProps();
-        gameReloadMicro();
-    }
+    if (g.state.regrow.size() < growing) // something hangs in its place again
+        gameSyncProps();
     for (const vf::game::Effect& e : warnings)
         if (e.kind == vf::game::Effect::Kind::Voice)
             gameSpeak(e.arg);
@@ -1759,6 +1792,7 @@ void App::updateGame(float dt)
         }
     }
     g.prevDig = keys.dig;
+    gameSyncProps();
     gameUpdateHeld(dt);
     gameUpdateAudio(dt);
     gameUpdateTorch();
