@@ -28,6 +28,8 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -830,5 +832,29 @@ TEST_CASE("micro behaviour: an animal turns round with weight - eased, slowly, a
     CHECK(t > 2.0f);                                  // a body that size takes its time
     // in the first second and a half it hardly leaves its place: 0.2 m/s would be 0.3 m
     CHECK(walked < 0.12f);
-    CHECK(std::abs(b.gait) > 0.5f);                   // the feet still step round
+    CHECK(std::abs(b.yawTotal - 3.0f) < 0.1f);        // the yaw it went through is on record
+}
+
+TEST_CASE("micro behaviour: on a turn the legs of the two sides step in opposite directions")
+{
+    using namespace vf::voxel;
+    MicroBehaviour b;
+    REQUIRE(b.configure("grazer 0.2 2 0.5"));
+    b.rig = testQuadRig();
+    b.reset(glm::vec3(0.f), 0.f);
+    b.command = MicroBehaviour::Command::Walk;
+    // the rig's legs stand at x = -0.2 and +0.2 (the body's two sides), z = -0.3 and +0.3;
+    // legs 1 and 3 are on one side, 2 and 4 on the other
+    const auto angles = [&]() {
+        b.animateBones();
+        return std::array<float, 2> { boneAngleX(b.boneRot[1]), boneAngleX(b.boneRot[2]) };
+    };
+    b.gait = 0.f;
+    b.yawTotal = 0.f;
+    const auto before = angles();
+    b.yawTotal = 0.5f; // turned half a radian, the body standing where it was
+    const auto after = angles();
+    // a leg of each side: their phases move against each other, so the angles change by
+    // different amounts or in different directions (a body that walked would move both alike)
+    CHECK(std::abs((after[0] - before[0]) - (after[1] - before[1])) > 0.01f);
 }

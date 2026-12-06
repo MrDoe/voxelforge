@@ -153,6 +153,10 @@ struct MicroBehaviour {
     // The yaw RATE (rad/s), eased: a turn starts and ends gently, like a body
     // with weight, instead of changing speed from one frame to the next.
     float yawVel = 0.f;
+    // The yaw turned through so far, unwrapped (rad). A foot at a distance `s` from the
+    // body's middle moves yawTotal * s relative to it, forwards on one side and backwards
+    // on the other: the legs read this to step round correctly.
+    float yawTotal = 0.f;
     float headingTarget = 0.f;
     bool hasHeadingTarget = false;
 

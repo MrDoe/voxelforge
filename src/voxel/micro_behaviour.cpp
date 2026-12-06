@@ -87,6 +87,7 @@ void MicroBehaviour::reset(glm::vec3 pos, float seedIn)
     escapeValid = false;
     turnLean = 0.f;
     yawVel = 0.f;
+    yawTotal = 0.f;
     angle = startAngle;
     airTime = 0.f;
     if (kind != Kind::Grazer) {
@@ -409,6 +410,7 @@ void MicroBehaviour::update(float dt)
     float yawDelta = heading - prevHeading;
     while (yawDelta > 3.14159265f) yawDelta -= 6.28318531f;
     while (yawDelta < -3.14159265f) yawDelta += 6.28318531f;
+    yawTotal += yawDelta;
     const float turnRate = yawDelta / std::max(dt, 1e-4f);
     // How much of its walking speed the animal keeps: it turns first and walks
     // after - the further round it still has to go, the less it advances, until
@@ -456,13 +458,11 @@ void MicroBehaviour::update(float dt)
         offset.x += std::sin(heading) * step;
         offset.z += std::cos(heading) * step;
         if (!clipMode) {
-            // Gait advances with DISTANCE (so feet keep rhythm). A turn is also
-            // a step: when the animal spins in place the gait must still advance,
-            // otherwise the legs freeze and the body slides. Add a contribution
-            // proportional to the yaw change, so a turn looks like stepping
-            // around rather than pivoting on frozen feet.
-            const float turnStep = std::abs(yawDelta) * 0.5f; // metres-equivalent
-            gait += ((step + turnStep) / std::max(0.05f, stride)) * 6.28318531f;
+            // Gait advances with DISTANCE (so feet keep rhythm). A turn is a step too,
+            // but not the same for every foot: animateBones adds, per leg, the way its
+            // own side moves round (yawTotal), so on a turn on the spot the legs of one
+            // side step forwards and the others backwards.
+            gait += (step / std::max(0.05f, stride)) * 6.28318531f;
         }
     }
 
@@ -638,7 +638,12 @@ void MicroBehaviour::animateBones()
             const bool front = glm::dot(b.a, fwd) > glm::dot(rig.center, fwd);
             const bool leftSide = glm::dot(b.a - rig.center, side) >= 0.f;
             const float beat = (front ? 0.25f : 0.f) + (leftSide ? 0.f : 0.5f);
-            float u = gaitPhase / 6.28318531f + beat;
+            // A foot at a lateral distance from the middle also moves with the turn:
+            // forwards on the outside, backwards on the inside. Its phase takes that
+            // distance in strides, so the legs step round instead of walking on the spot.
+            const float lateral = glm::dot(b.a - rig.center, side);
+            const float turnPhase = yawTotal * lateral / std::max(0.05f, this->stride);
+            float u = gaitPhase / 6.28318531f + turnPhase + beat;
             u -= std::floor(u);
             // STANCE: the hoof sweeps backwards at exactly the speed the body
             // advances, so it stays planted instead of skating. SWING: it
@@ -657,11 +662,6 @@ void MicroBehaviour::animateBones()
                 sweep = 1.f - 2.f * smoothstep01(s);
             }
             angle = sweep * amp;
-            // TURNING: a turn is a step too. The inside legs take the shorter
-            // stride, and the body's bank (turnLean) is the same signal, so
-            // the feet and the lean agree instead of the animal pivoting on
-            // frozen legs.
-            angle += turnLean * 0.9f * (leftSide ? 1.f : -1.f);
             // A grazing animal STANDS on four feet.
             angle *= (1.f - grazeBlend);
             break;
