@@ -73,6 +73,43 @@ bool GameState::strikeRock(const QuarryDef& quarry, int mat)
     return true;
 }
 
+bool GameState::chopLog(const ChopDef& chop)
+{
+    if (!chop.enabled || !can(chop.ability) || wood >= chop.need)
+        return false;
+    if (++chops < chop.strikes)
+        return false;
+    chops = 0;
+    ++wood;
+    flags.insert("done:wood");
+    return true;
+}
+
+FireResult GameState::layFire(const FireDef& fire)
+{
+    for (const std::string& need : fire.needs)
+        if (!has(need))
+            return FireResult::Missing;
+    if (wood < fire.logs)
+        return FireResult::NoWood;
+    wood -= fire.logs;
+    fireLeft += 60.f * fire.burnMinutes;
+    flags.insert("done:fire");
+    flags.insert("fire:lit");
+    return FireResult::Laid;
+}
+
+bool GameState::advanceFire(float seconds)
+{
+    if (!(fireLeft > 0.f))
+        return false;
+    fireLeft = std::max(0.f, fireLeft - seconds);
+    if (fireLeft > 0.f)
+        return false;
+    flags.erase("fire:lit");
+    return true;
+}
+
 bool GameState::taken(const ItemDef& item) const
 {
     if (!item.meal)
@@ -81,14 +118,14 @@ bool GameState::taken(const ItemDef& item) const
            std::find(inventory.begin(), inventory.end(), item.id) != inventory.end();
 }
 
-bool GameState::openMeal(const GameData& d)
+bool GameState::openMeal(const GameData& d, bool atFire, std::string* eaten)
 {
-    if (!can("pick"))
-        return false;
     for (auto it = inventory.begin(); it != inventory.end(); ++it) {
         const ItemDef* item = d.item(*it);
-        if (!item || !item->meal)
+        if (!item || !item->meal || !(item->cook ? atFire && fireBurns() : can("pick")))
             continue;
+        if (eaten)
+            *eaten = item->id;
         regrow[item->id] = 60.f * d.needs.refillMinutes;
         inventory.erase(it);
         eat();
@@ -98,9 +135,17 @@ bool GameState::openMeal(const GameData& d)
     return false;
 }
 
-bool GameState::fillBottle()
+bool GameState::wellReady(const GameData& d) const
 {
-    if (bottleFull || !has("item:bottle") || !has("done:well"))
+    if (!has("done:well"))
+        return false;
+    return std::all_of(d.well.needs.begin(), d.well.needs.end(),
+                       [&](const std::string& f) { return has(f); });
+}
+
+bool GameState::fillBottle(const GameData& d)
+{
+    if (bottleFull || !has("item:bottle") || !wellReady(d))
         return false;
     bottleFull = true;
     return true;
@@ -240,6 +285,8 @@ std::string GameState::toJson() const
     root.set("hunger", Json::makeNumber(hunger));
     root.set("watered", Json::makeBool(watered));
     root.set("stones", Json::makeNumber(stones));
+    root.set("wood", Json::makeNumber(wood));
+    root.set("fire", Json::makeNumber(fireLeft));
     root.set("bottleFull", Json::makeBool(bottleFull));
     root.set("barrelFull", Json::makeBool(barrelFull));
     Json growing = Json::makeObject();
@@ -304,6 +351,12 @@ bool GameState::fromJson(const std::string& text)
         s.watered = v->boolean(false);
     if (const Json* v = root.find("stones"))
         s.stones = std::max(0, int(v->num(0)));
+    if (const Json* v = root.find("wood"))
+        s.wood = std::max(0, int(v->num(0)));
+    if (const Json* v = root.find("fire"))
+        s.fireLeft = std::max(0.f, float(v->num(0)));
+    if (s.fireLeft > 0.f)
+        s.flags.insert("fire:lit");
     if (const Json* w = root.find("well");
         w && w->type == Json::Type::Array && w->arr.size() == 6) {
         const auto at = [&](size_t i) { return int(w->arr[i].num(0)); };

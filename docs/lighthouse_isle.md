@@ -83,6 +83,11 @@ These replace older statements below where they differ.
   imported shells, clears trees that grew through the walls and closes the
   corner where the cottage reaches into the barn.
 - **Grass** sways in the wind (the manifest's `wind` key).
+- **The camp** on the flat meadow south of the cottage: a fire pit (stone ring, logs
+  and a spit; `tools/isle_campfire.py`, flames switched by the game's `campfire`
+  region), a chopping block with an axe beside it, two corn plants, and a coil of
+  rope by the rowboat (the props come from `tools/isle_micro.py`). See
+  [Game mode](game.md).
 - The **rowboat** lies on the grass by the shore; the bedroom at the volcano is
   disabled in the manifest.
 - A broad **beach** runs all round the island and carries breaking waves (the

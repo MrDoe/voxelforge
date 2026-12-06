@@ -189,6 +189,25 @@ GameKeys App::gameScriptKeys(float dt)
             g.state.stones = n;
         else
             failure = "stones needs a count";
+    } else if (cmd == "carry") {
+        // takes an item at once, without the walk to it and the reload of the
+        // micro objects that a real pickup costs
+        std::string id;
+        is >> id;
+        std::vector<vf::game::Effect> ignored;
+        done = g.data.item(id) != nullptr;
+        if (done)
+            g.state.collect(g.data, id, ignored);
+        else
+            failure = "carry needs an item of the game";
+    } else if (cmd == "wood") {
+        int n = -1;
+        is >> n;
+        done = n >= 0;
+        if (done)
+            g.state.wood = n;
+        else
+            failure = "wood needs a count";
     } else if (cmd == "needs") {
         float thirst = 0.f, hunger = 0.f;
         is >> thirst >> hunger;
@@ -306,6 +325,15 @@ GameKeys App::gameScriptKeys(float dt)
             ok = g.state.stones == n;
             if (!ok)
                 spdlog::info("game script: {} stones", g.state.stones);
+        } else if (what == "wood") {
+            int n = -1;
+            is >> n;
+            ok = g.state.wood == n;
+            if (!ok)
+                spdlog::info("game script: {} logs", g.state.wood);
+        } else if (what == "fire") {
+            is >> arg;
+            ok = g.state.fireBurns() == (arg == "on");
         } else if (what == "dead") {
             ok = g.state.dead();
         } else if (what == "nodig") {

@@ -24,7 +24,9 @@ lighthouse stays the finale and happens at dusk.
 - **C, chosen:** dig anywhere on grass, then the wall rises ring by ring.
 
 ## Not wanted
-Cooking, crafting, building anywhere else, judging free-form walls.
+Crafting, building anywhere else, judging free-form walls.
+(Cooking was listed here on 5 December; the owner asked for it on 6 December,
+see the addendum at the end.)
 
 ## Proposals (not yet confirmed; change any of them)
 
@@ -132,3 +134,22 @@ Open:
 - Phone build and phone controls (drink, eat); frame cost on the phone.
 - Some indoor sun patches of the bake are missing in the moving shadows.
 - 127 of 128 small-object slots are used.
+
+## Addendum (6 December): rope, wood, fire, corn
+
+Decided by the player-owner:
+- The well needs a **rope**: a finished well gives no water until the player has
+  found one (a coil by the old rowboat on the south beach). It is a required step
+  of the story, after the bottle. In data: `well.needs`.
+- The player can **chop wood** with an axe at a chopping block, **make a fire**
+  and **grill corn cobs**. These are optional side activities, not new story
+  steps: grilled corn is a second meal beside the coconut (and, like it, grows
+  back after `refillMinutes`). Cooking is therefore no longer "not wanted".
+
+Built as data: `chop`, `fire`, item `cook`, region `campfire`, sounds `chop` and
+`crackle`; see [Game mode](../../game.md). Choices of the builder: the axe lies
+beside the block, the fire needs three logs and the torch, one laying burns six
+real minutes and more logs add time, the flames are lit voxels of the scenery
+(so they cast light like the lamps), corn plants stand by the fire pit.
+Not done: voice lines for the new items (the speech needs CosyVoice), frame cost
+on the phone, phone controls for chopping and grilling.

@@ -11,7 +11,19 @@
   // Stones for the well come off the volcano's rock (material 35).
   "quarry": { "mats": [35], "strikes": 3, "need": 12 },
   // The well: a hole dug on grass until water shows, lined with those stones.
-  "well": { "ground": [0, 1, 8, 2], "sand": [3, 22, 7], "radius": 0.35, "stone": 35, "rings": 4, "voice": "well" },
+  "well": { "ground": [0, 1, 8, 2], "sand": [3, 22, 7], "radius": 0.35, "stone": 35, "rings": 4, "voice": "well",
+            // the water lies deep: the bottle goes down on a rope
+            "needs": ["item:rope"],
+            "missing": "The water lies too deep to reach by hand. You need a rope to lower the bottle." },
+  // The axe chops logs at the block in the meadow south of the cottage (tools/isle_micro.py).
+  "chop": { "ability": "chop", "strikes": 3, "need": 9,
+            "blocks": [ { "pos": [-15.6, 0.75, -19.4], "radius": 0.55 } ] },
+  // The fire pit beside it (tools/isle_campfire.py): three logs and the torch light it,
+  // one laying burns six minutes; corn is grilled at it (F).
+  "fire": { "pos": [-14.6, 0.7, -16.4], "radius": 1.0, "logs": 3, "burnMinutes": 6,
+            "needs": ["item:torch"],
+            "missing": "You have nothing to light it with. The torch from the barn would do.",
+            "region": "campfire" },
   // The coconut palms by the south beach (tools/isle_trees.txt).
   "climbables": [
     { "base": [-6.5, 0.47, -21.0], "height": 6.0, "radius": 0.2 },
@@ -75,6 +87,14 @@
     { "id": "coconut_b", "file": "micro/isle_coconuts.vxw", "pos": [4.0, 5.63, -20.5] },
     // an empty bottle on the cottage table
     { "id": "bottle", "file": "micro/isle_bottle.vxw", "pos": [-14.85, 2.99, -5.2], "scale": 1.3 },
+    // a coil of rope by the old rowboat on the south beach
+    { "id": "rope", "file": "micro/isle_rope.vxw", "pos": [-9.9, 0.52, -22.2], "scale": 2.5, "yaw": 40 },
+    // the meadow south of the cottage: a chopping block (no item: it stays) and the axe beside it
+    { "id": "chopblock", "file": "micro/isle_chopblock.vxw", "pos": [-15.6, 0.5, -19.4], "scale": 1.3, "yaw": 20 },
+    { "id": "axe", "file": "micro/isle_axe.vxw", "pos": [-14.5, 0.5, -19.9], "scale": 1.6, "yaw": 150 },
+    // two corn plants by the fire pit; the cobs grow back
+    { "id": "corn_a", "file": "micro/isle_corn.vxw", "pos": [-13.6, 0.7, -14.6], "scale": 1.4, "yaw": 15 },
+    { "id": "corn_b", "file": "micro/isle_corn.vxw", "pos": [-12.7, 0.6, -15.7], "scale": 1.4, "yaw": 200 },
     // the keeper's pickaxe, at the foot of the volcano
     { "id": "pickaxe", "file": "micro/isle_pickaxe.vxw", "pos": [-4.0, 2.32, 4.8], "scale": 1.5, "yaw": 25 },
     // on the sea chest in the bedroom above the barn
@@ -144,17 +164,42 @@
     {
       "id": "bottle", "prop": "bottle", "voice": "bottle", "name": "Bottle",
       "prompt": "Take the bottle",
-      "message": "An empty bottle with a cork. Fill it at a well and drink with Q."
+      "message": "An empty bottle with a cork. Lower it into a well on a rope, then drink with Q."
+    },
+    {
+      "id": "rope", "prop": "rope", "name": "Rope",
+      "prompt": "Take the rope",
+      "message": "A coil of stout hemp rope, left by the old boat. Long enough to lower a bottle down a well."
+    },
+    {
+      "id": "axe", "prop": "axe", "name": "Axe",
+      "prompt": "Take the axe",
+      "grants": ["chop"],
+      "message": "A felling axe. Hold the left mouse button at the chopping block to split logs."
+    },
+    {
+      "id": "corn_a", "prop": "corn_a", "name": "Corn", "meal": true, "cook": true,
+      "prompt": "Pick a corn cob",
+      "message": "A ripe cob of corn. Grill it over a fire (F at the fire).",
+      "eat": "You grill the corn over the fire and eat it, sweet and smoky."
+    },
+    {
+      "id": "corn_b", "prop": "corn_b", "name": "Corn", "meal": true, "cook": true,
+      "prompt": "Pick a corn cob",
+      "message": "A ripe cob of corn. Grill it over a fire (F at the fire).",
+      "eat": "You grill the corn over the fire and eat it, sweet and smoky."
     },
     {
       "id": "coconut_a", "prop": "coconut_a", "voice": "coconut", "name": "Coconut", "meal": true,
       "prompt": "Pick a coconut",
-      "message": "A heavy green coconut. Down on the ground, break it open with the pickaxe (F)."
+      "message": "A heavy green coconut. Down on the ground, break it open with the pickaxe (F).",
+      "eat": "You split the coconut with the pickaxe and eat it."
     },
     {
       "id": "coconut_b", "prop": "coconut_b", "voice": "coconut", "name": "Coconut", "meal": true,
       "prompt": "Pick a coconut",
-      "message": "A heavy green coconut. Down on the ground, break it open with the pickaxe (F)."
+      "message": "A heavy green coconut. Down on the ground, break it open with the pickaxe (F).",
+      "eat": "You split the coconut with the pickaxe and eat it."
     },
     {
       "id": "note", "prop": "note", "voice": "note", "name": "The keeper's note",
@@ -227,6 +272,8 @@
   // until the game lights them. The great lamp and the stairwell lanterns take
   // their positions from tools/isle_nature.py lighthouse_info().
   "regions": [
+    // the fire pit's flames (tools/isle_campfire.py): glowing while it burns, charred sticks after
+    { "id": "campfire", "min": [-15.1, 0.3, -16.9], "max": [-14.1, 1.5, -15.9], "lit": 10, "unlit": 17 },
     { "id": "barn_lamp", "min": [-8.35, 4.75, -2.35], "max": [-8.15, 4.95, -2.05], "lit": 56, "unlit": 16 },
     { "id": "attic_lamp", "min": [-10.6, 6.7, -0.5], "max": [-10.4, 6.9, -0.4], "lit": 56, "unlit": 16 },
     { "id": "house_lamp", "min": [-18.2, 3.9, -6.1], "max": [-18.0, 4.1, -5.9], "lit": 10, "unlit": 16 },
@@ -310,6 +357,7 @@
       {"layer": "isle_gull_3", "sound": "gull", "every": [8, 30], "near": 6, "far": 55, "gain": 0.7},
       {"layer": "isle_gull_4", "sound": "gull", "every": [8, 30], "near": 6, "far": 55, "gain": 0.7},
       {"layer": "isle_gull_5", "sound": "gull", "every": [8, 30], "near": 6, "far": 55, "gain": 0.7},
+      {"pos": [-14.6, 0.9, -16.4], "sound": "crackle", "loop": true, "near": 1.5, "far": 16, "gain": 0.6, "when": "fire:lit"},
       {"pos": [12.5, 6.0, -5.2], "sound": "creak", "every": [1.6, 3.4], "near": 3, "far": 24, "gain": 0.6, "when": "done:windmill"}
     ]
   },
@@ -321,9 +369,10 @@
     { "text": "Break twelve stones loose from the volcano's rock.", "until": "done:stones", "marker": [-6.0, 3.5, 8.5] },
     { "text": "Go back to your hole and lay the stones into a wall.", "until": "done:well" },
     { "text": "Find something to carry water in. Someone cooked in the cottage.", "until": "item:bottle", "marker": [-14.85, 3.1, -5.2] },
-    { "text": "Fill the bottle at your well and drink (Q).", "until": "done:drink" },
-    { "text": "You are hungry. Climb a coconut palm by the south beach and pick a nut.", "until": "done:picked", "marker": [-6.5, 6.0, -21.0] },
-    { "text": "Come down and break the coconut open with the pickaxe (F).", "until": "done:eat" },
+    { "text": "The water lies deep. Find a rope to lower the bottle: a boat lies on the south beach.", "until": "item:rope", "marker": [-9.9, 0.8, -22.2] },
+    { "text": "Lower the bottle into your well and drink (Q).", "until": "done:drink" },
+    { "text": "You are hungry. Climb a coconut palm by the south beach and pick a nut (or pick corn by the cottage and grill it over a fire).", "until": "done:picked", "marker": [-6.5, 6.0, -21.0] },
+    { "text": "Eat it: break the coconut open with the pickaxe (F), or grill the corn at a fire (F).", "until": "done:eat" },
     { "text": "Follow the gravel path inland.", "until": "item:compass", "marker": [-4.0, 2.0, -12.8] },
     { "text": "You will want a light for tonight. Search the barn.", "until": "item:torch", "marker": [-8.5, 2.5, -6.0] },
     { "text": "Someone slept above the barn. Look upstairs.", "until": "item:note", "marker": [-7.4, 3.0, -5.0] },

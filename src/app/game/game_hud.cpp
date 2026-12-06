@@ -165,6 +165,12 @@ void App::drawGameHud()
         if (g.state.can("pick") && !g.data.quarry.mats.empty())
             bag += (bag.empty() ? "" : "\n") + std::string("Stones  ") +
                    std::to_string(g.state.stones) + " / " + std::to_string(g.data.quarry.need);
+        if (g.data.chop.enabled && g.state.can(g.data.chop.ability))
+            bag += (bag.empty() ? "" : "\n") + std::string("Logs  ") +
+                   std::to_string(g.state.wood) + " / " + std::to_string(g.data.chop.need);
+        if (g.state.fireBurns())
+            bag += (bag.empty() ? "" : "\n") + std::string("Fire  ") +
+                   std::to_string(int(std::ceil(g.state.fireLeft / 60.f))) + " min";
         for (const auto& [name, n] : g.state.resources)
             bag += (bag.empty() ? "" : "\n") + name + "  " + std::to_string(n);
         if (!bag.empty())
@@ -180,12 +186,19 @@ void App::drawGameHud()
             keys += "   L torch";
         if (g.state.bottleFull)
             keys += "   Q drink";
-        if (g.state.can("pick"))
-            for (const std::string& id : g.state.inventory)
-                if (const vf::game::ItemDef* item = g.data.item(id); item && item->meal) {
+        if (g.data.chop.enabled && g.state.can(g.data.chop.ability))
+            keys += "   Left mouse chop at a block";
+        for (const std::string& id : g.state.inventory)
+            if (const vf::game::ItemDef* item = g.data.item(id); item && item->meal) {
+                if (item->cook && g.state.fireBurns()) {
+                    keys += "   F grill and eat (at the fire)";
+                    break;
+                }
+                if (!item->cook && g.state.can("pick")) {
                     keys += "   F open coconut";
                     break;
                 }
+            }
         if (g.player.onTrunk)
             keys = "W up   S down   Space let go   E pick";
         keys += "   Esc menu";

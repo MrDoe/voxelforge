@@ -1503,6 +1503,8 @@ public:
     void gameFindWell(glm::vec3 ro, glm::vec3 rd);
     void gameFindSpot(glm::vec3 ro, glm::vec3 rd);
     void gameUseSpot();
+    void gameSetFire(bool lit); // the flames of the fire pit, lit or out
+    bool gameChop(glm::vec3 ro, glm::vec3 rd); // a blow at a chopping block in view
     void gameBuildWell();
     void gameCheckWell(glm::ivec3 dug, const std::map<int, int>& removed);
     GameKeys gamePollKeys();

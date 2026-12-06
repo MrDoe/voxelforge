@@ -201,7 +201,7 @@ bool checkAudio(const GameData& d, const std::set<std::string>& flags, std::stri
             if (e.kind == Effect::Kind::Voice && !line(e.arg, i.id))
                 return false;
     if (!line(d.needs.thirstVoice, "needs") || !line(d.needs.hungerVoice, "needs") ||
-        !line(d.well.voice, "well"))
+        !line(d.well.voice, "well") || !line(d.well.missingVoice, "well"))
         return false;
     for (const InteractDef& i : d.interactables) {
         if (!line(i.missingVoice, i.id))
@@ -307,6 +307,25 @@ bool crossCheck(const GameData& d, std::string& err)
             return false;
         }
     }
+    if (d.chop.enabled) {
+        const bool granted = std::any_of(d.items.begin(), d.items.end(), [&](const ItemDef& i) {
+            return std::find(i.grants.begin(), i.grants.end(), d.chop.ability) != i.grants.end();
+        });
+        if (!granted) {
+            err = "\"chop\": no item grants the ability '" + d.chop.ability + "'";
+            return false;
+        }
+    }
+    if (d.fire.enabled && !d.region(d.fire.region)) {
+        err = "\"fire\": unknown region '" + d.fire.region + "'";
+        return false;
+    }
+    for (const ItemDef& i : d.items) {
+        if (i.cook && (!i.meal || !d.fire.enabled)) {
+            err = "item '" + i.id + "': \"cook\" needs \"meal\" and a \"fire\" block";
+            return false;
+        }
+    }
     // Flags a requirement or objective may wait for: pickups, finished
     // interactions and anything some effect sets.
     std::set<std::string> flags;
@@ -327,6 +346,10 @@ bool crossCheck(const GameData& d, std::string& err)
         flags.insert({ "done:wellsite", "done:well", "done:drink" });
     if (!d.quarry.mats.empty())
         flags.insert("done:stones");
+    if (d.chop.enabled)
+        flags.insert("done:wood");
+    if (d.fire.enabled)
+        flags.insert({ "done:fire", "fire:lit" });
     for (const ItemDef& i : d.items)
         if (i.meal)
             flags.insert({ "done:picked", "done:eat" });
@@ -352,6 +375,14 @@ bool crossCheck(const GameData& d, std::string& err)
             }
         }
     }
+    for (const auto& [owner, needs] : { std::pair<const char*, const std::vector<std::string>*> {
+                                            "well", &d.well.needs },
+                                        { "fire", &d.fire.needs } })
+        for (const std::string& f : *needs)
+            if (!flags.count(f)) {
+                err = std::string("\"") + owner + "\" needs unknown flag '" + f + "'";
+                return false;
+            }
     for (const MachineDef& m : d.machines) {
         if (m.layer.empty() || m.brokenFile.empty() || m.brokenFile.front() == '/' ||
             m.brokenFile.find("..") != std::string::npos) {
@@ -487,6 +518,9 @@ bool parseGameData(const std::string& src, GameData& out, std::string& err)
         d.well.stone = int(number(*w, "stone", float(d.well.stone)));
         d.well.waterLevel = number(*w, "waterLevel", d.well.waterLevel);
         d.well.rings = int(number(*w, "rings", float(d.well.rings)));
+        d.well.needs = strings(*w, "needs");
+        d.well.missing = text(*w, "missing", "Something is missing.");
+        d.well.missingVoice = text(*w, "missingVoice");
         if (!(d.well.radius > 0.1f && d.well.radius < 0.5f) || d.well.rings < 1) {
             err = "\"well\": radius 0.1 to 0.5 and at least one ring";
             return false;
@@ -503,6 +537,43 @@ bool parseGameData(const std::string& src, GameData& out, std::string& err)
         }
         spot->radius = number(*o, "radius", spot->radius);
         spot->enabled = true;
+    }
+    if (const Json* c = root.find("chop"); c && c->type == Json::Type::Object) {
+        d.chop.enabled = true;
+        d.chop.ability = text(*c, "ability", d.chop.ability);
+        d.chop.strikes = int(number(*c, "strikes", float(d.chop.strikes)));
+        d.chop.need = int(number(*c, "need", float(d.chop.need)));
+        for (const Json& b : list(*c, "blocks")) {
+            SpotDef spot;
+            if (!vec3Of(b, "pos", spot.pos)) {
+                err = "\"chop\": each block needs a pos";
+                return false;
+            }
+            spot.radius = number(b, "radius", spot.radius);
+            spot.enabled = true;
+            d.chop.blocks.push_back(spot);
+        }
+        if (d.chop.blocks.empty() || d.chop.strikes < 1 || d.chop.need < 1) {
+            err = "\"chop\": needs \"blocks\", and strikes and need of at least 1";
+            return false;
+        }
+    }
+    if (const Json* f = root.find("fire"); f && f->type == Json::Type::Object) {
+        d.fire.enabled = true;
+        if (!vec3Of(*f, "pos", d.fire.pos)) {
+            err = "\"fire\": missing pos";
+            return false;
+        }
+        d.fire.radius = number(*f, "radius", d.fire.radius);
+        d.fire.logs = int(number(*f, "logs", float(d.fire.logs)));
+        d.fire.burnMinutes = number(*f, "burnMinutes", d.fire.burnMinutes);
+        d.fire.needs = strings(*f, "needs");
+        d.fire.missing = text(*f, "missing", "Something is missing.");
+        d.fire.region = text(*f, "region");
+        if (d.fire.logs < 1 || !(d.fire.burnMinutes > 0.f) || !(d.fire.radius > 0.f)) {
+            err = "\"fire\": logs of at least 1, burnMinutes and radius above zero";
+            return false;
+        }
     }
     for (const Json& o : list(root, "climbables")) {
         Climbable c;
@@ -554,6 +625,8 @@ bool parseGameData(const std::string& src, GameData& out, std::string& err)
         i.buried = flagOf(o, "buried", false);
         i.note = text(o, "note");
         i.meal = flagOf(o, "meal", false);
+        i.cook = flagOf(o, "cook", false);
+        i.eatMessage = text(o, "eat");
         if (!parseEffects(o, i.id, i.effects, err))
             return false;
         if (const std::string voice = text(o, "voice"); !voice.empty())

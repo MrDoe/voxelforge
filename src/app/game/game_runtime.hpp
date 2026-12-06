@@ -89,7 +89,7 @@ struct GameRuntime {
     int targetDoor = -1; // a hinged micro object under the view
     std::string targetItem, targetInteract, prompt;
     bool targetWell = false; // the unfinished well is in view
-    int targetSpot = 0;      // 1 = the kitchen table, 2 = the barrel
+    int targetSpot = 0;      // 1 = the kitchen table, 2 = the barrel, 3 = the fire pit
     int grassStrokes = 0;    // spade strokes without a well yet (for a hint)
     std::string hint; // why the thing in view cannot be taken yet
     std::string noteTitle, noteText; // the paper being read

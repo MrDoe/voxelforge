@@ -170,7 +170,7 @@ Scenery-wide keys beside `layers` (all optional):
 
 Micro-actor keys (`role: "micro"` only). A micro layer is a **separate SVO
 world**, so it never enters the record merge, `VoxelField` or `ChunkStore`:
-At most 128 micro objects can be visible at once, a game's props included.
+At most 160 micro objects can be visible at once, a game's props included.
 Only emissive cells with air next to them glow and cast light.
 
 | key | meaning |

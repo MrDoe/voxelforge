@@ -24,10 +24,10 @@ in fullscreen.
 | `Space` | jump; swim up in water; held in a deep pit, climb out |
 | (steps and stairs) | climbed by walking; the view glides after the body instead of jumping a step at a time |
 | `E` or `Enter` | use: pick up, operate |
-| left mouse button (held) | dig, once you have the tool for it |
+| left mouse button (held) | dig, once you have the tool for it; with the axe, chop logs at the chopping block |
 | `L` | torch, once you have one |
 | `Q` | drink from the full bottle |
-| `F` | break open a coconut with the pickaxe and eat it |
+| `F` | break open a coconut with the pickaxe and eat it; at a burning fire, grill a corn cob and eat it |
 | `W` / `S` at a coconut palm | climb up and down; `Space` lets go |
 | `Esc` | pause menu: resume, options, main menu, return to the start, new game, quit |
 | `F11` | fullscreen on or off |
@@ -76,6 +76,12 @@ hotkeys, AI panel) is not available while playing.
 **Story:** you wash ashore in the morning and must light the lighthouse for a
 ship that passes at dusk. This page does not give away how.
 
+**Staying alive:** the water of your well lies too deep to reach by hand, so the
+bottle needs a rope. Besides the coconuts, you can chop logs with the axe at the
+chopping block, lay and light a fire with them (it takes a torch to light it; one
+laying burns six minutes) and grill the corn that grows by the cottage. None of
+this is required for the story, but it feeds you.
+
 The day starts at 07:00 and one game minute passes every three seconds. After
 about half an hour it reaches dusk (17:45) and holds there until the great lamp
 is lit; then night falls. If you reach the lamp early, you can rest until dusk.
@@ -84,7 +90,7 @@ is lit; then night falls. If you reach the lamp early, you can rest until dusk.
 
 | What | Where |
 |---|---|
-| progress, inventory, position, time of day | `scenery/<name>/saves/slot1/save.json` |
+| progress, inventory, position, time of day, logs and how long the fire burns | `scenery/<name>/saves/slot1/save.json` |
 | dug and painted voxels | `scenery/<name>/saves/slot1/edits.vxw` |
 | display settings | `scenery/<name>/saves/settings.json` |
 
@@ -109,7 +115,9 @@ stops with a message naming the broken entry.
 | `player` | optional overrides: `height`, `radius`, `eye`, `walkSpeed`, `runSpeed`, `jumpSpeed`, `gravity`, `stepHeight`, `waterLevel` |
 | `needs` | `thirstMinutes` (18), `hungerMinutes` (25), `refillMinutes` (20): real minutes of play until a meter is empty, at first and after a drink or meal. Without the block there are no meters. An empty meter ends the game and sets the save aside. `thirstVoice`, `hungerVoice` are spoken with the warnings |
 | `quarry` | `mats` (terrain materials), `strikes` (per stone), `need`: with the `pick` ability, blows on those materials give stones |
-| `well` | `ground`, `sand` (materials), `radius` (inside the wall), `stone` (its material), `waterLevel`, `rings`: a hole dug on `ground` until water shows becomes the well; each ring costs an equal share of the quarry's `need`; `voice` is spoken when it is finished |
+| `well` | `ground`, `sand` (materials), `radius` (inside the wall), `stone` (its material), `waterLevel`, `rings`: a hole dug on `ground` until water shows becomes the well; each ring costs an equal share of the quarry's `need`; `voice` is spoken when it is finished. `needs` (flags, e.g. `item:rope`), `missing`, `missingVoice`: what the finished well still asks for before the bottle can be filled, and what is said while it is missing |
+| `chop` | `ability` (granted by an item, default `chop`), `strikes` (per log), `need` (most logs carried), `blocks[]` (`pos`, `radius`): with the ability, blows at a block give logs; the wood is only counted, nothing is cut out of the world |
+| `fire` | `pos`, `radius` (how near counts as at the fire), `logs` (laid at once), `burnMinutes` (real minutes one laying burns), `needs` (flags to light it, e.g. `item:torch`), `missing` (text), `region`: the flames are a region of the scenery, painted lit while the fire burns and back when it is out, so they glow and give light like a lamp. Authored by `tools/isle_campfire.py` |
 | `climbables[]` | `base` (foot), `height`, `radius`: trunks that can be climbed |
 | `table`, `barrel` | `pos`, `radius`: the kitchen's table (eat and drink) and water barrel (keeps one bottleful) |
 | `reach` | how far the player can use and dig (m) |
@@ -117,7 +125,7 @@ stops with a message naming the broken entry.
 | `surfaces[]` | per material id: `name` (counted when dug), `sound` (`sand`, `grass`, `wood`, `stone`), `diggable` |
 | `props[]` | `id`, `file` (a micro `.vxw` in the scenery), `pos` (centre of the base), `yaw`, `tilt` (about X), `scale`. Props exist only in the game, not in `world.json` |
 | `machines[]` | `layer` (a micro layer of `world.json`), `runsWhen` (flag), `brokenFile`: until the flag holds, the broken file stands in its place, still |
-| `items[]` | `id`, `prop`, `name`, `prompt`, `message`, `voice`, `grants` (`dig`, `compass`, `torch`, `pick`), `buried` (can only be taken once it is dug out), `meal` (opened with the pickaxe and eaten; back after `refillMinutes`), `effects` |
+| `items[]` | `id`, `prop`, `name`, `prompt`, `message`, `voice`, `grants` (`dig`, `compass`, `torch`, `pick`), `buried` (can only be taken once it is dug out), `meal` (opened with the pickaxe and eaten; back after `refillMinutes`), `cook` (a meal that is grilled at a burning fire instead, F; needs `meal` and a `fire` block), `eat` (text shown when eaten), `effects` |
 | `interactables[]` | `id`, `pos`, `radius`, `prompt`, `needs` (flags), `missing` (text), `missingVoice`, `dusk` (only at the clock's `stop`; earlier, the player is offered a rest), `effects` |
 | `audio` | sounds, music, speech and placed sounds; see [Sound](#sound) |
 | `regions[]` | `id`, `min`, `max`, `lit`, `unlit`: a new game paints `lit` voxels in the box to `unlit`; the `light` effect paints every `unlit` voxel in the box to `lit` |
@@ -125,7 +133,10 @@ stops with a message naming the broken entry.
 | `objectives[]` | `text`, `until` (flag), optional `marker` for the compass |
 
 Flags: `item:<id>` is set by picking an item up, `done:<id>` by finishing an
-interaction, `won` by the `win` effect. Each effect is a one-key object:
+interaction, `won` by the `win` effect. The survival rules set `done:wellsite`,
+`done:well`, `done:drink`, `done:stones`, `done:picked`, `done:eat`, `done:wood`
+(the first log) and `done:fire` (the first fire), and `fire:lit` while a fire
+burns (an emitter may wait for it). Each effect is a one-key object:
 
 | Effect | Value |
 |---|---|
@@ -161,11 +172,11 @@ These are scenery features, visible in the editor too.
   small rigid walker), `spin ax ay az degreesPerSecond`, or
   `soar radius speed startDegrees` (circles in the air, flapping now and then;
   the model faces `+Z` with its wings along `X`).
-- At most 128 micro objects can be visible, counting those of `world.json` and
+- At most 160 micro objects can be visible, counting those of `world.json` and
   the game's props.
 
 LighthouseIsle's own micro objects are written by `tools/isle_micro.py`
-(animals, wind wheel, cog) and `tools/isle_prop_colors.py` (prop colours); its
+(animals, wind wheel, cog, and the rope, axe, chopping block and corn) and `tools/isle_prop_colors.py` (prop colours); the fire pit by `tools/isle_campfire.py`; its
 lighthouse and windmill by `tools/isle_nature.py`; the rucksack by
 `tools/isle_backpack.py`; one building, its parts and its textures by
 `tools/isle_genhouse.py`.
@@ -198,11 +209,11 @@ float stereo at 44.1 kHz.
 
 | Key | Meaning |
 |---|---|
-| `sounds` | name to a list of files (variants, one picked each time). A name without files keeps the synthesised sound |
+| `sounds` | name to a list of files (variants, one picked each time). A name without files keeps the synthesised sound (`chop` and the looping `crackle` of the fire are synthesised only) |
 | `music` | `title`, `explore`, `win`: pieces that cross-fade with the screen and the quest |
 | `voices` | line id to file; used by the `voice` effect, an item's `voice` and an interaction's `missingVoice` |
 | `intro` | the line read with the intro panel |
-| `emitters[]` | a placed sound: `sound`, either `layer` (a micro layer; the sound follows it) or `pos`, `loop: true` or `every: [min, max]` seconds, `near` / `far` (full volume / silent, metres), `gain`, `when` (flag) |
+| `emitters[]` | a placed sound: `sound`, either `layer` (a micro layer; the sound follows it) or `pos`, `loop: true` or `every: [min, max]` seconds, `near` / `far` (full volume / silent, metres), `gain`, `when` (flag, e.g. `fire:lit`) |
 
 Files are paths inside the scenery folder (WAV, FLAC or MP3). The effects and
 music are rebuilt from their sources with `tools/make_sounds.py`; the spoken

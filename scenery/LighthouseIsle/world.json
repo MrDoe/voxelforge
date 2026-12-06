@@ -114,6 +114,20 @@
    "enabled": true
   },
   {
+   "file": "isle_campfire.vxw",
+   "role": "object",
+   "name": "isle_campfire",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": 0.0,
+   "rotX": 0.0,
+   "rotZ": 0.0,
+   "enabled": true
+  },
+  {
    "file": "landscape.vxw",
    "role": "landscape",
    "name": "landscape",

@@ -30,6 +30,34 @@ climb down 2.4
 wait 0.5
 expect height 0.2 1.4
 
+# camp: the axe in view, chop at the block, light a fire with the torch and grill a cob
+# (carry: take it at once; a real pickup reloads every micro object)
+teleport -14.5 0.7 -18.9
+lookat -14.5 0.6 -19.9
+expect prompt axe
+carry axe
+expect flag item:axe
+teleport -15.6 0.7 -18.4
+lookat -15.6 0.75 -19.4
+dig 3
+expect wood 1
+carry torch
+wood 3
+teleport -14.6 0.7 -14.9
+lookat -14.6 0.7 -16.4
+expect fire off
+use
+wait 0.3
+expect fire on
+expect wood 0
+carry corn_a
+expect flag item:corn_a
+needs 1.0 0.3
+teleport -14.6 0.7 -14.9
+meal
+wait 0.2
+expect flag done:eat
+
 pause
 menu options
 expect resolution 1.00

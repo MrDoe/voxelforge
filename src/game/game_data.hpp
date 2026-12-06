@@ -79,6 +79,24 @@ struct WellDef {
     float waterLevel = -0.9f;
     int rings = 4;
     std::string voice; // spoken when the wall stands
+    // What the finished well still asks for before it gives water (flags, e.g.
+    // "item:rope"), and what the player is told while one is missing.
+    std::vector<std::string> needs;
+    std::string missing;
+    std::string missingVoice;
+};
+
+// The fire the player lays from logs and keeps burning. Its flames are a region
+// of the scenery (painted lit while it burns), so they give light like a lamp.
+struct FireDef {
+    bool enabled = false;
+    glm::vec3 pos { 0.f };         // the pit
+    float radius = 1.1f;           // how near to it counts as at the fire (m)
+    int logs = 3;                  // laid at once
+    float burnMinutes = 6.f;       // real minutes one laying burns
+    std::vector<std::string> needs; // flags to light it, e.g. "item:torch"
+    std::string missing;           // said when one is missing
+    std::string region;            // RegionDef of the flames: lit while it burns
 };
 
 // A place that can be used again and again (the kitchen's table and barrel).
@@ -88,6 +106,15 @@ struct SpotDef {
     float radius = 0.4f;
 };
 
+// Wood the axe chops loose at a chopping block (hold the left mouse button).
+struct ChopDef {
+    bool enabled = false;
+    std::string ability = "chop"; // granted by an item
+    int strikes = 3;              // blows per log
+    int need = 9;                 // no more can be carried
+    std::vector<SpotDef> blocks;
+};
+
 struct ItemDef {
     std::string id, name, prop, prompt, message;
     std::vector<std::string> grants; // abilities: "dig", "compass", "torch"
@@ -95,6 +122,8 @@ struct ItemDef {
     bool buried = false; // may only be taken once it is dug out
     std::string note;    // text to read in a panel once taken
     bool meal = false;   // opened with the pickaxe and eaten; hangs again later
+    bool cook = false;   // a meal that is grilled at a burning fire instead
+    std::string eatMessage; // shown when it is eaten
 };
 
 // A sound with a place in the world: either a micro layer that carries it (an
@@ -171,6 +200,8 @@ struct GameData {
     NeedsDef needs;
     QuarryDef quarry;
     WellDef well;
+    ChopDef chop;
+    FireDef fire;
     std::vector<Climbable> climbables;
     SpotDef table, barrel;
     std::vector<ItemDef> items;

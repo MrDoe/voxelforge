@@ -418,15 +418,16 @@ TEST_CASE("quarry: other ground gives nothing, and stones survive a save")
 
 TEST_CASE("bottle: filling needs the bottle and a finished well; drinking empties it")
 {
+    const GameData d; // a well that asks for nothing more
     GameState s;
     s.thirst = 0.3f;
-    CHECK_FALSE(s.fillBottle());          // no bottle, no well
+    CHECK_FALSE(s.fillBottle(d));         // no bottle, no well
     s.flags.insert("item:bottle");
-    CHECK_FALSE(s.fillBottle());          // no well yet
+    CHECK_FALSE(s.fillBottle(d));         // no well yet
     s.flags.insert("done:well");
     CHECK_FALSE(s.drinkBottle());         // nothing in it
-    CHECK(s.fillBottle());
-    CHECK_FALSE(s.fillBottle());          // already full
+    CHECK(s.fillBottle(d));
+    CHECK_FALSE(s.fillBottle(d));         // already full
     GameState t;
     REQUIRE(t.fromJson(s.toJson()));
     CHECK(t.bottleFull);
@@ -434,6 +435,121 @@ TEST_CASE("bottle: filling needs the bottle and a finished well; drinking emptie
     CHECK_FALSE(s.bottleFull);
     CHECK(s.thirst == 1.f);
     CHECK(s.has("done:drink"));
+}
+
+namespace {
+GameData campQuest()
+{
+    GameData d;
+    std::string err;
+    const bool ok = vf::game::parseGameData(R"({
+      "spawn": { "pos": [0,0,0] }, "needs": {},
+      "well": { "needs": ["item:rope"], "missing": "No rope." },
+      "chop": { "strikes": 2, "need": 4, "blocks": [ { "pos": [1,0,0], "radius": 0.5 } ] },
+      "fire": { "pos": [2,0,0], "logs": 2, "burnMinutes": 1, "needs": ["item:torch"],
+                "missing": "Nothing to light it with.", "region": "flames" },
+      "props": [ { "id": "p1", "file": "micro/a.vxw" }, { "id": "p2", "file": "micro/a.vxw" },
+                 { "id": "p3", "file": "micro/a.vxw" }, { "id": "p4", "file": "micro/a.vxw" },
+                 { "id": "p5", "file": "micro/a.vxw" } ],
+      "items": [
+        { "id": "rope", "prop": "p1" },
+        { "id": "axe", "prop": "p2", "grants": ["chop"] },
+        { "id": "torch", "prop": "p3", "grants": ["torch"] },
+        { "id": "corn", "prop": "p4", "meal": true, "cook": true, "eat": "Sweet." },
+        { "id": "coconut", "prop": "p5", "meal": true }
+      ],
+      "regions": [ { "id": "flames", "min": [0,0,0], "max": [1,1,1], "lit": 10, "unlit": 18 } ]
+    })", d, err);
+    REQUIRE_MESSAGE(ok, err);
+    return d;
+}
+} // namespace
+
+TEST_CASE("well: a finished well gives no water until its rope is found")
+{
+    const GameData d = campQuest();
+    GameState s;
+    s.flags.insert("item:bottle");
+    s.flags.insert("done:well");
+    CHECK_FALSE(s.wellReady(d));
+    CHECK_FALSE(s.fillBottle(d));
+    CHECK_FALSE(s.bottleFull);
+    std::vector<Effect> fx;
+    REQUIRE(s.collect(d, "rope", fx));
+    CHECK(s.wellReady(d));
+    CHECK(s.fillBottle(d));
+}
+
+TEST_CASE("chop: the axe is needed, every second blow drops a log, and no more than the cap")
+{
+    const GameData d = campQuest();
+    GameState s;
+    CHECK_FALSE(s.chopLog(d.chop)); // no axe
+    CHECK(s.wood == 0);
+    std::vector<Effect> fx;
+    REQUIRE(s.collect(d, "axe", fx));
+    CHECK_FALSE(s.chopLog(d.chop));
+    CHECK(s.chopLog(d.chop));
+    CHECK(s.wood == 1);
+    CHECK(s.has("done:wood"));
+    for (int i = 0; i < 20; ++i)
+        s.chopLog(d.chop);
+    CHECK(s.wood == 4);
+    GameState t;
+    REQUIRE(t.fromJson(s.toJson()));
+    CHECK(t.wood == 4);
+}
+
+TEST_CASE("fire: needs the torch and enough logs, burns for its time, then goes out")
+{
+    const GameData d = campQuest();
+    GameState s;
+    s.wood = 5;
+    CHECK(s.layFire(d.fire) == vf::game::FireResult::Missing); // no torch yet
+    CHECK(s.wood == 5);
+    s.flags.insert("item:torch");
+    s.wood = 1;
+    CHECK(s.layFire(d.fire) == vf::game::FireResult::NoWood);
+    s.wood = 5;
+    CHECK(s.layFire(d.fire) == vf::game::FireResult::Laid);
+    CHECK(s.wood == 3);
+    CHECK(s.fireBurns());
+    CHECK(s.has("fire:lit"));
+    CHECK(s.has("done:fire"));
+    CHECK(s.layFire(d.fire) == vf::game::FireResult::Laid); // more logs add burning time
+    CHECK(s.fireLeft == doctest::Approx(120.f));
+    GameState t;
+    REQUIRE(t.fromJson(s.toJson()));
+    CHECK(t.fireBurns());
+    CHECK(t.has("fire:lit"));
+    CHECK_FALSE(t.advanceFire(100.f));
+    CHECK(t.advanceFire(30.f)); // just went out
+    CHECK_FALSE(t.fireBurns());
+    CHECK_FALSE(t.has("fire:lit"));
+    CHECK(t.has("done:fire")); // the deed stays done
+    CHECK_FALSE(t.advanceFire(5.f));
+}
+
+TEST_CASE("corn: grilled only at a burning fire, without the pickaxe; coconuts need the pickaxe")
+{
+    const GameData d = campQuest();
+    GameState s;
+    std::vector<Effect> fx;
+    REQUIRE(s.collect(d, "corn", fx));
+    REQUIRE(s.collect(d, "coconut", fx));
+    s.hunger = 0.2f;
+    std::string eaten;
+    CHECK_FALSE(s.openMeal(d, true, &eaten)); // the fire is out, no pickaxe
+    s.fireLeft = 60.f;
+    CHECK_FALSE(s.openMeal(d, false, &eaten)); // burning, but too far from it
+    CHECK(s.openMeal(d, true, &eaten));
+    CHECK(eaten == "corn");
+    CHECK(s.hunger == 1.f);
+    CHECK(s.has("done:eat"));
+    CHECK_FALSE(s.openMeal(d, true, &eaten)); // the coconut still needs the pickaxe
+    s.abilities.insert("pick");
+    CHECK(s.openMeal(d, false, &eaten));
+    CHECK(eaten == "coconut");
 }
 
 TEST_CASE("coconut: picked, opened with the pickaxe and eaten; hangs again after 20 minutes")

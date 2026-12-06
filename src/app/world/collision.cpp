@@ -270,9 +270,9 @@ bool App::microFootprintBlocked(int index, glm::vec3 offset, int* why)
     // Any staged Move/Rotate preview switches the filter OFF, because
     // microFieldSolidAt then applies a transform this box does not model -
     // and a preview only exists during a drag, where the extra tests cost
-    // nothing that matters. Over 128 micro objects the filter also gives up
+    // nothing that matters. Over 160 micro objects the filter also gives up
     // (the sample array is fixed) rather than silently dropping one.
-    constexpr size_t kMaxCand = 128; // = the micro pass's world limit
+    constexpr size_t kMaxCand = 160; // = the micro pass's world limit
     size_t cand[kMaxCand];
     int candN = 0;
     const bool preview = m_moveStaged || m_moving || m_rotating ||

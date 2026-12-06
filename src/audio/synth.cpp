@@ -198,16 +198,44 @@ std::vector<float> gull()
     return finish(std::move(v), 0.28f);
 }
 
+// A wood fire: a low rumble of flame and sparse sharp pops, seamless as a loop.
+std::vector<float> crackle()
+{
+    std::vector<float> v = buffer(3.f);
+    Noise n { 5u };
+    LowPass rumble(420.f), air(1800.f);
+    for (size_t i = 0; i < v.size(); ++i)
+        v[i] = 0.35f * rumble(n()) + 0.06f * air(n());
+    Noise when { 313u };
+    // pops: a few ms of bright noise at random moments, away from the loop's seam
+    for (int k = 0; k < 26; ++k) {
+        const float start = 0.08f + 2.8f * (when() * 0.5f + 0.5f);
+        const float loud = 0.35f + 0.65f * (when() * 0.5f + 0.5f);
+        LowPass bright(4200.f);
+        const size_t from = size_t(start * float(kSampleRate));
+        for (size_t i = 0; i < size_t(0.012f * float(kSampleRate)) && from + i < v.size(); ++i) {
+            const float t = timeOf(i);
+            v[from + i] += loud * bright(n()) * std::exp(-t / 0.003f);
+        }
+    }
+    for (size_t i = 0; i < v.size(); ++i) { // a fade at both ends makes it loop cleanly
+        const float edge = std::min(1.f, std::min(timeOf(i), timeOf(v.size() - 1 - i)) / 0.05f);
+        v[i] *= edge;
+    }
+    return finish(std::move(v), 0.5f, false);
+}
+
 } // namespace
 
 std::vector<std::string> soundNames()
 {
     return { "step_sand", "step_grass", "step_wood", "step_stone", "step_water",
              "jump",      "land",       "pickup",    "dig",        "radio",
-             "generator", "horn",       "waves",     "click",      "gull" };
+             "generator", "horn",       "waves",     "click",      "gull",
+             "chop",      "crackle" };
 }
 
-bool isLoop(const std::string& name) { return name == "waves"; }
+bool isLoop(const std::string& name) { return name == "waves" || name == "crackle"; }
 
 std::vector<float> synthSound(const std::string& name)
 {
@@ -242,6 +270,10 @@ std::vector<float> synthSound(const std::string& name)
         return horn();
     if (name == "waves")
         return waves();
+    if (name == "chop")
+        return hit(0.28f, 97u, 1100.f, 80.f, 0.002f, 0.055f, 150.f, 0.9f, 0.6f);
+    if (name == "crackle")
+        return crackle();
     return {};
 }
 

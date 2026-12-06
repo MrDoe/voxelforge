@@ -17,6 +17,7 @@
 namespace vf::game {
 
 enum class BarrelUse { Nothing, Stored, Taken };
+enum class FireResult { Missing, NoWood, Laid };
 enum class InteractResult { Unknown, Missing, AlreadyDone, Done, TooEarly };
 // Outdated: a readable save from an earlier version of the game.
 enum class LoadResult { None, Loaded, Corrupt, Outdated };
@@ -37,6 +38,9 @@ struct GameState {
     bool watered = false, fed = false;  // had a drink / a meal
     int stones = 0;                     // carried, for the well
     int strikes = 0;                    // on the stone being worked loose
+    int wood = 0;                       // logs carried, for the fire
+    int chops = 0;                      // blows on the log being chopped
+    float fireLeft = 0.f;               // seconds the fire still burns; 0 = out
     // the well: where it is (game/well.hpp WellSite) and how far it is built
     bool hasWell = false;
     glm::ivec3 wellCentre { 0 };
@@ -77,13 +81,25 @@ struct GameState {
     // One blow of the pickaxe on ground of material `mat`. True when it brings
     // a stone loose.
     bool strikeRock(const QuarryDef& quarry, int mat);
+    // One blow of the axe at a chopping block. True when a log falls.
+    bool chopLog(const ChopDef& chop);
+    // Lay logs on the fire (lighting it, if it is out). Missing = a needed flag
+    // is not set (the torch); NoWood = too few logs.
+    FireResult layFire(const FireDef& fire);
+    bool fireBurns() const { return fireLeft > 0.f; }
+    // Let `seconds` of play pass at the fire. True when it has just gone out.
+    bool advanceFire(float seconds);
     // Is the item gone from its place: carried, used, or eaten and not back yet?
     bool taken(const ItemDef& item) const;
-    // Break open the first meal carried (needs the "pick" ability) and eat it.
-    bool openMeal(const GameData& d);
-    // Fill the bottle at the finished well; false without bottle or well, or
-    // when it is full already.
-    bool fillBottle();
+    // Eat the first meal carried that can be eaten now: a coconut is broken
+    // open with the pickaxe (ability "pick"), a "cook" meal is grilled when the
+    // player stands at a burning fire. `eaten` receives its id.
+    bool openMeal(const GameData& d, bool atFire = false, std::string* eaten = nullptr);
+    // What the finished well still lacks to give water (empty when nothing).
+    bool wellReady(const GameData& d) const;
+    // Fill the bottle at the finished well; false without bottle or well, when
+    // something the well asks for is missing, or when it is full already.
+    bool fillBottle(const GameData& d);
     // At the barrel: pour a full bottle in, or fill an empty one from it.
     BarrelUse useBarrel();
     // Drink the bottle empty; false when there is nothing in it.

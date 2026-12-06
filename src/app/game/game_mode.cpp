@@ -46,6 +46,14 @@ float rayBox(glm::vec3 ro, glm::vec3 rd, glm::vec3 lo, glm::vec3 hi)
     return std::max(enter, 0.0f);
 }
 
+// Is the sphere of `radius` about `at` under the view ray, within `reach`?
+bool spotInView(glm::vec3 at, float radius, glm::vec3 ro, glm::vec3 rd, float reach)
+{
+    const glm::vec3 to = at - ro;
+    const float t = glm::dot(to, rd);
+    return t > 0.f && glm::length(to) <= reach && glm::length(to - rd * t) <= radius;
+}
+
 } // namespace
 
 bool App::initGame()
@@ -555,19 +563,100 @@ void App::gameFindSpot(glm::vec3 ro, glm::vec3 rd)
         bool meal = false;
         for (const std::string& id : g.state.inventory)
             if (const vf::game::ItemDef* item = g.data.item(id))
-                meal |= item->meal;
+                meal |= item->meal && !item->cook;
         if (meal && g.state.can("pick"))
             g.prompt = "Break open the coconut and eat";
         else if (g.state.bottleFull)
             g.prompt = "Sit and drink";
         g.targetSpot = g.prompt.empty() ? 0 : 1;
+    } else if (const vf::game::FireDef& fire = g.data.fire;
+               fire.enabled && spotInView(fire.pos, fire.radius, ro, rd, g.data.reach + 0.8f)) {
+        const std::string logs = std::to_string(fire.logs);
+        if (g.state.wood >= fire.logs) {
+            g.prompt = g.state.fireBurns() ? "Put logs on the fire" : "Light the fire";
+            g.targetSpot = 3;
+        } else if (g.state.fireBurns()) {
+            g.hint = "The fire burns. Corn can be grilled over it (F).";
+        } else {
+            g.hint = "A fire pit. It takes " + logs + " logs (you carry " +
+                     std::to_string(g.state.wood) + ").";
+        }
+    } else if (g.data.chop.enabled) {
+        for (const vf::game::SpotDef& b : g.data.chop.blocks)
+            if (spotInView(b.pos, b.radius, ro, rd, g.data.reach)) {
+                g.hint = g.state.can(g.data.chop.ability)
+                             ? "Hold the left mouse button to chop wood (" +
+                                   std::to_string(g.state.wood) + " / " +
+                                   std::to_string(g.data.chop.need) + ")."
+                             : "A chopping block. You would need an axe.";
+                break;
+            }
     }
+}
+
+// The fire's flames follow its state: lit voxels while it burns, charcoal after.
+void App::gameSetFire(bool lit)
+{
+    GameRuntime& g = m_game;
+    const std::string& region = g.data.fire.region;
+    if (region.empty())
+        return;
+    if (lit)
+        g.state.litRegions.insert(region);
+    else
+        g.state.litRegions.erase(region);
+    gamePaintRegion(region, lit);
+    vkDeviceWaitIdle(m_ctx.device());
+    uploadLightSources(); // the flames are a light now (or no longer)
+}
+
+// A blow at the chopping block under the crosshair. False when none is there.
+bool App::gameChop(glm::vec3 ro, glm::vec3 rd)
+{
+    GameRuntime& g = m_game;
+    const vf::game::ChopDef& chop = g.data.chop;
+    if (!chop.enabled || !g.state.can(chop.ability))
+        return false;
+    const bool onBlock = std::any_of(chop.blocks.begin(), chop.blocks.end(),
+                                     [&](const vf::game::SpotDef& b) {
+                                         return spotInView(b.pos, b.radius, ro, rd, g.data.reach);
+                                     });
+    if (!onBlock)
+        return false;
+    if (g.state.wood >= chop.need) {
+        gameMessage("You carry all the wood you can.");
+        return true;
+    }
+    g.audio.play("chop");
+    if (g.state.chopLog(chop)) {
+        g.audio.play("pickup");
+        gameMessage("A log falls apart (" + std::to_string(g.state.wood) + " of " +
+                    std::to_string(chop.need) + ").");
+        gameSave();
+    }
+    return true;
 }
 
 void App::gameUseSpot()
 {
     GameRuntime& g = m_game;
-    if (g.targetSpot == 2) {
+    if (g.targetSpot == 3) {
+        const vf::game::FireDef& fire = g.data.fire;
+        const bool burning = g.state.fireBurns();
+        switch (g.state.layFire(fire)) {
+        case vf::game::FireResult::Missing:
+            g.audio.play("click");
+            gameMessage(fire.missing);
+            return;
+        case vf::game::FireResult::NoWood: return;
+        case vf::game::FireResult::Laid: break;
+        }
+        if (!burning)
+            gameSetFire(true);
+        g.audio.play("pickup");
+        gameMessage(burning ? "You put more logs on the fire."
+                            : "The logs catch. A fire crackles in the pit.");
+    } else if (g.targetSpot == 2) {
         const vf::game::BarrelUse used = g.state.useBarrel();
         if (used == vf::game::BarrelUse::Nothing)
             return;
@@ -627,9 +716,18 @@ void App::gameBuildWell()
     GameRuntime& g = m_game;
     const vf::game::WellDef& def = g.data.well;
     if (g.state.wellRings >= def.rings) {
-        if (g.state.fillBottle()) {
+        if (!g.state.wellReady(g.data)) { // the well asks for more (a rope)
+            g.audio.play("click");
+            gameMessage(def.missing);
+            if (!def.missingVoice.empty() && !g.audio.mixer()->queued("voice:" + def.missingVoice)) {
+                g.audio.mixer()->hush();
+                gameSpeak(def.missingVoice);
+            }
+            return;
+        }
+        if (g.state.fillBottle(g.data)) {
             g.audio.play("pickup");
-            gameMessage("The bottle is full. Press Q to drink.");
+            gameMessage("You lower the bottle on the rope. It comes up full. Press Q to drink.");
             gameSave();
         }
         return;
@@ -817,6 +915,8 @@ void App::gameDig()
     const vf::voxel::PickHit hit = vf::voxel::rayPickStore(
         m_layers.store(), m_camera.pos, m_camera.forward(), g.data.reach);
     const bool inReach = hit.hit && hit.dist <= g.data.reach;
+    if (gameChop(m_camera.pos, m_camera.forward()))
+        return;
     // the pickaxe takes the volcano's rock; the spade everything it can
     if (inReach && g.state.can("pick")) {
         const vf::game::DigCell at = gameCellQuery()(hit.voxel.x, hit.voxel.y, hit.voxel.z);
@@ -1130,6 +1230,10 @@ void App::gameAdvanceNeeds(float dt)
             gameSpeak(e.arg);
         else
             gameMessage(e.arg);
+    if (g.state.advanceFire(dt)) {
+        gameSetFire(false);
+        gameMessage("The fire has burnt down to embers.");
+    }
     if (!g.state.dead())
         return;
     g.screen = GameScreen::GameOver;
@@ -1391,9 +1495,13 @@ void App::updateGame(float dt)
             gameMessage("Cool, fresh water.");
             gameSave();
         }
-        if (mealEdge && !g.player.onTrunk && g.state.openMeal(g.data)) {
-            g.audio.play("step_stone");
-            gameMessage("You split the coconut with the pickaxe and eat it.");
+        std::string eaten;
+        const vf::game::FireDef& fire = g.data.fire;
+        const bool atFire = fire.enabled && glm::distance(g.player.pos, fire.pos) <= fire.radius + 1.2f;
+        if (mealEdge && !g.player.onTrunk && g.state.openMeal(g.data, atFire, &eaten)) {
+            const vf::game::ItemDef* item = g.data.item(eaten);
+            g.audio.play(item && item->cook ? "pickup" : "step_stone");
+            gameMessage(item && !item->eatMessage.empty() ? item->eatMessage : "You eat it.");
             gameSave();
         }
         if (torchEdge && g.state.can("torch")) {
