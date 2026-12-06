@@ -63,7 +63,7 @@ const float kWaterLevel = -0.9;
 float foliageCardSunVis(vec3 ro, vec3 rd)
 {
     float t = 0.08;
-    for (int i = 0; i < 16; ++i) {
+    for (int i = 0; i < 32; ++i) {
         const vec3 sp = ro + rd * t;
         const float sHf = sp.y - heightAt(sp.xz);
         if (sHf < -0.04)
@@ -71,8 +71,12 @@ float foliageCardSunVis(vec3 ro, vec3 rd)
         const float sObj = objDist(sp);
         if (sObj < 1.2474 && sObj < -0.05)
             return 0.22;
-        t += clamp(max(min(sHf, sObj), pc.b.y * 0.35) * 0.85, 0.05, 1.2);
-        if (t > 20.0)
+        // The step grows with the distance: with the sun low the ray skims the
+        // ground, where the distance to it stays tiny, and 16 short steps ended
+        // a few metres out - long before the barn or the trees that shade the
+        // meadow in the morning and the evening.
+        t += clamp(max(min(sHf, sObj), max(pc.b.y * 0.35, 0.06 + 0.07 * t)) * 0.85, 0.05, 2.0);
+        if (t > 30.0)
             break;
     }
     return 1.0;

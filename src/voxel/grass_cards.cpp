@@ -11,6 +11,29 @@
 namespace vf::voxel {
 namespace {
 
+// The meadow is not one meadow. Over tens of metres the isle changes from a dry
+// pasture to a flower meadow, a clover lawn and a stand of tall lush grass; each
+// has its own mix of the plants on the sheets and of the original grass, its own
+// heights and its own colour.
+struct Biome {
+    float sheetDensity;   // how many of the sheets' clumps stand here
+    float oldShare;       // how much of the ground between them the original grass fills
+    float oldLen;         // the original grass's height, against its usual
+    float plant[8];       // the weights of kPlants (grass tuft, clover, weed, fern, tall fine grass,
+                          // short fine grass, daisies, purple clover and pink spikes)
+    float tint[3];        // the colour of the blades
+};
+constexpr Biome kBiomes[4] = {
+    // dry pasture: straw, few flowers
+    { 0.40f, 1.00f, 0.85f, { 0.3f, 0.2f, 0.3f, 0.1f, 0.6f, 0.9f, 0.5f, 0.4f }, { 1.28f, 1.00f, 0.62f } },
+    // flower meadow: what the meadow sheets were made for
+    { 1.00f, 0.75f, 1.00f, { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f }, { 1.00f, 1.00f, 1.00f } },
+    // clover lawn: short, weeds and clover, little else
+    { 1.00f, 0.30f, 0.55f, { 0.4f, 3.0f, 2.0f, 0.3f, 0.2f, 2.2f, 1.0f, 1.0f }, { 0.88f, 1.08f, 0.80f } },
+    // tall lush grass and ferns, the dark green of the wetter ground
+    { 0.80f, 0.95f, 1.15f, { 1.0f, 0.3f, 0.6f, 3.0f, 1.8f, 0.4f, 0.3f, 0.4f }, { 0.68f, 0.92f, 0.70f } },
+};
+
 // Per-candidate randomness. The old code drew one sequential mt19937 stream,
 // which made a card's position depend on every candidate before it — so a
 // partial rebuild could not reproduce the same cards without walking (and
@@ -43,6 +66,12 @@ float vnoise(float x, float z, float scale, uint32_t salt)
 }
 
 } // namespace
+
+int grassBiomeAt(float x, float z, int mat, float blur)
+{
+    const float bn = vnoise(x, z, 60.0f, 300u) + blur * 0.10f - (mat == 1 ? 0.10f : 0.0f);
+    return bn < 0.54f ? 0 : bn < 0.62f ? 1 : bn < 0.70f ? 2 : 3;
+}
 
 std::vector<GrassCard> buildGrassCards(const GrassCardLayerFn& layerForCard,
                                        float spacing, int perCell, const glm::vec4* region)
@@ -78,22 +107,35 @@ std::vector<GrassCard> buildGrassCards(const GrassCardLayerFn& layerForCard,
         if (layer < 0 || H < WATER_LEVEL + 0.02f)
             continue;
 
-        const bool sheet = layer == kMeadowSheetLayer;
+        bool sheet = layer == kMeadowSheetLayer;
+        int cardLayer = layer;
+        // Which meadow this is. The coastal grass (a sandy ground) leans dry; the
+        // card's own hash blurs the borders.
+        const Biome& bio = kBiomes[grassBiomeAt(x, z, mat, hash01(id, 16u) - 0.5f)];
         // The sheet's plants are whole clumps, not single blades: far fewer
         // of them, each large enough to show its photographed detail.
-        // Density drifts over tens of metres: thick stands, thin spots.
-        if (sheet && hash01(id, 11u) > 0.17f * (0.35f + 1.1f * vnoise(x, z, 9.0f, 90u)))
-            continue;
+        // Density drifts over tens of metres: thick stands, thin spots. Where
+        // no clump stands, the original grass cards fill the ground, more of
+        // them in some places than in others, so the meadow is the one we had
+        // with the flowers and weeds of the sheets in it.
+        if (sheet && hash01(id, 11u) > bio.sheetDensity * 0.17f *
+                                          (0.35f + 1.1f * vnoise(x, z, 9.0f, 90u))) {
+            if (hash01(id, 15u) >= bio.oldShare * 0.75f * (0.55f + 0.9f * vnoise(x, z, 14.0f, 77u)))
+                continue;
+            sheet = false;
+            cardLayer = kOldGrassLayer;
+        }
 
         const glm::vec2 g = hm.gradient(x, z);
         const glm::vec3 nrm = glm::normalize(glm::vec3(-g.x, 1.0f, -g.y));
         const float ang = hash01(id, 2u) * 6.2831853f;
         // Wide length/width ranges: a meadow has tall seed heads and short
         // cut blades side by side, not a uniform carpet.
-        float len = 0.24f + 0.78f * hash01(id, 3u) * hash01(id, 3u);
+        float len = (0.24f + 0.78f * hash01(id, 3u) * hash01(id, 3u)) *
+                    (sheet ? 1.0f : bio.oldLen);
         float wid = 0.018f + 0.050f * hash01(id, 4u);
         float lean = 0.05f + 0.28f * hash01(id, 5u);
-        float layerCode = float(layer);
+        float layerCode = float(cardLayer);
         if (sheet) {
             // One table for both sheets: plant, weight, height range (m). Cells
             // are square, so a card is as wide as it is tall.
@@ -118,7 +160,7 @@ std::vector<GrassCard> buildGrassCards(const GrassCardLayerFn& layerForCard,
                 const float n = vnoise(x, z, kPlants[i].patch, 100u + uint32_t(i));
                 const float m = (n - 0.3f) / 0.45f;               // 0 off the patch, 1 in it
                 const float patchy = 0.08f + 2.4f * std::clamp(m, 0.0f, 1.0f);
-                w[i] = kPlants[i].weight * (i == 0 ? 0.6f + 0.8f * n : patchy);
+                w[i] = kPlants[i].weight * bio.plant[i] * (i == 0 ? 0.6f + 0.8f * n : patchy);
                 total += w[i];
             }
             const float pick = hash01(id, 12u) * total;
@@ -145,9 +187,9 @@ std::vector<GrassCard> buildGrassCards(const GrassCardLayerFn& layerForCard,
         // Wide, independent per-channel spread: some clumps stay deep green,
         // others drift to dry gold/straw (the reference meadow is full of
         // sun-bleached blades). The same rule is data, not a material id.
-        c.tintMat = glm::vec4(0.55f + 1.15f * hash01(id, 7u),
-                              0.62f + 0.60f * hash01(id, 8u),
-                              0.35f + 0.75f * hash01(id, 9u), float(mat));
+        c.tintMat = glm::vec4(bio.tint[0] * (0.90f + 0.20f * hash01(id, 7u)),
+                              bio.tint[1] * (0.94f + 0.12f * hash01(id, 8u)),
+                              bio.tint[2] * (0.88f + 0.24f * hash01(id, 9u)), float(mat));
         out.push_back(c);
     }
     return out;

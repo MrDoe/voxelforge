@@ -395,7 +395,7 @@ add_executable(vf_tests tests/main.cpp
                         tests/test_game_state.cpp tests/test_game_dig.cpp
                         tests/test_game_audio.cpp tests/test_game_settings.cpp
                         tests/test_game_mixer.cpp
-                        tests/test_shader_rules.cpp tests/test_sun_sweep.cpp
+                        tests/test_shader_rules.cpp tests/test_sun_sweep.cpp tests/test_grass_cards.cpp
                         tests/test_occluder_bits.cpp tests/test_game_well.cpp)
 target_link_libraries(vf_tests PRIVATE vf_game vf_core vf_doctest)
 target_compile_definitions(vf_tests PRIVATE DOCTEST_CONFIG_NO_MULTITHREADING

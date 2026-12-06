@@ -28,6 +28,7 @@ layout(location = 1) in vec3 vN;
 layout(location = 2) in vec2 vUV;
 layout(location = 3) flat in vec4 vCard;  // layer, alpha, material id, tone
 layout(location = 4) flat in float vEnergy;
+layout(location = 5) flat in vec3 vTint;
 
 layout(location = 0) out vec4 oA;
 layout(location = 1) out vec4 oB;
@@ -50,7 +51,21 @@ void main()
         uv.y = 1.0 - uv.y;
         uv = (uv + vec2(mod(cell, 2.0), floor(cell * 0.5))) * 0.5;
     }
-    const vec4 tex = textureLod(uTexAtlas, vec3(uv, layer), 0.0);
+    vec4 tex = textureLod(uTexAtlas, vec3(uv, layer), 0.0);
+    // The photographed blades are a few texels wide and read as haze from any
+    // distance: widen them by about a texel on each side. A transparent texel
+    // next to a blade takes the blade's colour (its own is the background's).
+    {
+        const float texel = 1.0 / 512.0;
+        const vec2 taps[4] = vec2[4](vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0));
+        vec4 best = tex;
+        for (int i = 0; i < 4; ++i) {
+            const vec4 s = textureLod(uTexAtlas, vec3(clamp(uv + taps[i] * texel, vec2(0.0), vec2(1.0)), layer), 0.0);
+            if (s.a * 0.9 > best.a)
+                best = vec4(s.rgb, s.a * 0.9);
+        }
+        tex = best;
+    }
     // pc.misc.z is tonemapLook in the shared push, which neither grass stage
     // reads; FurPass re-pushes just the grass draw with the opacity slider
     // there. Scaling here (rather than in the composite) makes every
@@ -92,7 +107,15 @@ void main()
     const float ao = mix(0.55, 1.05, vUV.y);
     // The photo carries its own colour; a per-card tone keeps clumps from
     // looking like clones. Material id feeds the composite's palette lookup.
-    const vec3 alb = tex.rgb * (0.92 + 0.36 * vCard.w); // barn look-match 2026-12-04
+    vec3 alb = tex.rgb * (0.92 + 0.36 * vCard.w); // barn look-match 2026-12-04
+    // The photos are vivid: a meadow in real light is greyer and yellower.
+    const float luma = dot(alb, vec3(0.2126, 0.7152, 0.0722));
+    alb = mix(vec3(luma), alb, 0.58) * vec3(0.84, 0.92, 0.76); // a little greyer, and greener than straw
+    // The original tuft is full of straw-coloured blades: in the noon sun the
+    // meadow read as a hay field. Pull it towards green (layer 57, grass_cards.hpp).
+    if (layer == 57.0)
+        alb *= vec3(0.80, 0.97, 0.72);
+    alb *= vTint; // dry pasture, clover lawn or lush grass (grass_cards.cpp kBiomes)
 
     oA = vec4(alpha, alpha * ndl, alpha * ao, alpha * vCard.z);
     oB = vec4(alpha * vWorld, 0.0);

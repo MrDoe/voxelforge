@@ -31,6 +31,7 @@ layout(location = 1) out vec3 vN;
 layout(location = 2) out vec2 vUV;
 layout(location = 3) flat out vec4 vCard; // layer, alpha, material id, tone
 layout(location = 4) flat out float vEnergy; // ink conservation on widen
+layout(location = 5) flat out vec3 vTint;    // the colour of the blades of this stretch of meadow
 
 const float kMinCardPx = 1.5;
 
@@ -109,6 +110,7 @@ void main()
     vN = n;
     vUV = vec2(us * 0.5 + 0.5, s);
     vCard = vec4(layer, alpha, tintM.w, seed);
+    vTint = tintM.xyz;
     vEnergy = energy;
 
     const vec3 rel = pos - pc.camPos.xyz;

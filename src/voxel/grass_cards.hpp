@@ -19,6 +19,9 @@ namespace vf::voxel {
 // tools/pack_plant_sheet.py): four plants in a 2x2 grid. A card standing on it
 // picks one plant and is sized for it; the choice rides in the fractional part
 // of GrassCard::rootLayer.w, (cell + 1) / 8, which grass.frag unpacks.
+// The original grass tuft card ("grass" in cards.json), which the meadow sheets
+// are mixed with: it fills the ground between the sheets' clumps.
+constexpr int kOldGrassLayer = 57;
 constexpr int kMeadowSheetLayer = 67;
 // Its companion, tools/pack_wild_sheet.py: tall grass, short grass, dandelions
 // and wildflowers. Cards on the meadow sheet's binding draw from both sheets;
@@ -28,7 +31,11 @@ constexpr int kWildSheetLayer = 68;
 // not one picture; the renderer mirrors cards on top of that.
 constexpr int kMeadowSheetLayerB = 69;
 constexpr int kWildSheetLayerB = 70;
-inline bool isPlantSheetCompanion(int layer) { return layer >= 68 && layer <= 70; }
+// the layers that ride along with the meadow sheet: the other sheets and the original grass
+inline bool isPlantSheetCompanion(int layer)
+{
+    return (layer >= 68 && layer <= 70) || layer == kOldGrassLayer;
+}
 
 // 64 B, four vec4s, matching the shader's gCards[] layout.
 struct alignas(16) GrassCard {
@@ -55,6 +62,9 @@ struct alignas(16) GrassCard {
 // heightmap — grass is a runtime property of the bound texture, like glow.
 using GrassCardLayerFn = std::function<int(float x, float z, int mat,
                                            float& outHeight, int& outMaterial)>;
+// Which kind of meadow grows at a place: 0 dry pasture, 1 flower meadow, 2 clover
+// lawn, 3 tall lush grass. `blur` (-0.05..0.05) roughens the borders.
+int grassBiomeAt(float x, float z, int mat, float blur);
 std::vector<GrassCard> buildGrassCards(const GrassCardLayerFn& layerForCard,
                                        float spacing = 0.15f, int perCell = 3,
                                        const glm::vec4* region = nullptr);
