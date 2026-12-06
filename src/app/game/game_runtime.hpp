@@ -112,6 +112,7 @@ struct GameRuntime {
     std::map<std::string, size_t> propWorld; // prop id -> micro world index
     std::vector<char> microIsHeld;           // per micro world
     float digCooldown = 0.f;
+    std::string bookSel; // the mission shown in the mission book
     float stepAccum = 0.f;    // metres walked since the last footstep
     float autosaveIn = 5.f;
     float time = 0.f;

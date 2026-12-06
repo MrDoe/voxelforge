@@ -132,113 +132,113 @@
   ],
   "items": [
     {
-      "id": "backpack", "prop": "backpack", "voice": "backpack", "name": "Backpack",
+      "id": "backpack", "icon": "spade", "prop": "backpack", "voice": "backpack", "name": "Backpack",
       "prompt": "Pick up your backpack",
       "grants": ["dig"], "tool": "dig", "toolName": "Spade", "held": "micro/isle_hold_spade.vxw",
       "message": "Your backpack washed ashore too. The folding spade is still strapped to it (hold the left mouse button to dig)."
     },
     {
-      "id": "compass", "prop": "compass", "voice": "compass", "name": "Compass",
+      "id": "compass", "icon": "compass", "prop": "compass", "voice": "compass", "name": "Compass",
       "prompt": "Take the compass",
       "grants": ["compass"],
       "message": "A brass compass. The gold mark at the top of the view points to your next goal."
     },
     {
-      "id": "torch", "prop": "torch", "voice": "torch", "name": "Torch",
+      "id": "torch", "icon": "torch", "prop": "torch", "voice": "torch", "name": "Torch",
       "prompt": "Take the torch",
       "grants": ["torch"], "held": "micro/isle_hold_torch.vxw",
       "message": "A torch with a little life left. Press L to light it."
     },
     {
-      "id": "gascan", "prop": "gascan", "voice": "gascan", "name": "Fuel can",
+      "id": "gascan", "icon": "can", "prop": "gascan", "voice": "gascan", "name": "Fuel can",
       "prompt": "Pull out the fuel can", "buried": true,
       "message": "Heavy and full: petrol for the great lamp's starter."
     },
     {
-      "id": "cog", "prop": "cog", "voice": "cog", "name": "Drive cog",
+      "id": "cog", "icon": "cog", "prop": "cog", "voice": "cog", "name": "Drive cog",
       "prompt": "Pick up the drive cog",
       "message": "A heavy iron cog, rusty but whole. It belongs in the dynamo's gearbox, in the generator house."
     },
     {
-      "id": "genkey", "prop": "genkey", "name": "Brass key",
+      "id": "genkey", "icon": "key", "prop": "genkey", "name": "Brass key",
       "prompt": "Take the brass key",
       "message": "A heavy brass key with a cogwheel for its bow. It opens the generator house beside the windmill.",
       "effects": [ { "sound": "key" }, { "voice": "genkey" } ]
     },
     {
-      "id": "pickaxe", "prop": "pickaxe", "voice": "pickaxe", "name": "Pickaxe",
+      "id": "pickaxe", "icon": "pickaxe", "prop": "pickaxe", "voice": "pickaxe", "name": "Pickaxe",
       "prompt": "Take the pickaxe",
       "grants": ["pick"], "tool": "pick", "toolName": "Pickaxe", "held": "micro/isle_hold_pick.vxw",
       "message": "A keeper's pickaxe. It digs into rock and breaks stones loose (hold the left mouse button; 1-9 or the wheel changes the tool in your hand)."
     },
     {
-      "id": "bottle", "prop": "bottle", "voice": "bottle", "name": "Bottle",
+      "id": "bottle", "icon": "bottle", "prop": "bottle", "voice": "bottle", "name": "Bottle",
       "prompt": "Take the bottle",
       "message": "An empty bottle with a cork. Lower it into a well on a rope, then drink with Q."
     },
     {
-      "id": "recipebook", "prop": "recipebook", "name": "The cook's recipe book",
+      "id": "recipebook", "icon": "book", "prop": "recipebook", "name": "The cook's recipe book",
       "prompt": "Open the recipe book",
       "message": "The cook's recipe book. A new mission is in your mission book (J).",
       "note": "Soup of the day. Two vegetables from the bed beside the house, a sprig of herbs, and a bottle of fresh water. Put it all in the pot over a good fire and let it simmer until the kitchen smells of summer. Eat it hot.   - the cook"
     },
     {
-      "id": "carrots_a", "prop": "carrots_a", "name": "Carrots", "ingredient": "vegetable", "growMinutes": 8,
+      "id": "carrots_a", "icon": "carrot", "prop": "carrots_a", "name": "Carrots", "ingredient": "vegetable", "growMinutes": 8,
       "prompt": "Pull the carrots", "message": "Fresh carrots."
     },
     {
-      "id": "carrots_b", "prop": "carrots_b", "name": "Carrots", "ingredient": "vegetable", "growMinutes": 8,
+      "id": "carrots_b", "icon": "carrot", "prop": "carrots_b", "name": "Carrots", "ingredient": "vegetable", "growMinutes": 8,
       "prompt": "Pull the carrots", "message": "Fresh carrots."
     },
     {
-      "id": "cabbage_a", "prop": "cabbage_a", "name": "Cabbage", "ingredient": "vegetable", "growMinutes": 8,
+      "id": "cabbage_a", "icon": "cabbage", "prop": "cabbage_a", "name": "Cabbage", "ingredient": "vegetable", "growMinutes": 8,
       "prompt": "Cut the cabbage", "message": "A firm green cabbage."
     },
     {
-      "id": "herbs_a", "prop": "herbs_a", "name": "Herbs", "ingredient": "herb", "growMinutes": 8,
+      "id": "herbs_a", "icon": "herb", "prop": "herbs_a", "name": "Herbs", "ingredient": "herb", "growMinutes": 8,
       "prompt": "Pick the herbs", "message": "A fragrant handful of herbs."
     },
     {
-      "id": "herbs_b", "prop": "herbs_b", "name": "Herbs", "ingredient": "herb", "growMinutes": 8,
+      "id": "herbs_b", "icon": "herb", "prop": "herbs_b", "name": "Herbs", "ingredient": "herb", "growMinutes": 8,
       "prompt": "Pick the herbs", "message": "A fragrant handful of herbs."
     },
     {
-      "id": "rope", "prop": "rope", "name": "Rope",
+      "id": "rope", "icon": "rope", "prop": "rope", "name": "Rope",
       "prompt": "Take the rope",
       "message": "A coil of stout hemp rope, left by the old boat. Long enough to lower a bottle down a well."
     },
     {
-      "id": "axe", "prop": "axe", "name": "Axe",
+      "id": "axe", "icon": "axe", "prop": "axe", "name": "Axe",
       "prompt": "Take the axe",
       "grants": ["chop"], "tool": "chop", "toolName": "Axe", "held": "micro/isle_hold_axe.vxw",
       "message": "A felling axe. Hold the left mouse button at the chopping block to split logs."
     },
     {
-      "id": "corn_a", "prop": "corn_a", "name": "Corn", "meal": true, "cook": true,
+      "id": "corn_a", "icon": "corn", "prop": "corn_a", "name": "Corn", "meal": true, "cook": true,
       "prompt": "Pick a corn cob",
       "message": "A ripe cob of corn. Grill it over a fire (F at the fire).",
       "eat": "You grill the corn over the fire and eat it, sweet and smoky."
     },
     {
-      "id": "corn_b", "prop": "corn_b", "name": "Corn", "meal": true, "cook": true,
+      "id": "corn_b", "icon": "corn", "prop": "corn_b", "name": "Corn", "meal": true, "cook": true,
       "prompt": "Pick a corn cob",
       "message": "A ripe cob of corn. Grill it over a fire (F at the fire).",
       "eat": "You grill the corn over the fire and eat it, sweet and smoky."
     },
     {
-      "id": "coconut_a", "prop": "coconut_a", "voice": "coconut", "name": "Coconut", "meal": true,
+      "id": "coconut_a", "icon": "coconut", "prop": "coconut_a", "voice": "coconut", "name": "Coconut", "meal": true,
       "prompt": "Pick a coconut",
       "message": "A heavy green coconut. Down on the ground, break it open with the pickaxe (F).",
       "eat": "You split the coconut with the pickaxe and eat it."
     },
     {
-      "id": "coconut_b", "prop": "coconut_b", "voice": "coconut", "name": "Coconut", "meal": true,
+      "id": "coconut_b", "icon": "coconut", "prop": "coconut_b", "voice": "coconut", "name": "Coconut", "meal": true,
       "prompt": "Pick a coconut",
       "message": "A heavy green coconut. Down on the ground, break it open with the pickaxe (F).",
       "eat": "You split the coconut with the pickaxe and eat it."
     },
     {
-      "id": "note", "prop": "note", "voice": "note", "name": "The keeper's note",
+      "id": "note", "icon": "note", "prop": "note", "voice": "note", "name": "The keeper's note",
       "prompt": "Read the note",
       "message": "The keeper's note: the drive cog lies above the north-east shore.",
       "note": "Whoever finds this: if the wind wheel stands still, that is my doing. The drive cog had cracked a tooth, so I took it out to file it where the evening light lasts longest, above the north-east shore. Then the storm broke and the sea came over the point. I ran for the boat and left the cog in the grass by the big tree there. Fit it back into the dynamo and the island has power again. The generator house is locked; I hid my spare key here in the bedroom.   - E., lighthouse keeper"

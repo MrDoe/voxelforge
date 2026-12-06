@@ -2,12 +2,16 @@
 // backends, the font atlas, and the linear sampler the HUD's live scene
 // thumbnail samples.
 #include "app/app.hpp"
+#include "app/game/game_ui.hpp"
+#include "core/paths.hpp"
 
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_vulkan.h>
 
 #include <spdlog/spdlog.h>
+
+#include <filesystem>
 
 namespace vf {
 namespace app {
@@ -142,6 +146,29 @@ void App::rebuildUiFont()
     ImFontConfig cfg;
     cfg.SizePixels = 13.0f * m_uiFontScale; // ImGui default pixel size
     io.Fonts->AddFontDefault(&cfg);
+    // The game's own type (assets/fonts, SIL OFL): a serif for the body and for titles,
+    // baked large and scaled down so the menus follow the screen size (game_ui.hpp).
+    {
+        namespace fs = std::filesystem;
+        const std::string dir = std::string(assetDir()) + "/fonts/";
+        static const ImWchar ranges[] = { 0x0020, 0x00FF, 0x2013, 0x2014, 0x2018, 0x201E, 0x2022, 0x2022,
+                                          0x2026, 0x2026, 0 };
+        ImFontConfig fc;
+        fc.OversampleH = 2;
+        fc.OversampleV = 2;
+        const auto load = [&](const char* file, float px) -> ImFont* {
+            std::error_code ec;
+            if (!fs::exists(dir + file, ec))
+                return nullptr;
+            return io.Fonts->AddFontFromFileTTF((dir + file).c_str(), px, &fc, ranges);
+        };
+        gameui::Fonts& f = gameui::fonts();
+        f.body = load("NotoSerif-Regular.ttf", gameui::kBodyPx);
+        f.bold = load("NotoSerif-Bold.ttf", gameui::kBodyPx);
+        f.title = load("NotoSerifDisplay-Bold.ttf", gameui::kTitlePx);
+        if (!f.body)
+            spdlog::warn("ui: the game fonts are missing from '{}'; the default font is used", dir);
+    }
     // Font doubles at scale 2.0, but doubling every padding/row as well
     // wastes the pane; scale widget metrics only half as much. The sidebar
     // rail/footer/pane width scales fully (see sidebar.cpp).

@@ -36,6 +36,15 @@ in fullscreen.
 | `F11` | fullscreen on or off |
 | `F12` | screenshot: a PNG in your pictures folder under `Voxelforge` (also works in the editor) |
 
+**The interface** is drawn in a dark-wood and parchment style with gold trim and serif type
+(Noto Serif, `assets/fonts`, SIL Open Font License): a quest scroll top left that shows the
+step of the mission you follow, the hour and the two needs top right (the needs also show a
+mark when they run low, not only a colour), the compass, a tool bar with the pictures of the
+tools, the torch and the bottle, prompts with a key cap, and message banners. The bag, the
+mission book and the pause, options and win screens use the same plaques and slots. Every size
+follows the screen height (one unit is 1/1080 of it), so the interface grows and shrinks with
+the window. Items name their picture with `icon` in `game.json` (see below).
+
 **Options** has three pages. Changes apply at once and are remembered.
 
 | Page | Contents |
@@ -139,7 +148,7 @@ stops with a message naming the broken entry.
 | `surfaces[]` | per material id: `name` (counted when dug), `sound` (`sand`, `grass`, `wood`, `stone`), `diggable` (the spade takes it), `hard` (rock: only the pickaxe takes it) |
 | `props[]` | `id`, `file` (a micro `.vxw` in the scenery), `pos` (centre of the base), `yaw`, `tilt` (about X), `scale`. Props exist only in the game, not in `world.json` |
 | `machines[]` | `layer` (a micro layer of `world.json`), `runsWhen` (flag), `brokenFile`: until the flag holds, the broken file stands in its place, still |
-| `items[]` | `id`, `prop`, `name`, `prompt`, `message`, `voice`, `grants` (`dig`, `compass`, `torch`, `pick`), `buried` (can only be taken once it is dug out), `meal` (opened with the pickaxe and eaten; back after `refillMinutes`), `tool` (the ability it grants that makes it a tool: `dig`, `pick`, `chop`), `toolName` (what the bag calls it), `held` (a micro file of the model in the hand; its grip is at the bottom, its haft along `+y`, its edge towards `+z`; see `tools/isle_micro.py`), `ingredient` (a kind of the recipe, e.g. `vegetable`; picked, carried, used up by cooking; the plant bears again after `growMinutes`), `cook` (a meal that is grilled at a burning fire instead, F; needs `meal` and a `fire` block), `eat` (text shown when eaten), `effects` |
+| `items[]` | `id`, `prop`, `name`, `prompt`, `message`, `voice`, `grants` (`dig`, `compass`, `torch`, `pick`), `buried` (can only be taken once it is dug out), `meal` (opened with the pickaxe and eaten; back after `refillMinutes`), `icon` (the picture in the bag and on the tool bar: `spade`, `pickaxe`, `axe`, `torch`, `bottle`, `rope`, `coconut`, `corn`, `carrot`, `cabbage`, `herb`, `book`, `key`, `compass`, `bag`, `note`, `cassette`, `can`, `cog`; without it a tool takes the picture of its kind), `tool` (the ability it grants that makes it a tool: `dig`, `pick`, `chop`), `toolName` (what the bag calls it), `held` (a micro file of the model in the hand; its grip is at the bottom, its haft along `+y`, its edge towards `+z`; see `tools/isle_micro.py`), `ingredient` (a kind of the recipe, e.g. `vegetable`; picked, carried, used up by cooking; the plant bears again after `growMinutes`), `cook` (a meal that is grilled at a burning fire instead, F; needs `meal` and a `fire` block), `eat` (text shown when eaten), `effects` |
 | `interactables[]` | `id`, `pos`, `radius`, `prompt`, `needs` (flags), `missing` (text), `missingVoice`, `dusk` (only at the clock's `stop`; earlier, the player is offered a rest), `effects` |
 | `audio` | sounds, music, speech and placed sounds; see [Sound](#sound) |
 | `regions[]` | `id`, `min`, `max`, `lit`, `unlit`: a new game paints `lit` voxels in the box to `unlit`; the `light` effect paints every `unlit` voxel in the box to `lit` |

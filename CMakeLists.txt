@@ -372,6 +372,7 @@ add_executable(voxelforge
     src/app/frame/profiler.cpp
     src/app/game/game_mode.cpp
     src/app/game/game_hud.cpp
+    src/app/game/game_ui.cpp
     src/app/game/game_script.cpp
     src/app/game/game_audio.cpp
     src/audio/audio_engine.cpp)

@@ -135,6 +135,10 @@ struct ItemDef {
     // bears again after `growMinutes` real minutes (0: the needs' refillMinutes).
     std::string ingredient;
     float growMinutes = 0.f;
+    // The picture in the bag and on the tool bar (spade, pickaxe, axe, torch, bottle, rope,
+    // coconut, corn, carrot, cabbage, herb, book, key, compass, bag, note, cassette, can, cog);
+    // empty: a tool takes the picture of its kind, anything else a gem.
+    std::string icon;
 };
 
 // A sound with a place in the world: either a micro layer that carries it (an

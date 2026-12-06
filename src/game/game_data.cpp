@@ -677,6 +677,7 @@ bool parseGameData(const std::string& src, GameData& out, std::string& err)
         i.note = text(o, "note");
         i.meal = flagOf(o, "meal", false);
         i.cook = flagOf(o, "cook", false);
+        i.icon = text(o, "icon");
         i.ingredient = text(o, "ingredient");
         i.growMinutes = number(o, "growMinutes", 0.f);
         i.tool = text(o, "tool");
