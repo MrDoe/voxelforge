@@ -154,6 +154,7 @@ private:
     VkDescriptorSet m_set = VK_NULL_HANDLE;
     VkPipeline m_drawPipe = VK_NULL_HANDLE; // the instanced card quads
     VkPipeline m_grassDrawPipe = VK_NULL_HANDLE; // ground foliage card quads
+    VkPipeline m_grassDepthPipe = VK_NULL_HANDLE; // their depth pre-pass: the nearest solid card
     // Tree leaf cards: drawn first, opaque and depth tested among themselves,
     // into the same targets, so that a crown shows its nearest leaves instead
     // of the average of all of them.

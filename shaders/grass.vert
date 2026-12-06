@@ -64,6 +64,8 @@ vec3 windBend(vec3 root, float len, float seed)
     return vec3(d.x, sqrt(1.0 - k * k) - 1.0, d.y) * len;
 }
 
+invariant gl_Position; // the depth pre-pass and the colour pass must agree to the bit
+
 void main()
 {
     const uint ci = uint(gl_InstanceIndex);

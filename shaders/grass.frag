@@ -30,6 +30,13 @@ layout(location = 3) flat in vec4 vCard;  // layer, alpha, material id, tone
 layout(location = 4) flat in float vEnergy;
 layout(location = 5) flat in vec3 vTint;
 
+// Specialisation constant: the depth PRE-pass of the same shader. The cards are accumulated
+// (summed and averaged in the composite), which mixes every card in a pixel, so a daisy in
+// front of a blade came out half blade and the shadow of a wall behind showed through the
+// grass. The pre-pass writes the depth of the nearest SOLID card only; the colour pass then
+// keeps just the fragments at or in front of it. Nearest wins, as it does for a plant.
+layout(constant_id = 0) const bool kDepthPass = false;
+
 layout(location = 0) out vec4 oA;
 layout(location = 1) out vec4 oB;
 layout(location = 2) out vec4 oC;
@@ -100,6 +107,12 @@ void main()
     const float sceneT = hasScene ? dot(gp.xyz - pc.camPos.xyz, rd) : 1e9;
     if (dot(vWorld - pc.camPos.xyz, rd) > sceneT + 0.02)
         discard;
+
+    if (kDepthPass) {
+        if (solid * rootFade < 0.6)
+            discard; // an edge or a gap: leave it to the colour pass
+        return;
+    }
 
     vec3 n = normalize(vN);
     if (dot(n, rd) > 0.0)

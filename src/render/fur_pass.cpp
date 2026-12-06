@@ -681,8 +681,13 @@ bool FurPass::init(const Context& ctx)
         }
     }
 
-    // ---- the ground foliage-card pipeline: same accumulators, grass shaders
-    {
+    // ---- the ground foliage-card pipelines: same accumulators, grass shaders. Two of them:
+    // the depth PRE-pass (the nearest solid card per pixel; no colour) and the colour pass.
+    for (int pass = 0; pass < 2; ++pass) {
+        const bool depthPre = pass == 0;
+        VkSpecializationMapEntry specEntry { 0, 0, sizeof(VkBool32) };
+        const VkBool32 specValue = depthPre ? VK_TRUE : VK_FALSE;
+        VkSpecializationInfo spec { 1, &specEntry, sizeof(specValue), &specValue };
         VkPipelineShaderStageCreateInfo st[2] = {};
         st[0] = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO };
         st[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
@@ -692,6 +697,7 @@ bool FurPass::init(const Context& ctx)
         st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
         st[1].module = gfs;
         st[1].pName = "main";
+        st[1].pSpecializationInfo = &spec;
 
         VkPipelineVertexInputStateCreateInfo vi { VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
         VkPipelineInputAssemblyStateCreateInfo ia { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
@@ -713,19 +719,21 @@ bool FurPass::init(const Context& ctx)
         prc.pColorAttachmentFormats = fmts;
         prc.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT;
         VkPipelineDepthStencilStateCreateInfo ds { VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
-        ds.depthTestEnable = VK_TRUE; // against the tree cards, never written
-        ds.depthCompareOp = VK_COMPARE_OP_LESS;
+        ds.depthTestEnable = VK_TRUE; // against the tree cards and the nearest solid card
+        ds.depthWriteEnable = depthPre ? VK_TRUE : VK_FALSE; // only the pre-pass writes
+        ds.depthCompareOp = depthPre ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_LESS_OR_EQUAL;
         VkPipelineColorBlendAttachmentState cba[kAccCount] = {};
         for (int i = 0; i < kAccCount; ++i) {
-            cba[i].blendEnable = VK_TRUE;
+            cba[i].blendEnable = depthPre ? VK_FALSE : VK_TRUE;
             cba[i].srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
             cba[i].dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
             cba[i].colorBlendOp = VK_BLEND_OP_ADD;
             cba[i].srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
             cba[i].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
             cba[i].alphaBlendOp = VK_BLEND_OP_ADD;
-            cba[i].colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-                                    VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+            cba[i].colorWriteMask = depthPre ? 0
+                                             : (VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                                                VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT);
         }
         VkPipelineColorBlendStateCreateInfo cb { VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
         cb.attachmentCount = kAccCount;
@@ -749,7 +757,7 @@ bool FurPass::init(const Context& ctx)
         gpi.pDynamicState = &dy;
         gpi.layout = m_layout;
         const VkResult r = vkCreateGraphicsPipelines(dev, m_ctx->pipelineCache(), 1, &gpi,
-                                                     nullptr, &m_grassDrawPipe);
+                                                     nullptr, depthPre ? &m_grassDepthPipe : &m_grassDrawPipe);
         if (r != VK_SUCCESS) {
             spdlog::critical("fur: grass raster pipeline failed ({})", int(r));
             vkDestroyShaderModule(dev, gvs, nullptr);
@@ -1055,7 +1063,8 @@ void FurPass::record(VkCommandBuffer cmd, const RaymarchPush& push)
     // cost of the feature when it is off, and it guarantees the frame is
     // byte-identical to the frame without it.
     const bool hasFur = m_coats && m_objectCount != 0 && m_cardCount != 0;
-    const bool hasGrassCards = m_grassCount != 0 && m_grassDrawPipe != VK_NULL_HANDLE;
+    const bool hasGrassCards = m_grassCount != 0 && m_grassDrawPipe != VK_NULL_HANDLE &&
+                               m_grassDepthPipe != VK_NULL_HANDLE;
     const bool hasLeaves = m_leafCount != 0 && m_leafPipe != VK_NULL_HANDLE;
     if ((!hasFur && !hasGrassCards && !hasLeaves) || !m_compPipe || !m_set)
         return;
@@ -1315,6 +1324,10 @@ void FurPass::record(VkCommandBuffer cmd, const RaymarchPush& push)
             gp.b = m_wind; // neither grass stage reads b
             vkCmdPushConstants(cmd, m_layout, kSharedPushStages,
                                0, sizeof(gp), &gp);
+            // the nearest solid card of each pixel first, then the colour pass keeps what is
+            // at or in front of it (see the constant in grass.frag)
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_grassDepthPipe);
+            vkCmdDraw(cmd, 4, uint32_t(m_grassCount), 0, 0);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_grassDrawPipe);
             vkCmdDraw(cmd, 4, uint32_t(m_grassCount), 0, 0);
         }
@@ -1367,6 +1380,8 @@ void FurPass::destroy()
         vkDestroyPipeline(dev, m_drawPipe, nullptr);
     if (m_grassDrawPipe)
         vkDestroyPipeline(dev, m_grassDrawPipe, nullptr);
+    if (m_grassDepthPipe)
+        vkDestroyPipeline(dev, m_grassDepthPipe, nullptr);
     if (m_leafPipe)
         vkDestroyPipeline(dev, m_leafPipe, nullptr);
     destroyImage3D(*m_ctx, m_leafDepth);
@@ -1389,6 +1404,7 @@ void FurPass::destroy()
     destroyImage3D(*m_ctx, m_blackLut);
     m_drawPipe = VK_NULL_HANDLE;
     m_grassDrawPipe = VK_NULL_HANDLE;
+    m_grassDepthPipe = VK_NULL_HANDLE;
     m_compPipe = VK_NULL_HANDLE;
     m_accExtent = { 0, 0 };
     m_layout = VK_NULL_HANDLE;
