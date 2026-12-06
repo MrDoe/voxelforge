@@ -53,3 +53,10 @@ scenery/*/bin/
 
 # scene_check.py run artifacts
 .scene-check/
+
+# build leftovers and raw dumps that never belong in a commit
+__pycache__/
+*.pyc
+/comp.spv
+tests/screenshots/**/*.ppm
+tests/screenshots/*.ppm
