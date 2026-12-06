@@ -38,14 +38,15 @@ TEST_CASE("grass cards: the sheets are mixed with the original grass, and four k
     const std::vector<GrassCard> cards = buildGrassCards(fn, 0.6f, 1, nullptr);
     if (cards.empty())
         return; // no terrain loaded in this world: nothing to look at
-    size_t old = 0, sheets = 0, dry = 0, lush = 0, clover = 0;
+    size_t old = 0, sheets = 0, bleached = 0, darkTuft = 0;
+    size_t kind[4] = { 0, 0, 0, 0 };
     for (const GrassCard& c : cards) {
         const int layer = int(std::floor(c.rootLayer.w));
         (layer == kOldGrassLayer ? old : sheets) += 1;
+        kind[grassBiomeAt(c.rootLayer.x, c.rootLayer.z, 0, 0.0f)] += 1;
         const glm::vec3 t(c.tintMat);
-        dry += t.r > 1.04f && t.b < 0.9f;                 // straw
-        lush += t.r < 0.9f && t.b < 0.9f;                 // dark green
-        clover += t.g > 1.0f && t.r < 0.99f && t.r > 0.8f && t.b > 0.82f && t.b < 0.99f;
+        bleached += t.r > 1.25f && t.r > t.b;             // dried-out straw
+        darkTuft += t.r < 0.55f;                          // dark green tufts
     }
     size_t stalks = 0;
     for (const GrassCard& c : cards)
@@ -53,7 +54,8 @@ TEST_CASE("grass cards: the sheets are mixed with the original grass, and four k
     CHECK(stalks > 0);
     CHECK(old > 0);
     CHECK(sheets > 0);
-    CHECK(dry > cards.size() / 50);
-    CHECK(lush > cards.size() / 50);
-    CHECK(clover > cards.size() / 50);
+    for (size_t k : kind)
+        CHECK(k > cards.size() / 50);                     // all four kinds of meadow appear
+    CHECK(bleached > cards.size() / 10);                  // a good share of the blades is dry
+    CHECK(darkTuft > cards.size() / 50);
 }

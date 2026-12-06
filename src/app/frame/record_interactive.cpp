@@ -79,11 +79,39 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
     };
     profMark(0);
 
+    // TAA sub-pixel jitter: the Halton (2, 3) sequence of eight points, within half a pixel,
+    // as a small turn of the whole camera. A turn rather than a shift of one vector keeps
+    // the basis orthonormal, so the rays, the vertex projections and the reprojection agree.
+    glm::vec3 camR = m_camera.right(), camU = m_camera.up(), camF = m_camera.forward();
+    m_taaJitterOn = m_taaEnabled && !fx.headlessRun && !m_studio.active;
+    if (m_taaJitterOn) {
+        const auto halton = [](uint32_t i, uint32_t base) {
+            float f = 1.0f, r = 0.0f;
+            for (; i > 0; i /= base) {
+                f /= float(base);
+                r += f * float(i % base);
+            }
+            return r;
+        };
+        const uint32_t k = uint32_t(m_frameIdx % 8) + 1u;
+        const float jx = halton(k, 2) - 0.5f, jy = halton(k, 3) - 0.5f;
+        const float aspect = float(m_swapchain.extent().width) / float(m_swapchain.extent().height);
+        const float ax = 2.0f * jx / float(m_offscreen.extent.width) * tanHalfFov * aspect;
+        const float ay = 2.0f * jy / float(m_offscreen.extent.height) * tanHalfFov;
+        const glm::vec3 f = glm::normalize(camF + camR * ax + camU * ay);
+        const glm::vec3 r = glm::normalize(camR - f * glm::dot(camR, f));
+        m_taaFwd = f;
+        m_taaRight = r;
+        m_taaUp = glm::normalize(glm::cross(r, f)); // the engine's convention: up = right x forward
+        camF = m_taaFwd;
+        camR = m_taaRight;
+        camU = m_taaUp;
+    }
     vf::RaymarchPush push {};
     push.camPos = glm::vec4(m_camera.pos, 0);
-    push.camRight = glm::vec4(m_camera.right(), 0);
-    push.camUp = glm::vec4(m_camera.up(), 0);
-    push.camFwd = glm::vec4(m_camera.forward(), 0);
+    push.camRight = glm::vec4(camR, 0);
+    push.camUp = glm::vec4(camU, 0);
+    push.camFwd = glm::vec4(camF, 0);
     push.a = glm::vec4(tanHalfFov,
                        float(m_swapchain.extent().width) / float(m_swapchain.extent().height),
                        float(m_offscreen.extent.width), float(m_offscreen.extent.height));

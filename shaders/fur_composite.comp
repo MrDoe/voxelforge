@@ -139,6 +139,19 @@ void main()
     vec3 light = sunCol() * ((A.y - grassSun + grassSun * sunVis) / sumA);
     light += skyIrradiance(nAvg) * (0.28 + 0.30 * aoAvg);
 
+    // Backlit TRANSMISSION through foliage (render-flag bit 11): a blade or leaf with the sun
+    // behind it passes light, so it glows warm instead of going dark (N.L is zero on its back,
+    // and no gain on that lobe can light it). Only the foliage cards take it: grass (E.w > 0)
+    // and the tree leaves (B.w > 0), never the fleece. `nf` is the normal turned towards the
+    // viewer; a negative dot with the sun means the sun is on the far side.
+    if ((gRenderFlags & 2048) != 0 && (grassSun > 0.0 || B.w > 0.5)) {
+        const vec3 rdv = normalize(pAvg - pc.camPos.xyz);
+        const vec3 nf = dot(nAvg, rdv) > 0.0 ? -nAvg : nAvg;
+        const float through = clamp(-dot(nf, kSunDir), 0.0, 1.0);
+        const float towardSun = pow(max(dot(rdv, kSunDir), 0.0), 2.0);
+        light += sunCol() * sunVis * vec3(1.00, 0.86, 0.46) * through * (0.45 + 0.55 * towardSun) * 0.9;
+    }
+
     // The albedo: the alpha-weighted average of the CARDS' own colours, so
     // the coat keeps the fleece's variation instead of one flat tone.
     vec3 alb = D.xyz / sumA;
@@ -182,6 +195,11 @@ void main()
     // A tree card is solid, so the later passes must see the leaf and not what
     // stands behind it (sky gain, occlusion, fog, TAA). Hit type 3: a leaf,
     // which gets no screen-space occlusion or reflection of its own.
-    if (B.w > 3.0)
+    // The same goes for a pixel the GRASS mostly covers: the G-buffer would still hold the
+    // wall or ground BEHIND the blades, and the screen-space passes (SSAO's crease band at a
+    // wall's foot, reflections) would darken the blades with a shadow that is not theirs and
+    // show it through them like a ghost. The card's own position and type 3 keep those passes
+    // off it, and give fog, depth of field and the TAA reprojection the depth that is seen.
+    if (B.w > 3.0 || (grassSun > 0.0 && coverage > 0.55))
         imageStore(uOutGPos, pix, vec4(pAvg, 3.0));
 }

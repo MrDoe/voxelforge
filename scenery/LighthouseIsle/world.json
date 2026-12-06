@@ -2568,13 +2568,13 @@
    "scale": 0.6
   },
   {
-   "file": "textures/dark_green_grass_dense_natural_meadow_topdown_vie_1_seamless.png",
+   "file": "textures/isle_meadow_ground.png",
    "mat": 0,
    "scale": 2.6,
    "card": "meadow"
   },
   {
-   "file": "textures/coastal_grass_sandy_soil_sparse_green_tufts_beach__1_seamless.png",
+   "file": "textures/isle_meadow_coastal.png",
    "mat": 1,
    "scale": 2.6,
    "card": "meadow"

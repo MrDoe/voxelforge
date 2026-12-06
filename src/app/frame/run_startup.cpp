@@ -385,9 +385,9 @@ void App::setupCameraAndShots()
 void App::advancePrevCam()
 {
     m_prevCam.pos = m_camera.pos;
-    m_prevCam.right = m_camera.right();
-    m_prevCam.up = m_camera.up();
-    m_prevCam.fwd = m_camera.forward();
+    m_prevCam.right = m_taaJitterOn ? m_taaRight : m_camera.right();
+    m_prevCam.up = m_taaJitterOn ? m_taaUp : m_camera.up();
+    m_prevCam.fwd = m_taaJitterOn ? m_taaFwd : m_camera.forward();
     m_prevCam.tanHalfFov = tanHalfFov60();
     // The swapchain aspect is the projection the G-buffer was rendered with
     // (both recorders build push.a from it), so a reprojection must use the
@@ -783,6 +783,9 @@ void App::applyStartupEnvOverrides(FrameInputs& fx)
     // lag); if it tears instead, the G-buffer reprojection itself is broken.
     if (const char* e = getenv("VF_TAA_BLEND"))
         m_taaBlend = std::clamp(float(atof(e)), 0.0f, 1.0f);
+    // VF_TAA=1 / 0: temporal anti-aliasing on or off from the first frame (CI and comparisons).
+    if (const char* e = getenv("VF_TAA"))
+        m_taaEnabled = atoi(e) != 0;
     // Point-light budget (adjustable cost control): global emitter cap N and
     // per-pixel nearest-K. Applied here at startup, then re-uploaded so the
     // first frame already uses them; the GUI owns the members afterwards.

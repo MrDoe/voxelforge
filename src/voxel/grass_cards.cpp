@@ -25,7 +25,7 @@ struct Biome {
 };
 constexpr Biome kBiomes[4] = {
     // dry pasture: straw, few flowers
-    { 0.40f, 1.00f, 0.85f, { 0.3f, 0.2f, 0.3f, 0.1f, 0.6f, 0.9f, 0.5f, 0.4f }, { 1.28f, 1.00f, 0.62f } },
+    { 0.40f, 1.00f, 0.85f, { 0.3f, 0.2f, 0.3f, 0.1f, 0.6f, 0.9f, 0.5f, 0.4f }, { 1.15f, 1.00f, 0.80f } },
     // flower meadow: what the meadow sheets were made for
     { 1.00f, 0.75f, 1.00f, { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f }, { 1.00f, 1.00f, 1.00f } },
     // clover lawn: short, weeds and clover, little else
@@ -126,7 +126,7 @@ std::vector<GrassCard> buildGrassCards(const GrassCardLayerFn& layerForCard,
         // In some stretches (about a third of the isle) the old ground cover grows in
         // place of most of it: the nandina stalks, dense, with only a few flowers.
         const bool stalks = grassStalksAt(x, z);
-        if (sheet && hash01(id, 11u) > (stalks ? 0.4f : 1.0f) * bio.sheetDensity * 0.17f *
+        if (sheet && hash01(id, 11u) > (stalks ? 0.4f : 1.0f) * bio.sheetDensity * 0.27f *
                                           (0.35f + 1.1f * vnoise(x, z, 9.0f, 90u))) {
             const float share = stalks ? 0.6f : bio.oldShare * 0.75f * (0.55f + 0.9f * vnoise(x, z, 14.0f, 77u));
             if (hash01(id, 15u) >= share)
@@ -140,7 +140,7 @@ std::vector<GrassCard> buildGrassCards(const GrassCardLayerFn& layerForCard,
         const float ang = hash01(id, 2u) * 6.2831853f;
         // Wide length/width ranges: a meadow has tall seed heads and short
         // cut blades side by side, not a uniform carpet.
-        float len = (0.24f + 0.78f * hash01(id, 3u) * hash01(id, 3u)) *
+        float len = (0.20f + 0.62f * hash01(id, 3u) * hash01(id, 3u)) *
                     (sheet ? 1.0f : bio.oldLen);
         float wid = 0.018f + 0.050f * hash01(id, 4u);
         float lean = 0.05f + 0.28f * hash01(id, 5u);
@@ -196,9 +196,17 @@ std::vector<GrassCard> buildGrassCards(const GrassCardLayerFn& layerForCard,
         // Wide, independent per-channel spread: some clumps stay deep green,
         // others drift to dry gold/straw (the reference meadow is full of
         // sun-bleached blades). The same rule is data, not a material id.
-        c.tintMat = glm::vec4(bio.tint[0] * (0.90f + 0.20f * hash01(id, 7u)),
-                              bio.tint[1] * (0.94f + 0.12f * hash01(id, 8u)),
-                              bio.tint[2] * (0.88f + 0.24f * hash01(id, 9u)), float(mat));
+        // The target picture's meadow is olive with a good share of dry brown blades
+        // and some dark tufts: about one card in three is dried out, one in six is dark.
+        glm::vec3 tone(0.92f, 1.00f, 0.78f); // the green of the living blades
+        const float dry = hash01(id, 17u);
+        if (dry < 0.32f)
+            tone = glm::vec3(1.70f, 1.52f, 1.22f); // dry, grey-beige straw
+        else if (dry > 0.84f)
+            tone = glm::vec3(0.52f, 0.86f, 0.62f); // dark green tufts
+        c.tintMat = glm::vec4(bio.tint[0] * tone.x * (0.90f + 0.20f * hash01(id, 7u)),
+                              bio.tint[1] * tone.y * (0.94f + 0.12f * hash01(id, 8u)),
+                              bio.tint[2] * tone.z * (0.88f + 0.24f * hash01(id, 9u)), float(mat));
         out.push_back(c);
     }
     return out;

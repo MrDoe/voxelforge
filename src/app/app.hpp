@@ -894,6 +894,12 @@ private:
     bool m_taaEnabled = false;
     float m_taaBlend = 0.92f; // base history blend (VF_TAA_BLEND overrides)
     bool m_taaFirstFrame = true;
+    // The camera basis of the frame in flight, turned by the TAA sub-pixel jitter (a tiny
+    // rotation, so every pass that reads the push constants agrees on it). Without it the
+    // resolve only blurs: nothing new is sampled from frame to frame. advancePrevCam()
+    // stores this basis, not the plain camera, so the reprojection matches what was drawn.
+    bool m_taaJitterOn = false;
+    glm::vec3 m_taaRight { 1.f, 0.f, 0.f }, m_taaUp { 0.f, 1.f, 0.f }, m_taaFwd { 0.f, 0.f, 1.f };
     int m_taaHistoryIdx = 0;
     // Previous-frame camera basis (vf::PrevCam, render/taa_pass.hpp). Advanced
     // at the END of every recorded frame on both paths, and SEEDED at startup
