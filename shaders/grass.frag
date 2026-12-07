@@ -122,9 +122,11 @@ void main()
         return;
     }
 
-    vec3 n = normalize(vN);
-    if (dot(n, rd) > 0.0)
-        n = -n; // blades are two-sided
+    // The ground's normal, for every blade and from either side. Turned towards the
+    // viewer (as a card's own face would be) it pointed down wherever one looked up at
+    // a blade: no sun above eye level, a pale band across the meadow that read as
+    // see-through grass.
+    const vec3 n = normalize(vN);
     const float ndl = max(dot(n, normalize(pc.sunDir.xyz)), 0.0);
     // A grounded blade has a dark root and a lit tip: the composite's sky
     // term handles the rest. Bake a simple gradient into the AO term.
