@@ -15,6 +15,14 @@ cd "$(dirname "$0")/.."
 build="${1:-build-release}"
 name=castaway-linux-x86_64
 [[ -x "$build/voxelforge" ]] || { echo "no $build/voxelforge: build first" >&2; exit 1; }
+# only committed files travel, so a file that is new and not committed would be
+# missing from the game without a word (voices, models, grass cards)
+loose="$(git status --porcelain --untracked-files=all -- assets scenery)"
+if [[ -n "$loose" ]]; then
+  echo "commit these first, they would be left out or stale:" >&2
+  echo "$loose" | head -10 >&2
+  exit 1
+fi
 mkdir -p dist
 stage="$(mktemp -d "dist/stage.XXXXXX")"
 root="$stage/$name"
