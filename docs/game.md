@@ -22,6 +22,7 @@ in fullscreen.
 | mouse | look |
 | `Shift` | run |
 | `Space` | jump; swim up in water; held in a deep pit, climb out |
+| `C` or `Ctrl` (held) | dive: in deep water the head goes under, and forward swims where you look (down to the sea bed, up to the surface); let go and you drift up. The breath lasts 45 s (the **Air** meter with its bubbles shows below the clock while it is not full); out of air he strikes for the surface, gasps, and is fine. Nothing drowns |
 | (steps and stairs) | climbed by walking; the view glides after the body instead of jumping a step at a time |
 | `E` or `Enter` | use: pick up, operate |
 | left mouse button (held) | use the tool in your hand: the spade digs soft ground, the pickaxe also digs into rock and breaks stones loose, the axe chops logs at a chopping block. The tool is seen in your hand and swings with each blow |
@@ -243,11 +244,14 @@ float stereo at 44.1 kHz.
 | `music` | `title`, `explore`, `win`: pieces that cross-fade with the screen and the quest |
 | `voices` | line id to file; used by the `voice` effect, an item's `voice` and an interaction's `missingVoice` |
 | `intro` | the line read with the intro panel |
+| `say` | what he says at a moment of play: event name to a line id or a list of them, taken in turn, with a cooldown (the events the code names: `chop`, `wood_enough`, `stone`, `stones_enough`, `eat_<item>`, `refuse`, `torch_on`, `fire_lit`, `fire_out`, `mission_open_<id>`, `mission_done_<id>`, `swim_first`, `dive_first`, `breath_low`, `surface`, `gasp`; the diving ones are said once, the others again after a while). The words are in `audio/lines.json`, the code only names the moment |
 | `emitters[]` | a placed sound: `sound`, either `layer` (a micro layer; the sound follows it) or `pos`, `loop: true` or `every: [min, max]` seconds, `near` / `far` (full volume / silent, metres), `gain`, `when` (flag, e.g. `fire:lit`) |
 
 Files are paths inside the scenery folder (WAV, FLAC or MP3). The effects and
 music are rebuilt from their sources with `tools/make_sounds.py`; the spoken
-lines (`audio/lines.json`) with `tools/make_voices.py` and CosyVoice.
+lines (`audio/lines.json`) with `tools/make_voices.py` and CosyVoice (the player's reference clip is `JAX.wav`, its first 10.33 s with the transcript in `ref.txt`; seed 7, the shipped lines' own; compact re-rolls of a few short lines used other seeds).
+
+The `dive` block (`airSeconds`, `recoverSeconds`) switches diving on.
 
 ## Testing
 

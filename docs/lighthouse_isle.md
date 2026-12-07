@@ -220,6 +220,21 @@ Limits: the cards cast no shadows of their own, do not react to digging or to
 the editor, and are not drawn with textures off (`VF_TEXTURES=0`).
 `tools/tree_gen.cpp` (`vf_trees`) is no longer used by this island.
 
+## The reef
+
+South of the island, 40 to 50 m out, the sea bed falls from 1 to 4.5 m below the surface. `tools/isle_reef.py` authors the
+reef there (`reef`, `fish`, `world` stages; the manifest gets entries inserted, nothing else of it is rewritten):
+
+- nine **reef heads** (`micro/isle_reef_N.vxw`, 0.04 m cells): rock with algae, grown over with branching, table and brain
+  corals, sea fans, tube sponges, anemones, urchins, stars and giant clams, a few on the sand round each head;
+- three **sea grass** meadows (`isle_seagrass_N`) on the shelf;
+- **fish**, each its own file (a layer is told apart by its file), facing +Z, moving by `swim RADIUS SPEED START_DEG BOB`:
+  a school of chromis over head 4 and another over head 5, butterflyfish, clownfish round an anemone, blue tangs,
+  parrotfish, a turtle and an eagle ray. The body of a fish is eight cells thick (a thinner one traces black).
+
+Seen from under the water the sea has its own fog (`underwaterFog`, common_base.glsl): red dies first, about 20 m of
+sight in daylight. A submerged object is not shadowed by the sea bed it stands on (`worldShadow`).
+
 ## Re-baking
 
 `./scenery/LighthouseIsle/bake.sh` — recompiles isle_gen (standalone),

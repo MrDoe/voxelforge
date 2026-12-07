@@ -559,6 +559,15 @@ bool parseGameData(const std::string& src, GameData& out, std::string& err)
             return false;
         }
     }
+    if (const Json* v = root.find("dive"); v && v->type == Json::Type::Object) {
+        d.dive.enabled = true;
+        d.dive.airSeconds = number(*v, "airSeconds", d.dive.airSeconds);
+        d.dive.recoverSeconds = number(*v, "recoverSeconds", d.dive.recoverSeconds);
+        if (!(d.dive.airSeconds > 1.f && d.dive.recoverSeconds > 0.f)) {
+            err = "\"dive\": airSeconds must be more than one and recoverSeconds more than zero";
+            return false;
+        }
+    }
     if (const Json* q = root.find("quarry"); q && q->type == Json::Type::Object) {
         for (const Json& m : list(*q, "mats"))
             d.quarry.mats.push_back(int(m.num(-1)));

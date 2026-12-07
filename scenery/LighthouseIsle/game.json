@@ -34,6 +34,7 @@
   "table": { "pos": [-15.25, 3.0, -4.75], "radius": 0.45 },
   "barrel": { "pos": [-14.84, 2.9, -3.92], "radius": 0.4 },
   // Thirst and hunger: real minutes of play (defaults 18, 25, then 20).
+  "dive": { "airSeconds": 45, "recoverSeconds": 3 },
   "needs": { "thirstVoice": "thirsty", "hungerVoice": "hungry" },
   "reach": 2.8,
   "dig": { "diameter": 0.7, "pickDiameter": 0.45, "animalRefusal": "I don't do things like that." },

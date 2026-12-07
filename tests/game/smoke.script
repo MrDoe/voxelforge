@@ -107,6 +107,18 @@ faceanimal isle_sheep_1
 dig 1
 expect said I don't do
 
+# diving: out over the reef, float, hold the dive key to put the head under (the breath
+# drains and the meter shows), then rise: the air comes back
+teleport 0.0 -0.5 -45.5
+wait 3.0
+expect breath 0.99 1.0
+dive 3.5
+expect underwater
+expect breath 0.0 0.97
+rise 7.0
+wait 0.5
+expect breath 0.97 1.0
+
 pause
 menu options
 expect resolution 1.00

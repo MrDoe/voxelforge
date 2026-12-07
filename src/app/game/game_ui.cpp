@@ -3,6 +3,7 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 
@@ -188,7 +189,7 @@ Icon iconNamed(const std::string& n)
 {
     static const struct { const char* name; Icon icon; } kNames[] = {
         { "spade", Icon::Spade }, { "pickaxe", Icon::Pickaxe }, { "axe", Icon::Axe },
-        { "torch", Icon::Torch }, { "bottle", Icon::Bottle }, { "droplet", Icon::Droplet },
+        { "torch", Icon::Torch }, { "bottle", Icon::Bottle }, { "droplet", Icon::Droplet }, { "bubbles", Icon::Bubbles },
         { "food", Icon::Food }, { "stone", Icon::Stone }, { "log", Icon::Log }, { "rope", Icon::Rope },
         { "coconut", Icon::Coconut }, { "corn", Icon::Corn }, { "carrot", Icon::Carrot },
         { "cabbage", Icon::Cabbage }, { "herb", Icon::Herb }, { "book", Icon::Book },
@@ -261,6 +262,14 @@ void icon(ImDrawList* dl, Icon ic, ImVec2 c, float size)
         dl->AddCircleFilled(P(0.f, 0.3f), s * 0.58f, kWater);
         poly({ P(0.f, -0.98f), P(-0.54f, 0.15f), P(0.54f, 0.15f) }, kWater, kWater);
         dl->AddCircleFilled(P(-0.2f, 0.3f), s * 0.14f, IM_COL32(255, 255, 255, 120));
+        break;
+    case Icon::Bubbles:
+        for (const auto& b : { std::array<float, 3> { -0.28f, 0.34f, 0.46f }, std::array<float, 3> { 0.34f, -0.08f, 0.32f },
+                               std::array<float, 3> { -0.12f, -0.52f, 0.22f } }) {
+            dl->AddCircleFilled(P(b[0], b[1]), s * b[2], IM_COL32(150, 214, 240, 70));
+            dl->AddCircle(P(b[0], b[1]), s * b[2], IM_COL32(196, 238, 252, 255), 0, t);
+            dl->AddCircleFilled(P(b[0] - b[2] * 0.35f, b[1] - b[2] * 0.35f), s * b[2] * 0.22f, IM_COL32(255, 255, 255, 190));
+        }
         break;
     case Icon::Food:
         dl->AddCircleFilled(P(0.f, 0.22f), s * 0.64f, IM_COL32(206, 82, 52, 255));

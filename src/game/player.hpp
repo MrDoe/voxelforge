@@ -26,6 +26,7 @@ struct PlayerParams {
     float gravity = 14.0f;
     float stepHeight = 0.45f; // climbed without jumping
     float waterLevel = -0.9f;
+    float diveSpeed = 2.0f;   // m/s down or up below the surface
 };
 
 // A trunk the player can go up (a palm). `base` is its foot, `radius` its
@@ -42,6 +43,9 @@ struct PlayerInput {
     bool jump = false;
     float yaw = 0.f;        // camera yaw (radians, 0 = +X)
     bool mayClimb = true;   // false when too weak
+    bool dive = false;      // held: sink below the surface
+    float pitch = 0.f;      // camera pitch (radians): below the surface forward swims where one looks
+    bool panic = false;     // out of air: struck for the surface
 };
 
 inline constexpr float kSubStep = 0.05f;

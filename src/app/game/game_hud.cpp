@@ -115,6 +115,22 @@ void App::drawGameHud()
         }
     }
 
+    // ---- the breath, below the surface ---------------------------------------------
+    // A meter with a picture and a number, not only a colour; it shows while the air is not full.
+    if (playing && g.data.dive.enabled && g.air < 0.999f) {
+        const float w = 300.f * u, row = 34.f * u, pad = 14.f * u;
+        const float top = margin + (showClock || g.data.needs.enabled
+                                        ? pad * 2.f + (showClock ? row + 9.f * u : 0.f) +
+                                              (g.data.needs.enabled ? 2.f * row + 9.f * u : 0.f) - 9.f * u + 12.f * u
+                                        : 0.f);
+        const ImVec2 a(screen.x - margin - w, top), b(screen.x - margin, top + pad * 2.f + row);
+        ui::panel(dl, a, b, u, ui::Surface::Plate);
+        ui::meter(dl, ImVec2(a.x + pad, a.y + pad), ImVec2(b.x - pad, a.y + pad + row), g.air,
+                  IM_COL32(120, 200, 238, 255), ui::Icon::Bubbles, g.air < 0.3f, g.time, u);
+        ui::text(dl, body, fs * 0.8f, ImVec2(a.x + pad + row * 1.2f, a.y + pad + row * 0.5f - fs * 0.52f), ui::kInk,
+                 "Air  " + std::to_string(int(std::lround(g.air * 100.f))) + "%");
+    }
+
     if (playing) {
         // ---- the crosshair and what it points at ----------------------------
         const ImVec2 mid(screen.x * 0.5f, screen.y * 0.5f);

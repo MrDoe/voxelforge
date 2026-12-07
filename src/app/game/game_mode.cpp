@@ -1170,6 +1170,43 @@ void App::gameToggleTorch()
     spdlog::info("game: torch {}", g.state.torchOn ? "on" : "off");
 }
 
+// The breath: it drains with the head below the surface and comes back above it. Out of air
+// he strikes for the surface (a panic stroke, see Player::step), gasps, and is fine; there is
+// no drowning, only the scare. What he says about the water is a few firsts, said once.
+void App::gameAdvanceBreath(float dt)
+{
+    GameRuntime& g = m_game;
+    const vf::game::DiveDef& d = g.data.dive;
+    if (!d.enabled)
+        return;
+    const auto first = [&](const char* event) {
+        const std::string flag = std::string("said:") + event;
+        if (g.state.has(flag))
+            return;
+        g.state.flags.insert(flag);
+        gameSay(event, 0.f);
+    };
+    const float eye = g.player.pos.y + g.data.player.eye;
+    const bool under = g.player.inWater && eye < g.data.player.waterLevel - 0.08f;
+    if (g.player.inWater && g.player.pos.y < g.data.player.waterLevel - 1.0f)
+        first("swim_first");
+    if (under) {
+        first("dive_first");
+        g.underTime += dt;
+        g.air = std::max(0.f, g.air - dt / d.airSeconds);
+        if (g.air < 0.3f)
+            gameSay("breath_low", 14.f);
+        if (g.air <= 0.f)
+            g.panic = true;
+    } else {
+        if (g.underTime > 5.f)
+            gameSay(g.panic ? "gasp" : "surface", 20.f);
+        g.underTime = 0.f;
+        g.panic = false;
+        g.air = std::min(1.f, g.air + dt / d.recoverSeconds);
+    }
+}
+
 // A mission that has just opened or been finished says so, once (the flags
 // keep it in the save).
 void App::gameCheckMissions()
@@ -1274,6 +1311,7 @@ GameKeys App::gamePollKeys()
                float(down(GLFW_KEY_A) || down(GLFW_KEY_LEFT));
     k.run = down(GLFW_KEY_LEFT_SHIFT) || down(GLFW_KEY_RIGHT_SHIFT);
     k.jump = down(GLFW_KEY_SPACE);
+    k.dive = down(GLFW_KEY_C) || down(GLFW_KEY_LEFT_CONTROL);
     k.use = down(GLFW_KEY_E) || down(GLFW_KEY_ENTER);
     k.torch = down(GLFW_KEY_L);
     k.drink = down(GLFW_KEY_Q);
@@ -1747,6 +1785,9 @@ void App::updateGame(float dt)
         in.move = keys.move;
         in.run = keys.run && !g.state.weak();
         in.jump = keys.jump;
+        in.dive = keys.dive && g.data.dive.enabled;
+        in.pitch = m_camera.pitch;
+        in.panic = g.panic;
         in.yaw = m_camera.yaw;
         in.mayClimb = !g.state.weak();
         const float walkedBefore = g.player.walked;
@@ -1797,6 +1838,7 @@ void App::updateGame(float dt)
         g.autosaveIn -= dt;
         if (g.autosaveIn <= 0.0f)
             gameSave();
+        gameAdvanceBreath(dt);
         gameAdvanceNeeds(dt);
         for (GameMessage& m : g.messages)
             m.ttl -= dt;

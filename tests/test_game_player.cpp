@@ -152,6 +152,42 @@ TEST_CASE("game player: floats in deep water with the eye above the surface")
     CHECK(pl.pos.x - x0 > 0.5f);
 }
 
+TEST_CASE("game player: the dive key takes the head under, look and forward swim in three dimensions")
+{
+    const SolidTest s = [](const glm::vec3& p) { return p.y < -6.f; };
+    PlayerParams prm;
+    Player pl;
+    pl.pos = { 0.f, 0.f, 0.f };
+    run(pl, s, {}, 6.0f, prm);
+    REQUIRE(pl.eyePos(prm).y > prm.waterLevel); // floating, the head out
+    // hold the dive key: the head goes below the surface and keeps going
+    PlayerInput dive;
+    dive.dive = true;
+    run(pl, s, dive, 2.5f, prm);
+    CHECK(pl.eyePos(prm).y < prm.waterLevel - 0.3f);
+    // let go: a lungful of air is lighter than water, so one drifts up
+    const float deep = pl.pos.y;
+    run(pl, s, {}, 3.5f, prm); // the sink stops first, then it floats up
+    CHECK(pl.pos.y > deep);
+    // forward while looking down swims down; looking up swims up
+    PlayerInput down = forwardX();
+    down.pitch = -0.9f;
+    const float y0 = pl.pos.y;
+    run(pl, s, down, 1.5f, prm);
+    CHECK(pl.pos.y < y0 - 0.5f);
+    PlayerInput up = forwardX();
+    up.pitch = 0.9f;
+    const float y1 = pl.pos.y;
+    run(pl, s, up, 1.5f, prm);
+    CHECK(pl.pos.y > y1 + 0.5f);
+    // out of air: a stroke for the surface, and the feet end up where one floats
+    PlayerInput panic;
+    panic.panic = true;
+    run(pl, s, dive, 2.0f, prm);
+    run(pl, s, panic, 6.0f, prm);
+    CHECK(pl.eyePos(prm).y > prm.waterLevel - 0.1f);
+}
+
 TEST_CASE("game player: an embedded start is lifted free")
 {
     const SolidTest s = ground();

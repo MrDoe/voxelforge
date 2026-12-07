@@ -208,7 +208,26 @@ void Player::step(const vf::voxel::SolidTest& solid, const PlayerInput& in,
                 target = 2.2f;
             if (!floating && !wantJump && onGround)
                 target = -1.0f; // wading: stay on the bed
-            vel.y += (target - vel.y) * std::min(1.f, h * 6.f);
+            // DIVING: with the head under (or the dive key held in deep water) one swims in
+            // three dimensions: forward goes where the eyes look, space rises, the dive key
+            // sinks, and a lungful of air is a little lighter than water, so one drifts up
+            // when one lets go. Out of air, a stroke for the surface.
+            const bool headUnder = pos.y + p.eye < p.waterLevel - 0.1f;
+            const bool dived = floating && (in.dive || headUnder);
+            if (dived) {
+                const float pace = p.diveSpeed * (in.run ? 1.35f : 1.f);
+                target = 0.25f + std::sin(in.pitch) * pace * std::clamp(move.y, -1.f, 1.f);
+                if (in.dive)
+                    target -= pace * 0.8f;
+                if (wantJump)
+                    target += pace;
+                if (in.panic)
+                    target = 3.2f;
+                target = std::clamp(target, -pace * 1.3f, 3.4f);
+            }
+            vel.y += (target - vel.y) * std::min(1.f, h * (dived ? 4.f : 6.f));
+            if (dived)
+                wantJump = false; // the jump was the stroke up; there is no shore under the head
             if (wantJump && !floating) {
                 vel.y = p.jumpSpeed; // climb out at the shore
                 jumped = true;

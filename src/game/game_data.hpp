@@ -55,6 +55,13 @@ struct ClockDef {
 };
 
 // Thirst and hunger. The meters run from 1 (full) to 0, which ends the game.
+// Diving: how long a breath lasts below the surface, and how fast it comes back above it.
+struct DiveDef {
+    bool enabled = false;
+    float airSeconds = 45.f;
+    float recoverSeconds = 3.f;
+};
+
 struct NeedsDef {
     bool enabled = false;
     float thirstMinutes = 18.f; // real minutes from the start until empty
@@ -236,6 +243,7 @@ struct GameData {
     std::vector<MachineDef> machines;
     ClockDef clock;
     NeedsDef needs;
+    DiveDef dive;
     QuarryDef quarry;
     WellDef well;
     ChopDef chop;

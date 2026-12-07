@@ -46,7 +46,7 @@ inline float textSize(float u) { return 22.f * u; }
 enum class Icon {
     None, Spade, Pickaxe, Axe, Torch, Bottle, BottleFull, Droplet, Food, Stone, Log, Rope,
     Coconut, Corn, Carrot, Cabbage, Herb, Book, Key, Compass, Bag, Fire, Note, Cassette,
-    Can, Cog, Gem
+    Can, Cog, Gem, Bubbles
 };
 Icon iconNamed(const std::string& name);
 // An icon in the square of `size` about `centre`.

@@ -88,7 +88,7 @@ void App::gameSay(const std::string& event, float cooldown)
 {
     GameRuntime& g = m_game;
     const auto it = g.data.audio.say.find(event);
-    if (it == g.data.audio.say.end() || !g.audio.mixer())
+    if (it == g.data.audio.say.end())
         return;
     const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     const auto last = g.saidAt.find(event);

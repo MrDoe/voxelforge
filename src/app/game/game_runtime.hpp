@@ -27,7 +27,7 @@ enum class GameScreen { Title, Intro, Playing, Paused, ConfirmNew, Options, Win,
 // actions are edges the update consumes once.
 struct GameKeys {
     glm::vec2 move { 0.f };
-    bool run = false, jump = false;
+    bool run = false, jump = false, dive = false;
     bool use = false, dig = false, torch = false, pause = false, drink = false, meal = false;
     bool fullscreen = false;
     bool book = false;  // the mission book opens or closes
@@ -138,6 +138,10 @@ struct GameRuntime {
     // gameSay: when each event was last spoken (real seconds) and which line is next
     std::map<std::string, double> saidAt;
     std::map<std::string, size_t> saidNext;
+    // diving: the breath left (1 = full), whether it ran out, and how long the head was under
+    float air = 1.f;
+    bool panic = false;
+    float underTime = 0.f;
 };
 
 } // namespace app

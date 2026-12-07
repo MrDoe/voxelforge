@@ -134,6 +134,16 @@ GameKeys App::gameScriptKeys(float dt)
             if (g.player.inWater)
                 keys.jump = true; // swim up and over the shore
         }
+    } else if (cmd == "dive" || cmd == "rise") {
+        // hold the dive key (or space) for SECONDS: the head goes under, or comes up
+        float seconds = 0.f;
+        is >> seconds;
+        if (!is) {
+            failure = cmd + " needs SECONDS";
+        } else {
+            (cmd == "dive" ? keys.dive : keys.jump) = true;
+            done = s.elapsed >= seconds;
+        }
     } else if (cmd == "teleport") {
         glm::vec3 p(0.f);
         is >> p.x >> p.y >> p.z;
@@ -380,6 +390,15 @@ GameKeys App::gameScriptKeys(float dt)
         } else if (what == "fire") {
             is >> arg;
             ok = g.state.fireBurns() == (arg == "on");
+        } else if (what == "breath") { // "expect breath LOW HIGH": the air left, 0..1
+            float lo = 0.f, hi = 1.f;
+            is >> lo >> hi;
+            ok = g.air >= lo - 1e-3f && g.air <= hi + 1e-3f;
+            if (!ok)
+                spdlog::info("game script: breath {:.3f}", g.air);
+        } else if (what == "underwater") { // the head below the surface
+            ok = g.player.inWater &&
+                 g.player.pos.y + g.data.player.eye < g.data.player.waterLevel - 0.08f;
         } else if (what == "dead") {
             ok = g.state.dead();
         } else if (what == "nodig") {

@@ -1538,6 +1538,8 @@ public:
     // event's lines in turn, and keeps quiet if it spoke the same event in the last
     // `cooldown` seconds or is speaking now.
     void gameSay(const std::string& event, float cooldown = 90.f);
+    // The breath below the surface, and what he says about the water (game.json "dive").
+    void gameAdvanceBreath(float dt);
     bool gameEmitterPlace(size_t i, vf::audio::Place& out);
     void gameUpdateTorch();
     bool gameLoadScript(const char* path); // game/game_script.cpp
