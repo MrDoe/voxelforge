@@ -150,16 +150,8 @@ void main()
         gUnderwater = uw;
         if (!uw && (gRenderFlags & 8) != 0)
             col = openSea(ro, rd, col);
-        if (uw) {
-            // camera submerged staring at sky: tint like the SVO miss branch
-            float t0, t1;
-            float tU = 60.0;
-            if (rayAABB(ro, 1.0 / rd, t0, t1)) {
-                float tExit = (rd.y > 0.001) ? (kWaterLevel - ro.y) / rd.y : t1;
-                tU = max(0.0, min(tExit, t1));
-            }
-            col = underwaterFog(col, tU);
-        }
+        if (uw)
+            col = seaFromInside(ro, rd);
         oHdr = vec4(col, 1.0);
         oGPos = vec4(0.0, 0.0, 0.0, 0.0);
         oGNorm = vec4(0.0, 0.0, 0.0, 0.0);

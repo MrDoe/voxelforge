@@ -423,32 +423,66 @@ vec3 shadeWaterSplat(vec3 pw, vec3 rd, vec3 ro, float tWater, out float outA)
         return seaColor(rd, pw, tWater, n, roughness, rc, footprint);
     }
 
-    // from below: the mirror of the bed and the window of sky
-    vec3 nFace = -n;
-    float ndv = max(dot(-rd, nFace), 0.0);
-    float fres = 0.02 + 0.98*pow(1.0 - ndv, 5.0);
-    float reflSun = max(dot(reflect(rd, nFace), kSunDir), 0.0);
-    float sunGlint = pow(reflSun, 700.0) * 5.0 + pow(reflSun, 90.0) * 0.55;
-    float wsh = 1.0; // water is always lit
-    vec3 col;
-    vec3 R = reflect(rd, nFace);
-    vec3 rc = skyColor(vec3(R.x, -abs(R.y), R.z));
+    // From below the sky is seen only through a round window overhead (Snell's: up to
+    // about 49 degrees from straight up); outside it the surface is a mirror of the water.
+    // the waves count for more from below: without it the mirror is a flat ceiling
+    const vec3 nFace = -normalize(vec3(n.x * 2.5, n.y, n.z * 2.5));
+    const float ndv = max(dot(-rd, nFace), 0.0);
+    const vec3 R = reflect(rd, nFace);
+    const vec3 deep = underwaterFog(vec3(0.0), 1000.0); // the water itself
+    vec3 rc = deep;
     float rth = splatReflectBed(pw, R);
     if (rth > 0.0)
-        rc = shadeFloorSplat(pw + R * rth, R);
+        rc = underwaterFog(shadeFloorSplat(pw + R * rth, R), rth);
     vec3 objR = splatReflectObjects(pw, R);
     if (objR.x >= 0.0)
         rc = mix(rc, objR, 0.45);
-    vec3 skyT = skyColor(vec3(rd.x, abs(rd.y), rd.z));
-    skyT *= vec3(0.55, 0.80, 0.85);
-    col = mix(skyT, rc * mix(vec3(0.45,0.55,0.55), vec3(1.0), wsh), fres)
-          + sunCol() * sunGlint * wsh;
-    float bedH = heightAt(pw.xz);
-    float depth = max(kWaterLevel - bedH, 0.0);
-    col += sunCol() * causticAt(pw.xz, pc.misc.y) * 0.3 * exp(-depth * 0.45);
+    rc = mix(rc, deep, 0.35);
+    const float kRefract = 1.333;
+    const float sin2Out = kRefract * kRefract * (1.0 - ndv * ndv);
+    vec3 col = rc;
+    if (sin2Out < 1.0) {
+        const vec3 T = refract(rd, nFace, kRefract);
+        const float fres = 0.02 + 0.98 * pow(1.0 - sqrt(1.0 - sin2Out), 5.0);
+        const float toSun = max(dot(T, kSunDir), 0.0);
+        const float shallow = exp(-max(kWaterLevel - heightAt(pw.xz), 0.0) * 0.45);
+        const vec3 through =
+            skyColor(vec3(T.x, abs(T.y), T.z)) * vec3(0.55, 0.80, 0.85) +
+            sunCol() * (pow(toSun, 700.0) * 5.0 + pow(toSun, 90.0) * 0.55 +
+                        causticAt(pw.xz, pc.misc.y) * 0.15 * shallow);
+        col = mix(through, rc, fres);
+    }
     col = mix(col, fogColor(rd, pw), 1.0-exp(-tWater*0.004));
     outA = 1.0; // (overlapping half-transparent disks showed as rings)
     return col;
+}
+
+// Under water the background is the sea itself, never the sky: upwards its surface
+// from below, otherwise the bed carried on past the edge of the world, at the depth it
+// has at the edge (heightAt clamps) with the look of the bed mirrored back into it,
+// so it goes on without streaks. Both are lost in the water with distance.
+vec2 mirrorIntoWorld(vec2 xz)
+{
+    const float half_ = 0.5 * pc.b.x;
+    return mix(xz, sign(xz) * (2.0 * half_ - abs(xz)), greaterThan(abs(xz), vec2(half_)));
+}
+vec3 seaFromInside(vec3 ro, vec3 rd)
+{
+    if (rd.y > 0.02) {
+        const float t = (kWaterLevel - ro.y) / rd.y;
+        float alpha = 1.0;
+        return underwaterFog(shadeWaterSplat(ro + rd * t, rd, ro, t, alpha), t);
+    }
+    if (rd.y < -0.02) {
+        float t = (heightAt(ro.xz) - ro.y) / rd.y;
+        t = (heightAt(ro.xz + rd.xz * clamp(t, 0.0, 100.0)) - ro.y) / rd.y;
+        if (t > 0.0 && t < 100.0) {
+            vec3 q = ro + rd * t;
+            q.xz = mirrorIntoWorld(q.xz);
+            return underwaterFog(shadeFloorSplat(q, rd), t);
+        }
+    }
+    return underwaterFog(vec3(0.0), 1000.0);
 }
 
 // THE SEA TO THE HORIZON. The voxel world is a square and its water ends at
