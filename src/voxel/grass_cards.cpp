@@ -73,6 +73,11 @@ int grassBiomeAt(float x, float z, int mat, float blur)
     return bn < 0.54f ? 0 : bn < 0.62f ? 1 : bn < 0.70f ? 2 : 3;
 }
 
+bool grassFreshAt(float x, float z, float blur)
+{
+    return vnoise(x, z, 24.0f, 812u) + blur * 0.12f > 0.69f;
+}
+
 bool grassStalksAt(float x, float z)
 {
     return vnoise(x, z, 38.0f, 555u) > 0.73f;
@@ -126,7 +131,8 @@ std::vector<GrassCard> buildGrassCards(const GrassCardLayerFn& layerForCard,
         // In some stretches (about a third of the isle) the old ground cover grows in
         // place of most of it: the nandina stalks, dense, with only a few flowers.
         const bool stalks = grassStalksAt(x, z);
-        if (sheet && hash01(id, 11u) > (stalks ? 0.4f : 1.0f) * bio.sheetDensity * 0.27f *
+        const bool fresh = grassFreshAt(x, z, hash01(id, 18u) - 0.5f);
+        if (sheet && hash01(id, 11u) > (stalks ? 0.4f : 1.0f) * bio.sheetDensity * (fresh ? 0.17f : 0.27f) *
                                           (0.35f + 1.1f * vnoise(x, z, 9.0f, 90u))) {
             const float share = stalks ? 0.6f : bio.oldShare * 0.75f * (0.55f + 0.9f * vnoise(x, z, 14.0f, 77u));
             if (hash01(id, 15u) >= share)
@@ -140,7 +146,7 @@ std::vector<GrassCard> buildGrassCards(const GrassCardLayerFn& layerForCard,
         const float ang = hash01(id, 2u) * 6.2831853f;
         // Wide length/width ranges: a meadow has tall seed heads and short
         // cut blades side by side, not a uniform carpet.
-        float len = (0.20f + 0.62f * hash01(id, 3u) * hash01(id, 3u)) *
+        float len = ((fresh ? 0.24f : 0.20f) + (fresh ? 0.78f : 0.62f) * hash01(id, 3u) * hash01(id, 3u)) *
                     (sheet ? 1.0f : bio.oldLen);
         float wid = 0.018f + 0.050f * hash01(id, 4u);
         float lean = 0.05f + 0.28f * hash01(id, 5u);
@@ -204,6 +210,10 @@ std::vector<GrassCard> buildGrassCards(const GrassCardLayerFn& layerForCard,
             tone = glm::vec3(1.70f, 1.52f, 1.22f); // dry, grey-beige straw
         else if (dry > 0.84f)
             tone = glm::vec3(0.52f, 0.86f, 0.62f); // dark green tufts
+        // the fresh stretches: no straw, and bright enough to undo grass.frag's olive
+        // (its multiplier is 0.27 0.28 0.38 where it was 0.84 0.92 0.76)
+        if (fresh)
+            tone = glm::vec3(3.11f, 3.29f, 2.00f);
         c.tintMat = glm::vec4(bio.tint[0] * tone.x * (0.90f + 0.20f * hash01(id, 7u)),
                               bio.tint[1] * tone.y * (0.94f + 0.12f * hash01(id, 8u)),
                               bio.tint[2] * tone.z * (0.88f + 0.24f * hash01(id, 9u)), float(mat));

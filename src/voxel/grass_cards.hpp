@@ -68,6 +68,9 @@ using GrassCardLayerFn = std::function<int(float x, float z, int mat,
 // Which kind of meadow grows at a place: 0 dry pasture, 1 flower meadow, 2 clover
 // lawn, 3 tall lush grass. `blur` (-0.05..0.05) roughens the borders.
 int grassBiomeAt(float x, float z, int mat, float blur);
+// Whether the meadow here wears the earlier fresh green (bright, a little taller, no
+// straw) instead of the olive one. `blur` as for grassBiomeAt.
+bool grassFreshAt(float x, float z, float blur);
 // Whether the old nandina stalks take the place of most of the meadow here.
 bool grassStalksAt(float x, float z);
 std::vector<GrassCard> buildGrassCards(const GrassCardLayerFn& layerForCard,

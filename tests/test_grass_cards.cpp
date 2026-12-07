@@ -18,6 +18,12 @@ TEST_CASE("grass cards: the isle has all four kinds of meadow, none taking over"
     for (int i = 0; i < n; ++i)
         for (int k = 0; k < n; ++k)
             stalks += grassStalksAt(-50.f + i, -50.f + k);
+    int fresh = 0; // the earlier fresh green: a part of the isle, not most of it
+    for (int i = 0; i < n; ++i)
+        for (int k = 0; k < n; ++k)
+            fresh += grassFreshAt(-50.f + i, -50.f + k, 0.f);
+    CHECK(fresh > n * n / 5);
+    CHECK(fresh < n * n / 2);
     CHECK(stalks > n * n / 6);     // the old stalks cover a fifth to two fifths of the ground
     CHECK(stalks < n * n * 2 / 5);
     for (int b = 0; b < 4; ++b) {
