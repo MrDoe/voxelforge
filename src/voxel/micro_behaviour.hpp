@@ -169,6 +169,9 @@ struct MicroBehaviour {
     // body's middle moves yawTotal * s relative to it, forwards on one side and backwards
     // on the other: the legs read this to step round correctly.
     float yawTotal = 0.f;
+    // 0..1: how much the animal is turning, eased. Grazing it stands on four still legs,
+    // but not while it swings round: then it takes small steps.
+    float turnStep = 0.f;
     float headingTarget = 0.f;
     bool hasHeadingTarget = false;
 

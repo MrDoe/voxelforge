@@ -859,6 +859,33 @@ TEST_CASE("micro behaviour: on a turn the legs of the two sides step in opposite
     CHECK(std::abs((after[0] - before[0]) - (after[1] - before[1])) > 0.01f);
 }
 
+TEST_CASE("micro behaviour: a grazing animal steps its legs while it turns, and stands still otherwise")
+{
+    using namespace vf::voxel;
+    MicroBehaviour b;
+    REQUIRE(b.configure("grazer 0.2 2 0.5"));
+    b.rig = testQuadRig();
+    b.reset(glm::vec3(0.f), 0.f);
+    b.command = MicroBehaviour::Command::Graze;
+    b.heading = 0.f;
+    b.headingTarget = 2.5f;
+    b.hasHeadingTarget = true;
+    float lo = 1e9f, hi = -1e9f;
+    for (int i = 0; i < 150; ++i) { // 2.5 s: in the middle of the turn
+        b.update(1.f / 60.f);
+        b.animateBones();
+        lo = std::min(lo, boneAngleX(b.boneRot[1]));
+        hi = std::max(hi, boneAngleX(b.boneRot[1]));
+    }
+    CHECK(hi - lo > 0.1f); // the leg swung to and fro
+    b.turnStep = 0.f;      // standing: four still legs, as before
+    b.animateBones();
+    const float stood = boneAngleX(b.boneRot[1]); // (the body's slight bow is in it)
+    b.yawTotal += 0.7f;
+    b.animateBones();
+    CHECK(std::abs(boneAngleX(b.boneRot[1]) - stood) < 1e-3f);
+}
+
 TEST_CASE("micro behaviour: a fish swims a circle about its place, rising and sinking, tail beating")
 {
     using namespace vf::voxel;

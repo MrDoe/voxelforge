@@ -487,6 +487,8 @@ void MicroBehaviour::update(float dt)
     while (yawDelta < -3.14159265f) yawDelta += 6.28318531f;
     yawTotal += yawDelta;
     const float turnRate = yawDelta / std::max(dt, 1e-4f);
+    const float turning = smoothstep01((std::abs(turnRate) - 0.02f) / 0.10f);
+    turnStep += std::clamp(turning - turnStep, -2.5f * dt, 2.5f * dt);
     // How much of its walking speed the animal keeps: it turns first and walks
     // after - the further round it still has to go, the less it advances, until
     // it all but pivots on the spot (with its feet stepping, see below). A
@@ -597,6 +599,7 @@ void MicroBehaviour::pinPose(glm::vec3 offsetIn, float headingDeg,
     headTurnCur = 0.f;
     // A pinned pose must be exactly reproducible: no bank, no recovery step.
     turnLean = 0.f;
+    turnStep = 0.f;
     escapeValid = false;
     // The same yaw the walk applies; the sway/bob are gait-driven and are
     // deliberately left out - a pinned pose must be exactly reproducible.
@@ -720,7 +723,11 @@ void MicroBehaviour::animateBones()
             // forwards on the outside, backwards on the inside. Its phase takes that
             // distance in strides, so the legs step round instead of walking on the spot.
             const float lateral = glm::dot(b.a - rig.center, side);
-            const float turnPhase = yawTotal * lateral / std::max(0.05f, this->stride);
+            // (the whole distance from the middle counts, and the steps of a turn are short
+            // and quick: on the lateral distance alone a slow turn took one step in 13 s)
+            const float arm = std::copysign(glm::length(glm::vec2(lateral, glm::dot(b.a - rig.center, fwd))),
+                                            lateral);
+            const float turnPhase = yawTotal * arm / std::max(0.05f, 0.55f * this->stride);
             float u = gaitPhase / 6.28318531f + turnPhase + beat;
             u -= std::floor(u);
             // STANCE: the hoof sweeps backwards at exactly the speed the body
@@ -740,8 +747,9 @@ void MicroBehaviour::animateBones()
                 sweep = 1.f - 2.f * smoothstep01(s);
             }
             angle = sweep * amp;
-            // A grazing animal STANDS on four feet.
-            angle *= (1.f - grazeBlend);
+            // A grazing animal STANDS on four feet - unless it is turning: legs that
+            // stay put under a swinging body slide over the ground.
+            angle *= std::max(1.f - grazeBlend, 0.7f * turnStep);
             break;
         }
         case BoneRole::Spine: {
