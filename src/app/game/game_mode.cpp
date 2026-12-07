@@ -1428,6 +1428,10 @@ GameKeys App::gamePollKeys()
 // The first gamepad plugged in adds to what the keys ask for (game/gamepad.hpp).
 bool App::gameAddPad(GameKeys& k)
 {
+#ifdef VF_MOBILE
+    (void)k; // the phone has no GLFW, and its own touch controls
+    return false;
+#else
     for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid) {
         GLFWgamepadstate s;
         if (!glfwJoystickIsGamepad(jid) || !glfwGetGamepadState(jid, &s))
@@ -1473,6 +1477,7 @@ bool App::gameAddPad(GameKeys& k)
     }
     m_game.prevPadWheel = 0;
     return false;
+#endif
 }
 
 void App::gameFootsteps(bool moving, bool run, float walkedBefore, float dt)
