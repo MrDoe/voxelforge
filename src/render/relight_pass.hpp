@@ -21,6 +21,9 @@ public:
     // voxel/occluder_bits.hpp packOccluders. Waits for the device.
     void setOccluders(const std::vector<uint32_t>& packed);
     enum class Target { Surfels, MeshCorners };
+    // The two buffers record() works on (either may be null). Before the first
+    // record() of a command buffer.
+    void bindTargets(VkBuffer surfels, VkBuffer meshCorners);
     // Relight `count` items of `buffer` from `first` for the sun at `sun`.
     void record(VkCommandBuffer cmd, VkDescriptorSet worldSet, Target target,
                 VkBuffer buffer, const RaymarchPush& push, uint32_t first, uint32_t count,

@@ -65,6 +65,7 @@ void App::relightShadows(VkCommandBuffer cmd, const vf::RaymarchPush& push)
     uint32_t budget = 20000;
     if (const char* e = getenv("VF_RELIGHT_BUDGET"))
         budget = uint32_t(std::max(0, atoi(e)));
+    m_relightPass.bindTargets(m_splatPass.surfelBuffer(), m_microSvoPass.meshVertexBuffer());
     using Target = vf::RelightPass::Target;
     const vf::voxel::SweepRange r = m_sunSweep.next(sun, budget);
     if (r.count)

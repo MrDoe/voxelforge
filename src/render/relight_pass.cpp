@@ -98,6 +98,28 @@ void RelightPass::setOccluders(const std::vector<uint32_t>& packed)
     vkUpdateDescriptorSets(m_ctx->device(), 1, &w, 0, nullptr);
 }
 
+// Not from record(): updating a set that the command buffer has bound already
+// makes the whole buffer invalid, which happened with the second target.
+void RelightPass::bindTargets(VkBuffer surfels, VkBuffer corners)
+{
+    if (!m_set)
+        return;
+    // the set must be complete before the pipeline is first used: a target that
+    // is not there yet is stood in for by the other
+    const VkBuffer want[2] = { surfels ? surfels : corners, corners ? corners : surfels };
+    for (int t = 0; t < 2; ++t) {
+        if (!want[t] || want[t] == m_bound[t])
+            continue;
+        vkDeviceWaitIdle(m_ctx->device()); // loaded or grown
+        VkDescriptorBufferInfo bi { want[t], 0, VK_WHOLE_SIZE };
+        VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set,
+                                 uint32_t(t == 0 ? 0 : 2), 0, 1,
+                                 VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bi, nullptr };
+        vkUpdateDescriptorSets(m_ctx->device(), 1, &w, 0, nullptr);
+        m_bound[t] = want[t];
+    }
+}
+
 void RelightPass::record(VkCommandBuffer cmd, VkDescriptorSet worldSet, Target target,
                          VkBuffer buffer, const RaymarchPush& push, uint32_t first,
                          uint32_t count, glm::vec3 sun)
@@ -105,20 +127,8 @@ void RelightPass::record(VkCommandBuffer cmd, VkDescriptorSet worldSet, Target t
     if (!ready() || !buffer || !count)
         return;
     const int which = target == Target::MeshCorners ? 1 : 0;
-    // bind what is there, and the other binding too: the set must be complete
-    // before the pipeline is first used
-    for (int t = 0; t < 2; ++t) {
-        const VkBuffer want = t == which ? buffer : (m_bound[t] ? m_bound[t] : buffer);
-        if (want == m_bound[t])
-            continue;
-        vkDeviceWaitIdle(m_ctx->device()); // loaded or grown
-        VkDescriptorBufferInfo bi { want, 0, VK_WHOLE_SIZE };
-        VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set,
-                                 uint32_t(t == 0 ? 0 : 2), 0, 1,
-                                 VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bi, nullptr };
-        vkUpdateDescriptorSets(m_ctx->device(), 1, &w, 0, nullptr);
-        m_bound[t] = want;
-    }
+    if (m_bound[which] != buffer)
+        return; // bindTargets() was not given this buffer
     // after the previous frame's reads of the surfels, before this one's
     const VkPipelineStageFlags2 readers = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
                                           VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
