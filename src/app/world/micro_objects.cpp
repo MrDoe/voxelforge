@@ -1337,6 +1337,11 @@ void App::updateMicroBehaviours(float dt)
         const float prevHeading = b.heading;
         const float prevGait = b.gait;
         if (!frozen) {
+            if (m_game.active) { // an animal sees the player on its own level
+                const glm::vec3 to = m_game.player.pos - (b.pivot + b.offset);
+                if (std::abs(to.y) < 2.0f)
+                    b.notice(glm::vec2(to.x, to.z), m_game.running);
+            }
             b.update(dt);
             // How long the cached escape answer has stood unanswered.
             b.scanAge += dt;

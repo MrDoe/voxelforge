@@ -1865,6 +1865,7 @@ void App::updateGame(float dt)
     GameKeys keys = g.scripted ? gameScriptKeys(dt) : gamePollKeys();
     if (g.quit)
         return;
+    g.running = false; // set again below while he is playing and does run
     const bool useEdge = keys.use && !g.prevUse;
     const bool torchEdge = keys.torch && !g.prevTorch;
     const bool drinkEdge = keys.drink && !g.prevDrink;
@@ -1964,6 +1965,7 @@ void App::updateGame(float dt)
         }
         if (!m_args.camSet)
             m_camera.pos = g.player.eyePos(g.data.player);
+        g.running = in.run && g.player.walked - walkedBefore > 1.2f * g.data.player.walkSpeed * dt;
         gameFootsteps(glm::length(keys.move) > 0.1f, keys.run, walkedBefore, dt);
         gameFindTargets();
         if (useEdge)

@@ -127,6 +127,7 @@ struct GameRuntime {
     GameScreen heardScreen = GameScreen::Win; // for what starts with a screen
     std::string showPage; // Options page to open ("picture", "sound"), once
     bool wasInWater = false;
+    bool running = false; // moving at a run: the animals take fright
     float winDelay = -1.f;    // seconds until the win panel, < 0 = none
 
     // a sun change asked for a world reload that has not landed yet

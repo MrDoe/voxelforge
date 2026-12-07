@@ -884,3 +884,63 @@ TEST_CASE("micro behaviour: a fish swims a circle about its place, rising and si
     CHECK(hi - lo < 0.7f);                                    // within the bob it was given
     CHECK(headingSwing > 0.01f);                              // the body beats from side to side
 }
+
+namespace {
+// a sheep standing at its home, head down in the middle of a graze
+vf::voxel::MicroBehaviour grazingSheep()
+{
+    vf::voxel::MicroBehaviour b;
+    REQUIRE(b.configure("grazer 0.24 2.5 0.45"));
+    b.reset(glm::vec3(0.0f), 1.7f);
+    b.state = vf::voxel::MicroBehaviour::State::Graze;
+    b.stateT = 4.0f;
+    b.heading = 0.0f; // facing +z
+    return b;
+}
+float wrapped(float a) { return std::remainder(a, 6.28318531f); }
+} // namespace
+
+TEST_CASE("micro behaviour: a grazer looks up at someone close by and stays put")
+{
+    auto b = grazingSheep();
+    CHECK(b.grazeBlend() > 0.9f);
+    const glm::vec2 him(1.5f, 0.0f); // beside it, towards +x
+    float previous = b.grazeBlend(), jump = 0.0f;
+    for (int i = 0; i < 240; ++i) {
+        b.notice(him, false);
+        b.update(1.0f / 60.0f);
+        jump = std::max(jump, std::abs(b.grazeBlend() - previous));
+        previous = b.grazeBlend();
+    }
+    CHECK(b.grazeBlend() < 0.05f); // head up
+    CHECK(jump < 0.05f);           // raised, not snapped
+    CHECK(glm::length(glm::vec2(b.offset.x, b.offset.z)) < 0.01f);
+    // body and head together look his way (+x is a quarter turn)
+    CHECK(std::abs(wrapped(b.heading + b.headTurnCur - 1.5708f)) < 0.15f);
+}
+
+TEST_CASE("micro behaviour: a grazer makes off from someone running at it")
+{
+    auto b = grazingSheep();
+    const glm::vec2 him(0.0f, 2.0f); // in front of it
+    for (int i = 0; i < 360; ++i) {
+        b.notice(him, true);
+        b.update(1.0f / 60.0f);
+    }
+    CHECK(b.offset.z < -1.0f); // away from him
+}
+
+TEST_CASE("micro behaviour: far away, or told what to do, a grazer pays no heed")
+{
+    auto far = grazingSheep(), told = grazingSheep();
+    told.command = vf::voxel::MicroBehaviour::Command::Graze;
+    for (int i = 0; i < 60; ++i) {
+        far.notice(glm::vec2(8.0f, 0.0f), true);
+        told.notice(glm::vec2(1.0f, 0.0f), true);
+        far.update(1.0f / 60.0f);
+        told.update(1.0f / 60.0f);
+    }
+    CHECK(far.grazeBlend() > 0.9f);
+    CHECK(told.grazeBlend() == 1.0f);
+    CHECK(glm::length(glm::vec2(told.offset.x, told.offset.z)) < 0.01f);
+}

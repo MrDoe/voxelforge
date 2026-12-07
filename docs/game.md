@@ -206,6 +206,8 @@ These are scenery features, visible in the editor too.
   0 = east). Without it the air is still. A headless render shows the moment
   given by `--animtime`.
 - A micro layer's `"scale"` grows it about its base centre.
+- In the game an animal looks up from grazing and watches you when you come close,
+  and makes off when you run at it.
 - Walking animals turn with weight: the turning speed is eased (a sheep manages about
   60 degrees a second, a crab twice that), the head leads the turn, the feet step while
   the body comes round, and the further round an animal still has to go the less it
@@ -294,7 +296,7 @@ in a headless `--smoke` run (the file has red and blue swapped).
 
 ## Not there yet
 
-Creature behaviour that reacts to the player beyond stepping round them,
+Creature behaviour that reacts to more than your nearness (food, tools, sound),
 falling objects, and levels
 larger than the 102.4 m world.
 
