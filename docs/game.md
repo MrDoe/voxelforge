@@ -286,5 +286,6 @@ Creature behaviour that reacts to the player beyond stepping round them,
 falling objects, gamepad input, more than one save slot in the menu, and levels
 larger than the 102.4 m world.
 
-Known rough edges: shadows baked for a
-prop remain until the next world rebuild after it is picked up.
+Known rough edges: a prop's sun shadow goes
+within seconds of picking it up, but the faint darkening baked under it stays
+until the next world rebuild.

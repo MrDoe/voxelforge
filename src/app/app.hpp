@@ -34,6 +34,7 @@
 #include "rhi/context.hpp"
 #include "rhi/resources.hpp"
 #include "rhi/swapchain.hpp"
+#include "voxel/occluder_bits.hpp"
 #include "voxel/lamp_shadow.hpp"
 #include "voxel/grass_cards.hpp"
 #include "render/dof_pass.hpp"
@@ -846,6 +847,8 @@ private:
     vf::voxel::SunSweep m_sunSweep, m_meshSweep; // surfels, mesh corners
     uint64_t m_relightGeneration = 0, m_relightMeshGeneration = 0;
     bool m_relightTried = false;
+    // each small object's grid, so that taking one away does not sample them all again
+    std::unordered_map<size_t, vf::voxel::OccluderSet> m_occluderCache;
     bool m_relightOccludersStale = true;
     bool sunShadowsMove() const;
     void relightShadows(VkCommandBuffer cmd, const vf::RaymarchPush& push);

@@ -746,6 +746,8 @@ void App::loadMicroObjects()
     // row again, so once is enough. ("baked" or "baked indoors" in world.json.)
     m_microFurniture.clear();
     m_furnitureCells.reset();
+    m_occluderCache.clear(); // the objects were loaded anew
+    m_relightOccludersStale = true;
     for (size_t i = 0; i < m_microBehaviours.size() && i < behaviourFiles.size(); ++i)
         if (behaviourFiles[i] == "baked indoors")
             m_microFurniture.push_back(i);

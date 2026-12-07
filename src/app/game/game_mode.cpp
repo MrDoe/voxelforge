@@ -1091,6 +1091,11 @@ void App::gameSyncProps()
             continue;
         m_microHidden[index] = hide;
         m_furnitureCells.reset();
+        // its shadow goes with it: leave it out of the sun test and test again
+        m_microOccluders[index].castsBaked = !hide;
+        m_relightOccludersStale = true;
+        m_sunSweep.invalidate();
+        m_meshSweep.invalidate();
         const vf::voxel::MicroOccluder& o = m_microOccluders[index];
         const glm::vec3 base(0.5f * (o.aabbMin.x + o.aabbMax.x), o.aabbMin.y,
                              0.5f * (o.aabbMin.z + o.aabbMax.z));
