@@ -331,6 +331,11 @@ vf::voxel::SolidTest App::gameSolid(glm::vec3 feet)
     const glm::vec3 lo = feet - glm::vec3(2.0f, 1.5f, 2.0f);
     const glm::vec3 hi = feet + glm::vec3(2.0f, 3.5f, 2.0f);
     for (size_t i = 0; i < m_microFields.size(); ++i) {
+        // what swims gets out of a diver's way: solid, the shark crossing the
+        // channel counted as ground grown around the body and lifted it out
+        if (i < m_microBehaviours.size() && m_microBehaviours[i].active &&
+            m_microBehaviours[i].kind == vf::voxel::MicroBehaviour::Kind::Swim)
+            continue;
         glm::vec3 a, b;
         if (microWorldBounds(i, a, b) && glm::all(glm::lessThanEqual(a, hi)) &&
             glm::all(glm::greaterThanEqual(b, lo)))
