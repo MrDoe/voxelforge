@@ -844,7 +844,7 @@ one costs a whole turn, because the bad call is rejected before any work runs.
 
 ## Tests & verification
 
-Run `ninja -C build check` (3 tests, about 1 min); see `docs/testing.md`. The
+Run `ninja -C build check` (3 tests, about 2 min); see `docs/testing.md`. The
 Python pixel gates and test groups named elsewhere in this file
 (`visual_check`, `live_edit_check`, `micro_check`, `test-visual`, …) were
 removed on 2026-12-03; git history has them. MCP and editor behaviour now has no
@@ -995,9 +995,9 @@ automated gate.
   every world from the camera cost 90 ms a frame with 25 objects.
 - Water-volume cells must encode a distance of at least 1 (`layered_world.cpp`):
   0 reads as solid and the water marker (mat 9) then glows after a live edit.
-- Check: `ninja -C build check` plays only the start of the game
-  (`tests/game/smoke.script`); nothing automated plays the whole quest, so walk
-  it yourself after moving props or buildings of the isle.
+- Check: `ninja -C build check` finishes the main quest by teleport
+  (`tests/game/smoke.script`), so a moved prop shows as a missing prompt; it does
+  not walk between the places, so walk those yourself after moving buildings.
 
 ## Micro-voxel objects — separate SVO worlds
 - A high-detail object (a 30 cm vase at 5 mm) gets **its own lattice, its own

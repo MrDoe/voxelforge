@@ -21,7 +21,7 @@ Requires Vulkan 1.3, `glslangValidator`, CMake ≥3.24, Ninja, Python3. Deps com
 
 ## Tests
 
-Small and fast; run all of it: `ninja -C build check` (builds, then 3 tests, about 1 min: unit, one scripted playthrough, GPU self-test). See `docs/testing.md`.
+Small and fast; run all of it: `ninja -C build check` (builds, then 3 tests, about 2 min: unit, one scripted playthrough, GPU self-test). See `docs/testing.md`.
 
 - Single doctest filter while iterating: `./build/vf_tests --test-case="chunk*"`.
 - The playthrough is `tests/game/smoke.script`, driven by `tests/game_check.py`. Extend it rather than adding runs: each launch costs a world load.

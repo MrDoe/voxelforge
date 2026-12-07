@@ -79,7 +79,7 @@ and lists fixes for common problems.
 ## Castaway, the game
 
 Voxelforge runs games that are defined by data in a scenery folder. The first
-one, **Castaway**, plays on LighthouseIsle: you wash ashore in the evening and
+one, **Castaway**, plays on LighthouseIsle: you wash ashore in the morning and
 have to light the lighthouse before a passing ship is gone. How to get there is
 yours to find out.
 

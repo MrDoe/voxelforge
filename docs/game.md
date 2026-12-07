@@ -264,8 +264,8 @@ This runs the unit tests (the game rules are in `tests/test_game_*.cpp`) and
 temporary save folder and checks that the scenery is left untouched. A script
 (`VF_GAME_SCRIPT=file`) drives the game at a fixed 60 Hz; its commands are
 listed in `src/app/game/game_script.cpp`. The stair waypoints of the island
-come from `lighthouse_info()` in `tools/isle_nature.py`. No automated run plays
-the whole quest through any more.
+come from `lighthouse_info()` in `tools/isle_nature.py`. The playthrough finishes
+the main quest by teleport; it does not walk the way between its places.
 
 `VF_HUD_SHOT=<frame>:<file.ppm>` captures the view with the HUD and menus, also
 in a headless `--smoke` run (the file has red and blue swapped).
@@ -283,9 +283,8 @@ in a headless `--smoke` run (the file has red and blue swapped).
 ## Not there yet
 
 Creature behaviour that reacts to the player beyond stepping round them,
-falling objects, gamepad input, more than one save slot in the menu, levels
-larger than the 102.4 m world, and packaged builds.
+falling objects, gamepad input, more than one save slot in the menu, and levels
+larger than the 102.4 m world.
 
 Known rough edges: shadows baked for a
-prop remain until the next world rebuild after it is picked up; the torch does
-not cast shadows.
+prop remain until the next world rebuild after it is picked up.
