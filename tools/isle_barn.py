@@ -1437,10 +1437,13 @@ def main():
     micro += doors(scenery)
     # The room's objects take their light from what the load bakes per vertex
     # (as the doors do) instead of marching for every pixel; the furniture is
-    # also lit as indoors.
+    # also lit as indoors. So do the fixed parts outside: marching them cost
+    # 8 ms a frame in view of the barn.
+    outside = ("isle_barn_eaves", "isle_barn_stones", "isle_barn_fence_left",
+               "isle_barn_fence_back")
     for entry in micro:
         name = entry["name"]
-        if name.startswith("isle_barn_win_"):
+        if name.startswith("isle_barn_win_") or name in outside:
             entry["behaviour"] = "baked"
         elif name in ROOM_OBJECTS:
             entry["behaviour"] = "baked indoors"

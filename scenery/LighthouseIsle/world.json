@@ -2212,7 +2212,7 @@
    "meshUp": "y"
   },
   {
-   "file": "micro/isle_barn_eaves.vxw",
+   "file": "micro/isle_barn_eaves.vxw", "behaviour": "baked",
    "role": "micro",
    "name": "isle_barn_eaves",
    "pos": [
@@ -2228,7 +2228,7 @@
    "meshUp": "y"
   },
   {
-   "file": "micro/isle_barn_stones.vxw",
+   "file": "micro/isle_barn_stones.vxw", "behaviour": "baked",
    "role": "micro",
    "name": "isle_barn_stones",
    "pos": [
@@ -2244,7 +2244,7 @@
    "meshUp": "y"
   },
   {
-   "file": "micro/isle_barn_fence_left.vxw",
+   "file": "micro/isle_barn_fence_left.vxw", "behaviour": "baked",
    "role": "micro",
    "name": "isle_barn_fence_left",
    "pos": [
@@ -2260,7 +2260,7 @@
    "meshUp": "y"
   },
   {
-   "file": "micro/isle_barn_fence_back.vxw",
+   "file": "micro/isle_barn_fence_back.vxw", "behaviour": "baked",
    "role": "micro",
    "name": "isle_barn_fence_back",
    "pos": [
