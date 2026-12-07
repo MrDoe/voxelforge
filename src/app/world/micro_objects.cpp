@@ -573,6 +573,10 @@ void App::loadMicroObjects()
         oc.aabbMin = m_microFields[i].origin + occluderOffsets[i];
         oc.aabbMax = oc.aabbMin + m_microFields[i].extent();
         m_microOccluders.push_back(oc);
+        // sunlight in the sea is scattered: what lies wholly under it casts no shadow
+        // (the reef's walls turned the sand between them black at a low sun)
+        if (oc.aabbMax.y < -0.9f) // kWaterLevel in the shaders
+            m_microOccluders.back().castsBaked = false;
         // A layer can ask for an AUTONOMOUS BEHAVIOUR: it walks on its own
         // and stops to graze. The behaviour is a transform, not a re-bake, so
         // the object keeps its exact geometry while it moves.

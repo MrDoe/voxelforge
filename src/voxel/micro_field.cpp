@@ -503,7 +503,9 @@ void fillMicroBrick(const MicroField& f, uint32_t* data, int bx0, int by0, int b
                     w[0] = uint32_t(f.r[i]) | (uint32_t(f.g[i]) << 8) |
                            (uint32_t(f.b[i]) << 16) |
                            (uint32_t(uint8_t(sraw)) << 24);
-                    w[1] = 255u | (uint32_t(f.refl[i]) << 8) |
+                    // low byte: the cell's surface pattern (241..253), else 255
+                    const uint32_t pattern = f.tex[i] > 240 && f.tex[i] < 254 ? f.tex[i] : 255u;
+                    w[1] = pattern | (uint32_t(f.refl[i]) << 8) |
                            (uint32_t(f.rough[i]) << 16) |
                            (uint32_t(mat | 0x80u) << 24);
                 } else {

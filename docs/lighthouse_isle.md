@@ -222,18 +222,26 @@ the editor, and are not drawn with textures off (`VF_TEXTURES=0`).
 
 ## The reef
 
-South of the island, 40 to 50 m out, the sea bed falls from 1 to 4.5 m below the surface. `tools/isle_reef.py` authors the
-reef there (`reef`, `fish`, `world` stages; the manifest gets entries inserted, nothing else of it is rewritten):
+South of the island the sea bed falls from about 2 to 5.5 m below the surface towards the world's edge.
+`tools/isle_reef.py` authors the reef there (stages `reef`, `fish`, `world`; `world` replaces the reef's entries in
+`world.json` and keeps every other entry's text):
 
-- nine **reef heads** (`micro/isle_reef_N.vxw`, 0.04 m cells): rock with algae, grown over with branching, table and brain
-  corals, sea fans, tube sponges, anemones, urchins, stars and giant clams, a few on the sand round each head;
+- a **channel of sand** at x = -8 running down the slope, swum from the beach outwards, between two **walls** of
+  twelve stretches (`micro/isle_reef_N.vxw`, 0.03 m cells): blue and green sponges, leaf corals and bushes west, red
+  tables, roses and anemones east. Their places are noted in `micro/isle_reef_places.json`;
 - three **sea grass** meadows (`isle_seagrass_N`) on the shelf;
-- **fish**, each its own file (a layer is told apart by its file), facing +Z, moving by `swim RADIUS SPEED START_DEG BOB`:
-  a school of chromis over head 4 and another over head 5, butterflyfish, clownfish round an anemone, blue tangs,
-  parrotfish, a turtle and an eagle ray. The body of a fish is eight cells thick (a thinner one traces black).
+- **fish**, each its own file, facing +Z, moving by `swim RADIUS SPEED START_DEG BOB`: a school of black, white and
+  yellow banner fish, clownfish, orange anthias, chromis, angelfish, a grouper, a turtle, a ray and a shark. The
+  body of a fish is eight cells thick (a thinner one traces black).
 
-Seen from under the water the sea has its own fog (`underwaterFog`, common_base.glsl): red dies first, about 20 m of
-sight in daylight. A submerged object is not shadowed by the sea bed it stands on (`worldShadow`).
+**Surface patterns.** A cell may carry a pattern that the micro shader draws on it (`microPattern`,
+micro_shade.glsl): 1 brain ridges, 2 polyps, 3 pores, 4 grain, 5 veins. The generator sets it (`Cells.pattern`); it
+is the eighth column of the cell file and travels in the `.vxw` record's reserved byte as 240 + number.
+
+**The sea from inside** (shaders): blue water that takes red first (`underwaterFog`), the surface with Snell's window,
+shafts of light and drifting specks (`post.comp`, only while the camera is in the sea, render flag 65536), the bed as
+pale rippled sand (`splat.frag`). Nothing wholly under water casts a sun shadow, and submerged objects are not shadow
+tested; near the eye they are lit a little warm, as by a diver's lamp.
 
 ## Re-baking
 

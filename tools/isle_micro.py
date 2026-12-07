@@ -34,11 +34,17 @@ class Cells:
     def __init__(self, voxel):
         self.voxel = voxel
         self.cells = {}
+        self.pattern = 0      # surface pattern of the cells put from now on (1..13)
+        self.patterns = {}
 
     def put(self, i, j, k, mat, rgb, jitter=6, seed=0):
         h = (i * 73856093 ^ j * 19349663 ^ k * 83492791 ^ seed * 2654435761) & 0xFFFF
         d = int((h / 65535.0 - 0.5) * 2 * jitter)
         self.cells[(i, j, k)] = (mat, tuple(max(0, min(255, c + d)) for c in rgb))
+        if self.pattern:
+            self.patterns[(i, j, k)] = self.pattern
+        else:
+            self.patterns.pop((i, j, k), None)
 
     def fill(self, lo, hi, inside, mat, rgb, jitter=6, seed=0):
         """Every cell whose centre (metres) lies in the box and passes `inside`."""
@@ -84,8 +90,10 @@ class Cells:
         lo = self.origin()
         with tempfile.NamedTemporaryFile("w", suffix=".cells", delete=False) as f:
             for (i, j, k), (mat, rgb) in sorted(self.cells.items()):
-                f.write("%d %d %d %d %d %d %d\n"
-                        % (i - lo[0], j - lo[1], k - lo[2], mat, *rgb))
+                pattern = self.patterns.get((i, j, k), 0)
+                f.write("%d %d %d %d %d %d %d%s\n"
+                        % (i - lo[0], j - lo[1], k - lo[2], mat, *rgb,
+                           " %d" % pattern if pattern else ""))
             path = f.name
         env = dict(os.environ, VF_SCENERY="LighthouseIsle")
         p = subprocess.run([TOOL, "--cells", path, "--voxel", str(self.voxel), "--out", name],

@@ -190,9 +190,10 @@ float seaNoise(vec2 p)
 vec3 seaShafts(vec3 rd, float sceneT, float time)
 {
     const vec3 sun = normalize(pc.sunDir.xyz);
-    const vec3 toSun = -refract(-sun, vec3(0.0, 1.0, 0.0), 0.75);
-    const float along = max(dot(rd, toSun), 0.0);
-    const vec3 u = normalize(cross(toSun, vec3(0.0, 0.0, 1.0)));
+    // leaning towards the sun but near upright, so there are shafts whichever way one looks
+    const vec3 toSun = normalize(-refract(-sun, vec3(0.0, 1.0, 0.0), 0.75) + vec3(0.0, 1.6, 0.0));
+    const float along = clamp(dot(rd, toSun) * 0.75 + 0.45, 0.0, 1.0);
+    const vec3 u = normalize(cross(toSun, vec3(0.31, 0.0, 0.95)));
     const vec3 v = cross(toSun, u);
     const vec2 around = normalize(vec2(dot(rd, u), dot(rd, v)) + 1e-5);
     float beam = 0.6 * seaNoise(around * 7.0 + vec2(time * 0.21, -time * 0.17)) +
@@ -200,7 +201,7 @@ vec3 seaShafts(vec3 rd, float sceneT, float time)
     beam = smoothstep(0.48, 0.86, beam);
     const float day = smoothstep(0.0, 0.4, sun.y);
     const float water = 1.0 - exp(-sceneT * 0.14); // more water in the way, more scatter
-    return vec3(0.16, 0.46, 0.62) * (beam * 0.75 + 0.10) * pow(along, 2.5) * water * day;
+    return vec3(0.16, 0.46, 0.62) * (beam * 0.80 + 0.06) * pow(along, 2.0) * water * day;
 }
 
 // Specks of plankton and sand adrift, in a few shells round the eye.
@@ -303,6 +304,11 @@ void main()
     // measured without the bloom, which the neighbours do not carry either
     float local = localToneGain(pix, ext, imageLoad(uHdr, pix).rgb, expo);
     vec3 col = tonemapAgX(hdr * expo * local, int(pc.misc.z + 0.5));
+    if ((gRenderFlags & 65536) != 0) {
+        // the film curve takes the saturation the reef lives by: give some back
+        const float grey = dot(col, vec3(0.299, 0.587, 0.114));
+        col = clamp((mix(vec3(grey), col, 1.28) - 0.46) * 1.10 + 0.46, 0.0, 1.0);
+    }
 
     // ---- brush DEPTH indicator (screen space) ----
     // Drawn BEFORE the selection outline block and deliberately NOT gated on

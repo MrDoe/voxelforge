@@ -141,6 +141,7 @@ void main()
     gRenderFlags = int(pc.misc.x + 0.5);
     gTexOv = vTex; // per-surfel override; 0 = use the material's atlas slot
     vec3 ro = pc.camPos.xyz;
+    float seaRim = 0.0; // how far a bed fragment is lost at the world's edge
 
     if (SKY_MODE == 1) {
         // fullscreen sky: vView carries the per-vertex view direction
@@ -487,8 +488,9 @@ void main()
         }
         // The sea bed: pale sand in ripples, as on a reef. Done on the lit colour,
         // because the material's own texture would override an albedo change.
-        if (PASS_MODE != 5 && !surfelIsObject(vMat.w) && q.y < kWaterLevel - 0.25 &&
-            underWater(q.xz)) {
+        const bool seaSand = PASS_MODE != 5 && !surfelIsObject(vMat.w) &&
+                             q.y < kWaterLevel - 0.25 && underWater(q.xz);
+        if (seaSand) {
             const float into = smoothstep(0.25, 0.7, kWaterLevel - q.y);
             const float wave = dot(q.xz, vec2(0.93, 0.37)) * 23.0 +
                                2.3 * sin(q.x * 1.7 + q.z * 0.6) + 1.6 * sin(q.z * 2.9 - q.x * 0.4);
@@ -498,9 +500,8 @@ void main()
             const vec3 sand = luma * vec3(2.25, 2.15, 1.95) * mix(1.0, 0.80 + 0.45 * crest, near);
             col = mix(col, sand, 0.85 * into);
             // towards the end of the world the bed is lost in the water, so it
-            // has no straight rim against the open sea
-            const float rim = 0.5 * pc.b.x - max(abs(q.x), abs(q.z));
-            col = mix(col, vec3(0.003, 0.105, 0.330), smoothstep(5.0, 0.4, rim) * into);
+            // has no straight rim against the open sea (applied after the fog)
+            seaRim = smoothstep(5.0, 0.4, 0.5 * pc.b.x - max(abs(q.x), abs(q.z))) * into;
         }
         gAlbedo = albEff;
         gLight = col;  // captured HERE: the fog/mist composite below is a
@@ -508,6 +509,10 @@ void main()
                        // not of this surface's light response
         gRough = uTex.matTex[mId].w >= 0.0 ? 2.0 : rr.y; // 2 = grass: no SSR
         gRefl = rr.x;
+        if (seaSand) { // sand does not mirror: the reflections drew glassy strips on it
+            gRough = 2.0;
+            gRefl = 0.0;
+        }
         float fog = 1.0 - exp(-t * 0.0016);
         vec3 fc = fogColor(rd, q);
         // valley mist over the stream + damp hollows (reference river mood)
@@ -519,6 +524,8 @@ void main()
     // underwater volumetric when the camera itself is submerged
     if (gUnderwater) {
         col = underwaterFog(col, t);
+        if (seaRim > 0.0) // into exactly the colour of the open water behind
+            col = mix(col, seaFromInside(ro, vec3(rd.x, min(rd.y, 0.0), rd.z)), seaRim);
     }
 
     // Brush hover preview: tint the splats whose centre lies inside the

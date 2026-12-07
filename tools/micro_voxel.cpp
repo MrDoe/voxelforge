@@ -355,7 +355,9 @@ std::vector<VoxelRecord> makeAlpaca(const Options& o, int& nx, int& ny, int& nz)
 }
 
 // Cells written by a generator script (tools/isle_micro.py): one
-// "x y z mat r g b" per line, indices from 0 on the object's own lattice.
+// "x y z mat r g b [pattern]" per line, indices from 0 on the object's own
+// lattice. A pattern (1..13) is a surface the micro shader draws on the cell
+// (micro_shade.glsl microPattern); it rides in the record's reserved byte.
 std::vector<VoxelRecord> readCells(const std::string& path, int& nx, int& ny, int& nz)
 {
     std::vector<VoxelRecord> out;
@@ -366,9 +368,14 @@ std::vector<VoxelRecord> readCells(const std::string& path, int& nx, int& ny, in
     }
     int x = 0, y = 0, z = 0, mat = 0, r = 0, g = 0, b = 0;
     nx = ny = nz = 0;
-    while (std::fscanf(f, "%d %d %d %d %d %d %d", &x, &y, &z, &mat, &r, &g, &b) == 7) {
+    char line[128];
+    while (std::fgets(line, sizeof(line), f)) {
+        int pattern = 0;
+        if (std::sscanf(line, "%d %d %d %d %d %d %d %d", &x, &y, &z, &mat, &r, &g, &b,
+                        &pattern) < 7)
+            break;
         if (x < 0 || y < 0 || z < 0 || x > 1023 || y > 1023 || z > 1023 ||
-            mat < 0 || mat >= int(kPaletteN)) {
+            mat < 0 || mat >= int(kPaletteN) || pattern < 0 || pattern > 13) {
             std::printf("micro_voxel: cell out of range in %s\n", path.c_str());
             out.clear();
             break;
@@ -382,6 +389,7 @@ std::vector<VoxelRecord> readCells(const std::string& path, int& nx, int& ny, in
         v.g = uint8_t(std::clamp(g, 0, 255));
         v.b = uint8_t(std::clamp(b, 0, 255));
         v.materialId = uint8_t(mat);
+        v.reserved = pattern > 0 ? uint8_t(240 + pattern) : 0;
         const glm::vec2 rr = kMaterialReflection[std::min(mat, int(kPaletteN) - 1)];
         v.reflectivity = uint8_t(rr.x);
         v.roughness = uint8_t(rr.y);

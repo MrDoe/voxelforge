@@ -30,7 +30,7 @@ layout(std430, set = 0, binding = 10) readonly buffer MField { uint uMField[]; }
 //   geo  = (voxelSize m, gridN, chunkM m, _)
 //   base = (gridBase into uMGrid, chunkInfoBase into uMChunkInfo, dimX, dimZ)
 //   lo/hi= world-space AABB of the object (early-out + march bounds);
-//          lo.w = this world's offset into uMField, in cells;
+//          lo.w = this world's offset into uMField, in cells, as bits (+0x40000000);
 //          hi.w = 1 when the world is RASTER-OWNED (its geometry is a posed
 //                 mesh and this field is only the rest-pose shading texture)
 // The node/child/brick bases are NOT here: they are folded into each world's

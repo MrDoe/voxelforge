@@ -67,7 +67,7 @@ bool gUnderwater = false; // camera currently below the fixed water plane
 // water is dark. (The old constants gave a metre, and everything beyond it was one flat teal.)
 vec3 underwaterFog(vec3 col, float t)
 {
-    const vec3 kAbsorb = vec3(0.17, 0.045, 0.022);
+    const vec3 kAbsorb = vec3(0.095, 0.040, 0.022);
     const float day = smoothstep(-0.10, 0.45, kSunDir.y);
     const vec3 deep = vec3(0.003, 0.105, 0.330) * (0.04 + 0.96 * day);
     col *= exp(-t * kAbsorb);

@@ -74,3 +74,19 @@ TEST_CASE("shaders: the micro world limit agrees across the pass, the table and 
     REQUIRE(std::regex_search(shade, m, std::regex(R"(uint gMicroMask\[(\d+)\])")));
     CHECK(std::stoi(m[1]) * 32 >= worlds);
 }
+
+TEST_CASE("shaders: a micro object's place in the dense field travels as bits, not as a float")
+{
+    // 112 million cells on the island: a float counts in steps of 8 there, and the
+    // objects at the back of the list read their distance field shifted.
+    auto text = [](const char* path) {
+        std::ifstream in(path);
+        REQUIRE(in.good());
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    const std::string pass = text(VF_SOURCE_DIR "/src/render/micro_svo_pass.cpp");
+    const std::string shade = text(VF_SOURCE_DIR "/shaders/micro_shade.glsl");
+    CHECK(pass.find("row.lo[3] = std::bit_cast<float>(uint32_t(field.size()) + 0x40000000u);") !=
+          std::string::npos);
+    CHECK(shade.find("floatBitsToUint(wt.uWorlds[w].lo.w) - 0x40000000u") != std::string::npos);
+}

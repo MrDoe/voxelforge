@@ -1,5 +1,6 @@
 // micro_svo_pass.cpp - upload and draw the SEPARATE micro-voxel SVO worlds.
 #include "render/micro_svo_pass.hpp"
+#include <bit>
 #include <core/paths.hpp>
 #include "render/svo_pass.hpp"
 #include "voxel/parallel_for.hpp"
@@ -217,7 +218,10 @@ bool MicroSvoPass::setMicroWorlds(const std::vector<voxel::MicroWorld>& worlds)
         // array (std430 packs uints four to a block).
         while (field.size() % 4)
             field.push_back(0);
-        row.lo[3] = float(field.size());
+        // Passed as bits, not as a number: a float counts in steps of 8 past 64
+        // million cells, and every object back there read its field up to 7 cells
+        // off, which drew square holes in it. The bias keeps the bits a normal float.
+        row.lo[3] = std::bit_cast<float>(uint32_t(field.size()) + 0x40000000u);
         field.insert(field.end(), s.field.begin(), s.field.end());
         for (int i = 0; i < 3; ++i) {
             row.lo[i] = s.worldMin[i];

@@ -143,7 +143,7 @@ void main()
         rr = kMatRefl[int(mId)];
     } else if (!microCellAppearance(w, vRest, -restN, 0.15, alb, rr, mId)) {
         vec3 _alb; vec2 _rr; uint _mId;
-        if (microSurface(p, rd, _alb, _rr, _mId)) {
+        if (microSurface(p, rd, -1, _alb, _rr, _mId)) {
             alb = _alb; rr = _rr; mId = _mId;
         } else {
             alb = vec3(0.5); rr = vec2(0.15, 0.9); mId = 0u;
