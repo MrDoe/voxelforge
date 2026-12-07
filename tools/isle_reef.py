@@ -85,6 +85,27 @@ def lump(p, f, a=1.0):
     return a * math.sin(p[0] * f) * math.sin(p[1] * f * 0.9 + 1.3) * math.sin(p[2] * f * 1.1 + 0.4)
 
 
+_patch_points = {}
+
+
+def patch_index(p, seed, size=0.6):
+    """Which patch a place belongs to: the nearest of a scatter of points about `size`
+    apart, so a patch has one colour and a ragged outline."""
+    cell = tuple(math.floor(p[a] / size) for a in range(3))
+    best, found = 1e9, 0
+    for d in range(27):
+        key = (cell[0] + d % 3 - 1, cell[1] + d // 3 % 3 - 1, cell[2] + d // 9 - 1, seed)
+        point = _patch_points.get(key)
+        if point is None:
+            r = random.Random("%d %d %d %d" % key)
+            point = ([(key[a] + r.random()) * size for a in range(3)], r.randrange(1 << 16))
+            _patch_points[key] = point
+        q = sum((p[a] - point[0][a]) ** 2 for a in range(3))
+        if q < best:
+            best, found = q, point[1]
+    return found
+
+
 def rock_head(c, centre, radii, rng, seed):
     """A mass of reef rock, lumpy, grown over with algae on top."""
     cx, cy, cz = centre
@@ -103,7 +124,7 @@ def rock_head(c, centre, radii, rng, seed):
         # encrusting sponge and coralline algae: patches of pink, orange and lilac over the rock
         patch = lump(p, 6.5) + 0.5 * lump(p, 15.0)
         if patch > 0.16:
-            k = int(abs(lump(p, 3.1)) * 40 + seed) % len(crust)
+            k = patch_index(p, seed) % len(crust)
             col = mix(col, tint(crust[k], 0.9 + 0.2 * lump(p, 31.0)), min(1.0, (patch - 0.16) * 6.0))
         return col
 
