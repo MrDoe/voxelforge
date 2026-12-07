@@ -545,11 +545,15 @@ float worldShadow(vec3 ro, vec3 rd)
     // sunlit (ratio 0.87 vs 0.50): the legs' ray runs lower, so the coarse
     // sample lattice straddled the occluder. The world's own baked shadow uses
     // a fine DDA, which is why the ground under it disagreed with the legs.
+    // Something standing in the sea (a reef, a fish) is not shadowed by the sea bed it stands
+    // on: the sun comes down through the water, and the coarse height field read as a wall
+    // above these objects, so the whole reef came out in the dark.
+    const bool sunk = ro.y < kWaterLevel - 0.15;
     float t = 0.05;
     for (int i = 0; i < 40; ++i) {
         vec3 sp = ro + rd * t;
         float sHf = sp.y - heightAt(sp.xz);
-        if (sHf < -0.03)
+        if (!sunk && sHf < -0.03)
             return 0.0; // below the terrain
         float sObj = objDist(sp);
         if (sObj < 1.2474 && sObj < -0.05)

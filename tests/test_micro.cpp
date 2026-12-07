@@ -858,3 +858,29 @@ TEST_CASE("micro behaviour: on a turn the legs of the two sides step in opposite
     // different amounts or in different directions (a body that walked would move both alike)
     CHECK(std::abs((after[0] - before[0]) - (after[1] - before[1])) > 0.01f);
 }
+
+TEST_CASE("micro behaviour: a fish swims a circle about its place, rising and sinking, tail beating")
+{
+    using namespace vf::voxel;
+    MicroBehaviour b;
+    CHECK_FALSE(b.configure("swim 0 1"));       // a circle needs a radius
+    REQUIRE(b.configure("swim 2.5 0.8 40 0.3"));
+    CHECK(b.kind == MicroBehaviour::Kind::Swim);
+    CHECK(b.rigid);
+    b.reset(glm::vec3(0.f), 0.f);
+    float lo = 1e9f, hi = -1e9f, farthest = 0.f, headingSwing = 0.f;
+    float lastHeading = b.heading;
+    for (int i = 0; i < 2000; ++i) {
+        b.update(1.f / 30.f);
+        const glm::vec3 o = b.renderOffset();
+        lo = std::min(lo, o.y);
+        hi = std::max(hi, o.y);
+        farthest = std::max(farthest, std::hypot(o.x, o.z));
+        headingSwing = std::max(headingSwing, std::abs(b.heading - lastHeading));
+        lastHeading = b.heading;
+    }
+    CHECK(farthest == doctest::Approx(2.5f).epsilon(0.02));   // stays on its circle
+    CHECK(hi - lo > 0.3f);                                    // rises and sinks about its depth
+    CHECK(hi - lo < 0.7f);                                    // within the bob it was given
+    CHECK(headingSwing > 0.01f);                              // the body beats from side to side
+}

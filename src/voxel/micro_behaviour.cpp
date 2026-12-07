@@ -163,6 +163,22 @@ bool MicroBehaviour::configure(const std::string& spec)
         startAngle = glm::radians(start);
         return true;
     }
+    if (word == "swim") {
+        // swim RADIUS SPEED [START_DEG [BOB_M]]: a fish on a circle about its place, rising and
+        // sinking a little, its whole body beating from side to side. It moves as one piece.
+        float r = 0.f, s = 0.f, start = 0.f, bob = 0.35f;
+        if (!(in >> r >> s) || !(r > 0.f) || !(s > 0.f))
+            return false;
+        in >> start;
+        in >> bob;
+        kind = Kind::Swim;
+        orbit = r;
+        speed = s;
+        bobAmp = std::max(0.f, bob);
+        startAngle = glm::radians(start);
+        rigid = true;
+        return true;
+    }
     return false;
 }
 
@@ -183,6 +199,19 @@ void MicroBehaviour::updateAirborne(float dt)
         angle = std::fmod(angle + turnRate * dt, kTau);
         offset = glm::vec3(0.f);
         rot = axisRotation(spinAxis, angle);
+        return;
+    }
+    if (kind == Kind::Swim) {
+        angle = std::fmod(angle + speed / orbit * dt, kTau);
+        // the beat quickens with the pace; each fish has its own phase
+        const float beat = std::sin(airTime * (4.5f + 2.2f * speed) + startAngle * 3.f);
+        offset = glm::vec3(orbit * std::cos(angle),
+                           bobAmp * std::sin(airTime * 0.45f + startAngle * 1.7f),
+                           orbit * std::sin(angle));
+        heading = std::atan2(-std::sin(angle), std::cos(angle)) + 0.17f * beat;
+        rot = axisRotation(glm::vec3(0, 1, 0), heading) *
+              axisRotation(glm::vec3(0, 0, 1), 0.06f * std::sin(airTime * 0.9f + startAngle)) *
+              axisRotation(glm::vec3(1, 0, 0), 0.05f * beat);
         return;
     }
     angle = std::fmod(angle + speed / orbit * dt, kTau);

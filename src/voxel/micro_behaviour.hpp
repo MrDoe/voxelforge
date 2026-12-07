@@ -36,11 +36,12 @@ struct MicroBehaviour {
     // windmill rotor); a soarer circles in the air, flapping now and then.
     // A hinge is a door: it turns about an upright axis between shut and open
     // when told to, and otherwise stays where it is.
-    enum class Kind { Grazer, Spin, Soar, Hinge };
+    enum class Kind { Grazer, Spin, Soar, Hinge, Swim };
     Kind kind = Kind::Grazer;
     glm::vec3 spinAxis { 0.f, 0.f, 1.f };
     float turnRate = 0.f;   // Spin: radians per second
-    float orbit = 0.f;      // Soar: the circle's radius (m), flown at `speed`
+    float orbit = 0.f;      // Soar / Swim: the circle's radius (m), flown at `speed`
+    float bobAmp = 0.f;     // Swim: how far it rises and sinks about its depth (m)
     float startAngle = 0.f; // Soar: where on the circle it starts (rad)
     float angle = 0.f;      // Spin / Soar: the current turn (rad)
     float airTime = 0.f;    // Spin / Soar: seconds in motion

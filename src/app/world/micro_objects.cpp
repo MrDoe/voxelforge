@@ -833,7 +833,7 @@ bool App::animalOnRay(glm::vec3 ro, glm::vec3 rd, float maxDist) const
     for (size_t i = 0; i < m_microOccluders.size() && i < m_microBehaviours.size(); ++i) {
         const vf::voxel::MicroBehaviour& b = m_microBehaviours[i];
         const vf::voxel::MicroOccluder& o = m_microOccluders[i];
-        if (!b.active || !o.field || (b.kind != Kind::Grazer && b.kind != Kind::Soar))
+        if (!b.active || !o.field || (b.kind != Kind::Grazer && b.kind != Kind::Soar && b.kind != Kind::Swim))
             continue;
         const glm::vec3 lro = b.toLocal(ro), lrd = b.dirToLocal(rd);
         const glm::vec3 inv = glm::vec3(1.0f) / lrd;

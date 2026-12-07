@@ -299,8 +299,7 @@ void main()
         }
 
         if (gUnderwater) {
-            col *= exp(-t * vec3(0.35, 0.18, 0.12) * 3.0);
-            col = mix(col, vec3(0.05, 0.14, 0.13), clamp(t * 0.8, 0.0, 0.85));
+            col = underwaterFog(col, t);
         }
 
         if (isWater) {

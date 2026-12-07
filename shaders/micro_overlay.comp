@@ -73,6 +73,10 @@ void main()
     vec3 col = shadeMicro(p, rd, microTraceWorld);
     if (any(isnan(col)) || any(isinf(col)))
         return;
+    // seen from under the water, a traced object is as far away through the water as the
+    // terrain behind it (it took no fog at all before)
+    if (gUnderwater)
+        col = underwaterFog(col, t);
 
     imageStore(uOutHdr, pix, vec4(col, 1.0));
     vec3 n = microNormal(p, 1.0 * microVoxelSize());

@@ -158,8 +158,7 @@ void main()
                 float tExit = (rd.y > 0.001) ? (kWaterLevel - ro.y) / rd.y : t1;
                 tU = max(0.0, min(tExit, t1));
             }
-            col *= exp(-tU * vec3(0.35, 0.18, 0.12) * 3.0);
-            col = mix(col, vec3(0.05, 0.14, 0.13), clamp(tU * 0.8, 0.0, 0.85));
+            col = underwaterFog(col, tU);
         }
         oHdr = vec4(col, 1.0);
         oGPos = vec4(0.0, 0.0, 0.0, 0.0);
@@ -510,8 +509,7 @@ void main()
 
     // underwater volumetric when the camera itself is submerged
     if (gUnderwater) {
-        col *= exp(-t * vec3(0.35, 0.18, 0.12) * 3.0);
-        col = mix(col, vec3(0.05, 0.14, 0.13), clamp(t * 0.8, 0.0, 0.85));
+        col = underwaterFog(col, t);
     }
 
     // Brush hover preview: tint the splats whose centre lies inside the

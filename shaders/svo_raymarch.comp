@@ -195,8 +195,7 @@ void main()
             // underwater volumetric: camera below the fixed water plane
             if (gUnderwater) {
                 float tU = waterView ? tWater : t;
-                col *= exp(-tU * vec3(0.35,0.18,0.12) * 3.0);
-                col = mix(col, vec3(0.05,0.14,0.13), clamp(tU*0.8, 0.0, 0.85));
+                col = underwaterFog(col, tU);
             }
         } else {
             col = skyColor(rd);
@@ -205,8 +204,7 @@ void main()
             if (gUnderwater) {
                 float tExit = (rd.y > 0.001) ? (kWaterLevel - ro.y)/rd.y : t1;
                 float tU = max(0.0, min(tExit, t1));
-                col *= exp(-tU * vec3(0.35,0.18,0.12) * 3.0);
-                col = mix(col, vec3(0.05,0.14,0.13), clamp(tU*0.8, 0.0, 0.85));
+                col = underwaterFog(col, tU);
             }
         }
     }
