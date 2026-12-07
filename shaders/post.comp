@@ -170,6 +170,61 @@ float localToneGain(ivec2 pix, ivec2 ext, vec3 centre, float expo)
 #endif
 }
 
+// ---- in the sea (render flag 65536) ----------------------------------------
+float seaHash(vec3 p)
+{
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.x + p.y) * p.z);
+}
+
+float seaNoise(vec2 p)
+{
+    const vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(seaHash(vec3(i, 1.0)), seaHash(vec3(i + vec2(1.0, 0.0), 1.0)), u.x),
+               mix(seaHash(vec3(i + vec2(0.0, 1.0), 1.0)), seaHash(vec3(i + vec2(1.0), 1.0)), u.x), u.y);
+}
+
+// Shafts: the surface's waves focus the sun into beams, which seen in perspective fan out
+// from the sun's direction under water (steeper than in air: the light is bent down).
+vec3 seaShafts(vec3 rd, float sceneT, float time)
+{
+    const vec3 sun = normalize(pc.sunDir.xyz);
+    const vec3 toSun = -refract(-sun, vec3(0.0, 1.0, 0.0), 0.75);
+    const float along = max(dot(rd, toSun), 0.0);
+    const vec3 u = normalize(cross(toSun, vec3(0.0, 0.0, 1.0)));
+    const vec3 v = cross(toSun, u);
+    const vec2 around = normalize(vec2(dot(rd, u), dot(rd, v)) + 1e-5);
+    float beam = 0.6 * seaNoise(around * 7.0 + vec2(time * 0.21, -time * 0.17)) +
+                 0.4 * seaNoise(around * 19.0 - vec2(time * 0.37, time * 0.29));
+    beam = smoothstep(0.48, 0.86, beam);
+    const float day = smoothstep(0.0, 0.4, sun.y);
+    const float water = 1.0 - exp(-sceneT * 0.14); // more water in the way, more scatter
+    return vec3(0.16, 0.46, 0.62) * (beam * 0.75 + 0.10) * pow(along, 2.5) * water * day;
+}
+
+// Specks of plankton and sand adrift, in a few shells round the eye.
+vec3 seaSpecks(vec3 ro, vec3 rd, float sceneT, float time)
+{
+    vec3 sum = vec3(0.0);
+    const vec3 drift = vec3(time * 0.025, sin(time * 0.3) * 0.03, time * 0.011);
+    for (int k = 0; k < 4; ++k) {
+        const float d = 0.7 + 1.05 * float(k);
+        if (d > sceneT)
+            break;
+        const float size = 0.19;
+        const vec3 cell = floor((ro + rd * d + drift) / size);
+        if (seaHash(cell) > 0.07)
+            continue;
+        const vec3 at = (cell + 0.2 + 0.6 * vec3(seaHash(cell + 7.0), seaHash(cell + 13.0),
+                                                 seaHash(cell + 29.0))) * size - drift;
+        const float off = length(cross(at - ro, rd));
+        const float r = 0.0016 + 0.0022 * seaHash(cell + 41.0);
+        sum += vec3(0.30, 0.50, 0.58) * smoothstep(r * 1.5, r * 0.3, off) * exp(-d * 0.22);
+    }
+    return sum;
+}
+
 void main()
 {
     ivec2 pix = ivec2(gl_GlobalInvocationID.xy);
@@ -227,6 +282,14 @@ void main()
             gain = mix(1.0, gain, haze);
         }
         hdr *= gain;
+    }
+
+    if ((gRenderFlags & 65536) != 0) {
+        const vec2 ndc = (vec2(pix) + 0.5) / vec2(ext) * 2.0 - 1.0;
+        const vec3 rd = normalize(pc.camFwd.xyz + ndc.x * pc.a.x * pc.a.y * pc.camRight.xyz -
+                                  ndc.y * pc.a.x * pc.camUp.xyz);
+        const float sceneT = hitType > 0.5 ? length(worldPos - pc.camPos.xyz) : 40.0;
+        hdr += seaShafts(rd, sceneT, pc.misc.y) + seaSpecks(pc.camPos.xyz, rd, sceneT, pc.misc.y);
     }
 
     // The meter returns LOG2 stops, so exp2 turns it into the linear multiplier

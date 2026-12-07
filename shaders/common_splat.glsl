@@ -463,7 +463,10 @@ vec3 shadeWaterSplat(vec3 pw, vec3 rd, vec3 ro, float tWater, out float outA)
 // edge as a line across the sea.)
 vec3 seaFromInside(vec3 ro, vec3 rd)
 {
-    const vec3 deep = underwaterFog(vec3(0.0), 1000.0);
+    // the open water is lighter and greener towards the surface, darker below
+    const vec3 water = underwaterFog(vec3(0.0), 1000.0);
+    const vec3 deep = water * mix(vec3(0.75, 0.72, 0.80), vec3(1.0, 1.9, 1.45),
+                                  smoothstep(-0.25, 0.45, rd.y));
     if (rd.y <= 0.02)
         return deep;
     const float t = (kWaterLevel - ro.y) / rd.y;

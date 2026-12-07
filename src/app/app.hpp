@@ -724,6 +724,10 @@ private:
     // The splat path has no underside for terrain top disks, so a camera below
     // the surface sees the world-wide water plane through a bright slit (no
     // splat radius or normal change can seal a surface that was never drawn).
+    // The render flags of this frame, with bit 16 set while the camera is in the sea
+    // (post.comp draws light shafts and specks there). A pit dug below sea level on
+    // land is not the sea: the authored ground there lies above it.
+    int frameRenderFlags() const;
     void updateBuriedProbe(bool ejectEmbedded = false)
     {
         if (!m_layers.loaded()) {

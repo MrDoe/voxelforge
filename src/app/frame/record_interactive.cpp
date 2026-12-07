@@ -3,6 +3,7 @@
 // no window interaction, the interactive path acquires a swapchain image and
 // presents. Both return kFrameDone to say "frame finished, go round again", or
 // a non-negative exit status to end the run; see frame/frame.hpp.
+#include "voxel/heightmap.hpp"
 #include "app/app.hpp"
 
 #include "app/frame/frame.hpp"
@@ -24,6 +25,14 @@
 
 namespace vf {
 namespace app {
+
+int App::frameRenderFlags() const
+{
+    constexpr float kSea = -0.9f; // kWaterLevel in the shaders
+    const bool inSea = m_camera.pos.y < kSea &&
+                       vf::voxel::sharedHeightmap().sample(m_camera.pos.x, m_camera.pos.z) < kSea;
+    return m_renderFlags | (inSea ? 65536 : 0);
+}
 
 // Interactive mode: acquire a swapchain image, record the visible scene, run
 // TAA, draw the HUD, submit and present. Dedicated acquire semaphore per
@@ -117,7 +126,7 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
                        float(m_offscreen.extent.width), float(m_offscreen.extent.height));
     push.b = glm::vec4(m_pushB.x, m_pushB.y, m_pushB.z, float(m_frameIdx % 1024));
     push.sunDir = m_sunDir;
-    push.misc = glm::vec4(float(m_renderFlags), m_animTime, float(m_tonemapLook), m_exposure);
+    push.misc = glm::vec4(float(frameRenderFlags()), m_animTime, float(m_tonemapLook), m_exposure);
     // buried camera (inside solid): render shells two-sided this frame.
     // The interactive camera is ejected from deep inside the heightfield here;
     // headless --cam placement stays untouched (tests rely on exact cams).

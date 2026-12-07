@@ -485,6 +485,23 @@ void main()
             col = shadeSurfel(q, rd, alb, rr, ro, nShade, bentB, shB, aoB, mId, vShade.w, vMat.w,
                               albEff);
         }
+        // The sea bed: pale sand in ripples, as on a reef. Done on the lit colour,
+        // because the material's own texture would override an albedo change.
+        if (PASS_MODE != 5 && !surfelIsObject(vMat.w) && q.y < kWaterLevel - 0.25 &&
+            underWater(q.xz)) {
+            const float into = smoothstep(0.25, 0.7, kWaterLevel - q.y);
+            const float wave = dot(q.xz, vec2(0.93, 0.37)) * 23.0 +
+                               2.3 * sin(q.x * 1.7 + q.z * 0.6) + 1.6 * sin(q.z * 2.9 - q.x * 0.4);
+            const float crest = pow(0.5 + 0.5 * sin(wave), 2.0);
+            const float near = 1.0 - smoothstep(7.0, 18.0, t); // far ripples would shimmer
+            const float luma = dot(col, vec3(0.299, 0.587, 0.114));
+            const vec3 sand = luma * vec3(2.25, 2.15, 1.95) * mix(1.0, 0.80 + 0.45 * crest, near);
+            col = mix(col, sand, 0.85 * into);
+            // towards the end of the world the bed is lost in the water, so it
+            // has no straight rim against the open sea
+            const float rim = 0.5 * pc.b.x - max(abs(q.x), abs(q.z));
+            col = mix(col, vec3(0.003, 0.105, 0.330), smoothstep(5.0, 0.4, rim) * into);
+        }
         gAlbedo = albEff;
         gLight = col;  // captured HERE: the fog/mist composite below is a
                        // property of the atmosphere between eye and surface,

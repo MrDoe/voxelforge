@@ -165,7 +165,7 @@ int App::recordHeadlessFrame(FrameSync& fr)
                            float(m_offscreen.extent.height));
         push.b = glm::vec4(m_pushB.x, m_pushB.y, m_pushB.z, float(m_frameIdx % 1024));
         push.sunDir = m_sunDir;
-        push.misc = glm::vec4(float(m_renderFlags), m_animTime, float(m_tonemapLook), m_exposure);
+        push.misc = glm::vec4(float(frameRenderFlags()), m_animTime, float(m_tonemapLook), m_exposure);
         // buried camera (inside solid): render shells two-sided this frame
         updateBuriedProbe();
         if (m_studio.active) {
