@@ -458,31 +458,18 @@ vec3 shadeWaterSplat(vec3 pw, vec3 rd, vec3 ro, float tWater, out float outA)
 }
 
 // Under water the background is the sea itself, never the sky: upwards its surface
-// from below, otherwise the bed carried on past the edge of the world, at the depth it
-// has at the edge (heightAt clamps) with the look of the bed mirrored back into it,
-// so it goes on without streaks. Both are lost in the water with distance.
-vec2 mirrorIntoWorld(vec2 xz)
-{
-    const float half_ = 0.5 * pc.b.x;
-    return mix(xz, sign(xz) * (2.0 * half_ - abs(xz)), greaterThan(abs(xz), vec2(half_)));
-}
+// from below, otherwise open water, as past the drop-off of a reef. (A bed carried on
+// beyond the world's edge came out lighter than the shaded bed inside it and drew the
+// edge as a line across the sea.)
 vec3 seaFromInside(vec3 ro, vec3 rd)
 {
-    if (rd.y > 0.02) {
-        const float t = (kWaterLevel - ro.y) / rd.y;
-        float alpha = 1.0;
-        return underwaterFog(shadeWaterSplat(ro + rd * t, rd, ro, t, alpha), t);
-    }
-    if (rd.y < -0.02) {
-        float t = (heightAt(ro.xz) - ro.y) / rd.y;
-        t = (heightAt(ro.xz + rd.xz * clamp(t, 0.0, 100.0)) - ro.y) / rd.y;
-        if (t > 0.0 && t < 100.0) {
-            vec3 q = ro + rd * t;
-            q.xz = mirrorIntoWorld(q.xz);
-            return underwaterFog(shadeFloorSplat(q, rd), t);
-        }
-    }
-    return underwaterFog(vec3(0.0), 1000.0);
+    const vec3 deep = underwaterFog(vec3(0.0), 1000.0);
+    if (rd.y <= 0.02)
+        return deep;
+    const float t = (kWaterLevel - ro.y) / rd.y;
+    float alpha = 1.0;
+    const vec3 surface = underwaterFog(shadeWaterSplat(ro + rd * t, rd, ro, t, alpha), t);
+    return mix(deep, surface, smoothstep(0.02, 0.16, rd.y)); // no seam at the horizon
 }
 
 // THE SEA TO THE HORIZON. The voxel world is a square and its water ends at
