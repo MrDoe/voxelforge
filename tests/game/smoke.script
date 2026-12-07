@@ -1,5 +1,5 @@
 # One short run through the game (tests/game_check.py): a new game, the first
-# find on foot, the options, and save and quit.
+# find on foot, the main quest to the win, the options, and save and quit.
 settle
 # a new game has switched every lamp off: no light may bounce from them still
 expect bounce current
@@ -118,6 +118,81 @@ expect breath 0.0 0.97
 rise 7.0
 wait 0.5
 expect breath 0.97 1.0
+
+# the main quest to its end, by teleport: what a release must never break. The key
+# upstairs, the cog on the shore, the generator house, the dynamo, the petrol dug up
+# from under the red cross, and the great lamp at dusk.
+needs 1.0 1.0
+teleport -7.07 10.0 -2.0
+wait 0.6
+lookat -7.07 10.35 -0.73
+expect prompt Take the brass key
+use
+expect flag item:genkey
+teleport 25.2 1.6 10.8
+wait 0.6
+lookat 25.2 1.4 12.0
+expect prompt Pick up the drive cog
+use
+expect flag item:cog
+teleport 15.9 3.4 -5.2
+wait 0.8
+lookat 14.65 3.75 -5.2
+expect prompt Unlock the generator
+use
+expect flag done:genhouse_door
+wait 1.0
+teleport 13.7 3.3 -5.2
+wait 0.6
+lookat 12.5 3.45 -5.2
+expect prompt Fit the cog
+use
+expect flag done:windmill
+equip backpack
+teleport 6.0 0.3 -25.7
+wait 0.6
+lookat 6.00 -0.25 -26.62
+dig 1
+lookat 6.25 -0.25 -26.42
+dig 1
+lookat 5.75 -0.25 -26.42
+dig 1
+lookat 6.25 -0.25 -26.82
+dig 1
+lookat 5.75 -0.25 -26.82
+dig 1
+lookat 6.00 -0.45 -26.62
+dig 1
+lookat 6.25 -0.45 -26.42
+dig 1
+lookat 5.75 -0.45 -26.42
+dig 1
+lookat 6.25 -0.45 -26.82
+dig 1
+lookat 5.75 -0.45 -26.82
+dig 1
+lookat 6.00 -0.65 -26.62
+dig 1
+lookat 6.30 -0.60 -26.62
+dig 1
+lookat 5.70 -0.60 -26.62
+dig 1
+lookat 6.0 -0.58 -26.62
+wait 0.3
+expect prompt Pull out the fuel can
+use
+expect flag item:gascan
+clock 17:45
+teleport 27.43 16.0 -4.3
+wait 0.6
+lookat 26.32 16.25 -3.94
+expect prompt Start the great lamp
+use
+expect flag won
+wait 6.0
+expect screen win
+menu resume
+expect screen playing
 
 pause
 menu options
