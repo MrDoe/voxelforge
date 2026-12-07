@@ -75,44 +75,23 @@ bool App::initGame()
     g.headless = m_args.selftest || m_args.smokeFrames > 0 || !m_args.shot.empty() ||
                  !m_args.shots.empty();
     const char* dir = getenv("VF_SAVE_DIR");
-    g.saveDir = (dir && *dir) ? dir : g.root + "/saves/slot1";
+    const bool ownDir = dir && *dir;
+    // the settings sit beside the slots and say which one is played
+    g.saveBase = ownDir ? std::string(dir) : g.root + "/saves";
+    g.settingsFile = g.saveBase + "/settings.json";
+    vf::game::Settings chosen = g.settings;
+    vf::game::loadSettings(g.settingsFile, chosen);
+    g.slot = chosen.saveSlot;
+    g.saveDir = gameSlotDir(g.slot);
 
     if (m_args.newGame && !vf::game::retireSave(g.saveDir, "old")) {
         spdlog::critical("game: cannot set the old save aside - not starting over it");
         return false;
     }
     bool fresh = false;
-    switch (vf::game::loadGame(g.saveDir, g.state)) {
-    case vf::game::LoadResult::Loaded:
-        spdlog::info("game: continuing the save in '{}'", g.saveDir);
-        break;
-    case vf::game::LoadResult::Corrupt:
-        spdlog::warn("game: the save in '{}' cannot be read - setting it aside",
-                     g.saveDir);
-        if (!vf::game::retireSave(g.saveDir, "unreadable"))
-            return false;
-        fresh = true;
-        break;
-    case vf::game::LoadResult::Outdated:
-        spdlog::warn("game: the island has changed since the save in '{}' - setting "
-                     "it aside and starting over", g.saveDir);
-        if (!vf::game::retireSave(g.saveDir, "old"))
-            return false;
-        fresh = true;
-        break;
-    case vf::game::LoadResult::None:
-        // terrain edits without a save belong to an unfinished start
-        if (!vf::game::retireSave(g.saveDir, "orphan"))
-            return false;
-        fresh = true;
-        break;
-    }
-    g.state.normaliseEquipped(g.data);
-    if (fresh) {
-        g.state = vf::game::GameState::newGame(g.data);
-        g.prepareWorld = true;
-        spdlog::info("game: new game, saving to '{}'", g.saveDir);
-    }
+    if (!gameReadSlot(g.saveDir, g.state, fresh))
+        return false;
+    g.prepareWorld = fresh;
     std::error_code ec;
     std::filesystem::create_directories(g.saveDir, ec);
     if (ec) {
@@ -125,8 +104,6 @@ bool App::initGame()
     if (!gameRefreshProps())
         return false;
     g.state.advanceClock(g.data.clock, 0.f); // pull an odd saved time into the day
-    const char* slot = getenv("VF_SAVE_DIR");
-    g.settingsFile = (slot && *slot ? g.saveDir : g.root + "/saves") + "/settings.json";
     // the player's own time of day, if any, before the first load bakes the
     // shadows (the other settings are applied once the engine is up)
     vf::game::Settings saved = g.settings;
@@ -148,6 +125,104 @@ bool App::initGame()
     if (!g.headless)
         g.audio.init();
     return true;
+}
+
+// Slot 1 is where the only save has always been; VF_SAVE_DIR is that folder
+// itself, with the other slots inside it.
+std::string App::gameSlotDir(int slot) const
+{
+    const char* dir = getenv("VF_SAVE_DIR");
+    if (dir && *dir)
+        return slot == 1 ? m_game.saveBase : m_game.saveBase + "/slot" + std::to_string(slot);
+    return m_game.saveBase + "/slot" + std::to_string(slot);
+}
+
+bool App::gameReadSlot(const std::string& dir, vf::game::GameState& state, bool& fresh)
+{
+    fresh = false;
+    switch (vf::game::loadGame(dir, state)) {
+    case vf::game::LoadResult::Loaded:
+        spdlog::info("game: continuing the save in '{}'", dir);
+        break;
+    case vf::game::LoadResult::Corrupt:
+        spdlog::warn("game: the save in '{}' cannot be read - setting it aside", dir);
+        if (!vf::game::retireSave(dir, "unreadable"))
+            return false;
+        fresh = true;
+        break;
+    case vf::game::LoadResult::Outdated:
+        spdlog::warn("game: the island has changed since the save in '{}' - setting "
+                     "it aside and starting over", dir);
+        if (!vf::game::retireSave(dir, "old"))
+            return false;
+        fresh = true;
+        break;
+    case vf::game::LoadResult::None:
+        // terrain edits without a save belong to an unfinished start
+        if (!vf::game::retireSave(dir, "orphan"))
+            return false;
+        fresh = true;
+        break;
+    }
+    state.normaliseEquipped(m_game.data);
+    if (fresh) {
+        state = vf::game::GameState::newGame(m_game.data);
+        spdlog::info("game: new game, saving to '{}'", dir);
+    }
+    return true;
+}
+
+// Only reads: a save that cannot be used is set aside when its slot is chosen.
+void App::gameListSlots()
+{
+    GameRuntime& g = m_game;
+    g.slotText.clear();
+    for (int n = 1; n <= vf::game::kSaveSlots; ++n) {
+        vf::game::GameState s;
+        std::string text = "Slot " + std::to_string(n) + ":  ";
+        switch (vf::game::loadGame(gameSlotDir(n), s)) {
+        case vf::game::LoadResult::Loaded: {
+            const int minutes = int(std::lround(s.clock * 60.f)) % (24 * 60);
+            text += s.won() ? std::string("the lamp is lit")
+                            : fmt::format("{:02d}:{:02d}, {} things found", minutes / 60,
+                                          minutes % 60, s.inventory.size());
+            break;
+        }
+        case vf::game::LoadResult::None: text += "empty"; break;
+        case vf::game::LoadResult::Outdated: text += "from an older island"; break;
+        case vf::game::LoadResult::Corrupt: text += "cannot be read"; break;
+        }
+        g.slotText.push_back(std::move(text));
+    }
+}
+
+void App::gameSwitchSlot(int slot)
+{
+    GameRuntime& g = m_game;
+    if (slot == g.slot) {
+        g.screen = GameScreen::Title;
+        return;
+    }
+    gameSave();              // what was played stays in its slot
+    m_overlayWriter.flush(); // nothing of it may land after the switch
+    const std::string dir = gameSlotDir(slot);
+    vf::game::GameState state;
+    bool fresh = false;
+    std::error_code ec;
+    if (!gameReadSlot(dir, state, fresh) ||
+        (std::filesystem::create_directories(dir, ec), ec)) {
+        gameMessage("That saved game could not be opened.");
+        return;
+    }
+    g.slot = slot;
+    g.saveDir = dir;
+    g.settings.saveSlot = slot;
+    vf::game::saveSettings(g.settingsFile, g.settings);
+    setOverlayPathOverride(g.saveDir + "/" + vf::game::kEditsFile);
+    g.state = std::move(state);
+    g.state.advanceClock(g.data.clock, 0.f);
+    gameEnterState(fresh);
+    g.screen = GameScreen::Title;
 }
 
 // The sun follows the day clock; an explicit --sun wins (for screenshots).
@@ -1269,20 +1344,15 @@ void App::gameReturnToStart()
     m_taaFirstFrame = true;
 }
 
-void App::gameNewGame()
+// The state has been replaced (a new game, another saved game): forget what
+// belonged to the old one and rebuild the world for it. `fresh`: a new game.
+void App::gameEnterState(bool fresh)
 {
     GameRuntime& g = m_game;
-    m_overlayWriter.flush(); // nothing of the old game may land after the move
-    if (!vf::game::retireSave(g.saveDir, "old")) {
-        gameMessage("The old save could not be set aside.");
-        return;
-    }
-    g.state = vf::game::GameState::newGame(g.data);
     g.player = {}; // not still up a palm
-    g.prepareWorld = true;
+    g.prepareWorld = fresh;
     g.worldReady = false;
-    g.screen = GameScreen::Intro;
-    g.started = false;
+    g.started = !fresh;
     g.messages.clear();
     g.winText.clear();
     g.audio.mixer()->hush();
@@ -1298,11 +1368,25 @@ void App::gameNewGame()
     else
         setSunAngles(m_args.sunElev, m_args.sunAzim);
     gameApplyClock();
-    // pristine terrain: drop the edited store and rebuild the world
+    // pristine terrain: drop the edited store and rebuild the world; the
+    // reload then replays the blocks stored in the slot, if any
     m_layers.invalidateStore();
     m_liveEditor.clear();
     requestWorldReload();
     g.reloadPending = true;
+}
+
+void App::gameNewGame()
+{
+    GameRuntime& g = m_game;
+    m_overlayWriter.flush(); // nothing of the old game may land after the move
+    if (!vf::game::retireSave(g.saveDir, "old")) {
+        gameMessage("The old save could not be set aside.");
+        return;
+    }
+    g.state = vf::game::GameState::newGame(g.data);
+    gameEnterState(true);
+    g.screen = GameScreen::Intro;
     spdlog::info("game: starting over");
 }
 
@@ -1645,6 +1729,16 @@ bool App::gameMenu(const std::string& action)
         gameSave();
         g.started = true;
         g.screen = GameScreen::Title;
+    } else if (action == "slots" && at == GameScreen::Title) {
+        gameListSlots();
+        g.screen = GameScreen::Slots;
+    } else if (action == "back" && at == GameScreen::Slots) {
+        g.screen = GameScreen::Title;
+    } else if (action.rfind("slot ", 0) == 0 && at == GameScreen::Slots) {
+        const int n = std::atoi(action.c_str() + 5);
+        if (n < 1 || n > vf::game::kSaveSlots)
+            return false;
+        gameSwitchSlot(n);
     } else if (action == "options" &&
                (at == GameScreen::Title || at == GameScreen::Paused)) {
         g.optionsBack = at;
@@ -1799,7 +1893,7 @@ void App::updateGame(float dt)
             gameSave();
         } else if (g.screen == GameScreen::ConfirmNew) {
             gameMenu("no");
-        } else if (g.screen == GameScreen::Options) {
+        } else if (g.screen == GameScreen::Options || g.screen == GameScreen::Slots) {
             gameMenu("back");
         } else if (g.screen != GameScreen::Title && g.screen != GameScreen::GameOver) {
             g.screen = GameScreen::Playing;

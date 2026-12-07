@@ -302,3 +302,17 @@ TEST_CASE("game settings: the time of day follows the story unless one is picked
     REQUIRE(back.fromJson("{ \"timeOfDay\": -7 }"));
     CHECK(back.shownTime(18.5f) == doctest::Approx(18.5f));
 }
+
+TEST_CASE("game settings: the save slot is remembered and kept in range")
+{
+    vf::game::Settings s;
+    CHECK(s.saveSlot == 1);
+    s.saveSlot = 3;
+    vf::game::Settings back;
+    CHECK(back.fromJson(s.toJson()));
+    CHECK(back.saveSlot == 3);
+    CHECK(back.fromJson("{\"saveSlot\": 9}"));
+    CHECK(back.saveSlot == vf::game::kSaveSlots);
+    CHECK(back.fromJson("{\"saveSlot\": 0}"));
+    CHECK(back.saveSlot == 1);
+}

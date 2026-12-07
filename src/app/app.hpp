@@ -1539,6 +1539,13 @@ public:
     void gameCheckWell(glm::ivec3 dug, const std::map<int, int>& removed);
     GameKeys gamePollKeys();
     bool gameAddPad(GameKeys& keys); // false: no gamepad plugged in
+    // saved games: a slot's folder; its state, or a new game's (false: the old
+    // save could not be set aside); and the switch while playing
+    std::string gameSlotDir(int slot) const;
+    bool gameReadSlot(const std::string& dir, vf::game::GameState& state, bool& fresh);
+    void gameListSlots();
+    void gameEnterState(bool fresh);
+    void gameSwitchSlot(int slot);
     void gameFootsteps(bool moving, bool run, float walkedBefore, float dt);
     bool gameLoadAudio();                      // game/game_audio.cpp
     void gameUpdateAudio(float dt);

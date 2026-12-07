@@ -60,6 +60,7 @@ const char* screenName(GameScreen s)
     case GameScreen::Rest: return "rest";
     case GameScreen::Inventory: return "bag";
     case GameScreen::Missions: return "book";
+    case GameScreen::Slots: return "slots";
     }
     return "?";
 }

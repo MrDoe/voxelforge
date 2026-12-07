@@ -121,11 +121,16 @@ is lit; then night falls. If you reach the lamp early, you can rest until dusk.
 
 | What | Where |
 |---|---|
-| progress, inventory, position, time of day, logs and how long the fire burns | `scenery/<name>/saves/slot1/save.json` |
-| dug and painted voxels | `scenery/<name>/saves/slot1/edits.vxw` |
-| display settings | `scenery/<name>/saves/settings.json` |
+| progress, inventory, position, time of day, logs and how long the fire burns | `scenery/<name>/saves/slot<n>/save.json` |
+| dug and painted voxels | `scenery/<name>/saves/slot<n>/edits.vxw` |
+| display settings, and which slot is played | `scenery/<name>/saves/settings.json` |
 
-Set `VF_SAVE_DIR` to use another folder (settings then live in it too). The
+There are three saved games. **Saved games** on the main menu lists them (the day's
+time and how much you have found) and switches between them; an empty one starts a
+new game. `--new-game` and **New game** set aside only the slot being played.
+
+Set `VF_SAVE_DIR` to use another folder: slot 1 is that folder itself, slots 2 and 3
+and the settings live inside it. The
 game saves after every pickup, dig stroke and interaction, every few seconds,
 on pause and on quit. A new game, a save from an earlier version of the game
 and a save that cannot be read move the old files aside (`*.old-<time>`,
@@ -290,7 +295,7 @@ in a headless `--smoke` run (the file has red and blue swapped).
 ## Not there yet
 
 Creature behaviour that reacts to the player beyond stepping round them,
-falling objects, more than one save slot in the menu, and levels
+falling objects, and levels
 larger than the 102.4 m world.
 
 Known rough edges: a prop's sun shadow goes

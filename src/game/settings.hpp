@@ -28,7 +28,10 @@ struct RenderSize {
 // The 3D view's size on a screen: the scale kept in range, never below a pixel.
 RenderSize renderSize(uint32_t screenWidth, uint32_t screenHeight, float scale);
 
+inline constexpr int kSaveSlots = 3;
+
 struct Settings {
+    int saveSlot = 1; // which saved game is played, 1..kSaveSlots
     float resolutionScale = kDefaultResolutionScale;
     // A time of day (hours) the player picked for the look of the island;
     // negative = follow the story's clock, which runs on underneath either way.

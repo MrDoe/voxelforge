@@ -378,6 +378,7 @@ void App::drawGameHud()
         press(g.started ? "Continue" : "Start", "continue", ui::Icon::Compass, true);
         if (g.started)
             press("New game", "newgame", ui::Icon::Book);
+        press("Saved games", "slots", ui::Icon::Bag);
         press("Options", "options", ui::Icon::Cog);
         press("Quit", "quit");
         ui::endMenu(u);
@@ -410,6 +411,16 @@ void App::drawGameHud()
         press("New game", "newgame", ui::Icon::Book);
         press("Main menu", "title");
         press("Save and quit", "quit");
+        ui::endMenu(u);
+        break;
+    case GameScreen::Slots:
+        ui::beginMenu("##game-slots", screen, narrow, "Saved games", u);
+        ui::focusOnOpen();
+        for (size_t i = 0; i < g.slotText.size(); ++i) {
+            const std::string action = "slot " + std::to_string(i + 1);
+            press(g.slotText[i].c_str(), action.c_str(), ui::Icon::Book, int(i) + 1 == g.slot);
+        }
+        press("Back", "back");
         ui::endMenu(u);
         break;
     case GameScreen::ConfirmNew:

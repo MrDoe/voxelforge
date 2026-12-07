@@ -141,6 +141,7 @@ std::string Settings::toJson() const
     Json root = Json::makeObject();
     for (const Switch& s : kSwitches)
         root.set(s.name, Json::makeBool(this->*s.field));
+    root.set("saveSlot", Json::makeNumber(saveSlot));
     root.set("renderer", Json::makeString(rendererName(renderer)));
     root.set("musicTrack", Json::makeString(musicTrack));
     root.set("resolutionScale", Json::makeNumber(resolutionScale));
@@ -164,6 +165,8 @@ bool Settings::fromJson(const std::string& text)
     for (const Switch& s : kSwitches)
         if (const Json* v = root.find(s.name))
             this->*s.field = v->boolean(this->*s.field);
+    if (const Json* v = root.find("saveSlot"))
+        saveSlot = std::clamp(int(std::lround(float(v->num(saveSlot)))), 1, kSaveSlots);
     if (const Json* v = root.find("renderer"))
         setRenderer(v->str());
     if (const Json* v = root.find("musicTrack"))

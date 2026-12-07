@@ -21,7 +21,7 @@
 namespace vf {
 namespace app {
 
-enum class GameScreen { Title, Intro, Playing, Paused, ConfirmNew, Options, Win, Note, GameOver, Rest, Inventory, Missions };
+enum class GameScreen { Title, Intro, Playing, Paused, ConfirmNew, Options, Win, Note, GameOver, Rest, Inventory, Missions, Slots };
 
 // What the player is asking for this frame. Movement is held state; the
 // actions are edges the update consumes once.
@@ -77,7 +77,10 @@ struct GameRuntime {
     vf::game::GameState state;
     vf::game::Player player;
     std::string root;         // scenery folder
-    std::string saveDir;
+    std::string saveDir;                 // the folder of the slot played
+    std::string saveBase;                // slot 1's folder is saves/slot1, or VF_SAVE_DIR
+    int slot = 1;
+    std::vector<std::string> slotText;   // what the Saved games screen says of each
 
     GameScreen screen = GameScreen::Intro;
     // where Options and "start over?" return to

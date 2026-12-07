@@ -130,6 +130,7 @@ void App::gameUpdateAudio(float dt)
     const bool fromTitle = g.screen == GameScreen::Options &&
                            g.optionsBack == GameScreen::Title;
     const bool title = g.screen == GameScreen::Title || g.screen == GameScreen::Intro ||
+                       g.screen == GameScreen::Slots ||
                        (g.screen == GameScreen::ConfirmNew &&
                         g.confirmBack == GameScreen::Title) ||
                        fromTitle;

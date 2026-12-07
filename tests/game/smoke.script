@@ -225,3 +225,9 @@ menu toggle grass
 wait 0.2
 expect grass off
 menu back
+# saved games: the list, and back (switching reloads the world: too slow for here)
+menu title
+menu slots
+expect screen slots
+menu back
+expect screen title
