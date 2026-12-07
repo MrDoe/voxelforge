@@ -17,7 +17,7 @@ namespace {
 constexpr float kPi = 3.14159265358979f;
 
 // A closed UV sphere as a triangle soup of (position, packed word) corners,
-// the shape `MicroSvoPass::setMesh` is handed.
+// the shape `MicroSvoPass::setMeshes` is handed.
 std::vector<glm::vec4> sphereSoup(float radius, int slices, int stacks, float word = 7.0f)
 {
     auto point = [&](int s, int t) {

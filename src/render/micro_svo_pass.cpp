@@ -2,6 +2,7 @@
 #include "render/micro_svo_pass.hpp"
 #include <core/paths.hpp>
 #include "render/svo_pass.hpp"
+#include "voxel/parallel_for.hpp"
 #include "voxel/world.hpp"
 
 #include <algorithm>
@@ -433,17 +434,27 @@ size_t MicroSvoPass::gpuBytes() const
            m_meshIndexBuf.bytes;
 }
 
-bool MicroSvoPass::setMesh(size_t worldIndex, const std::vector<glm::vec4>& verts)
+void MicroSvoPass::setMeshes(
+    const std::vector<std::pair<size_t, std::vector<glm::vec4>>>& meshes)
 {
-    if (!m_ctx || !m_set || worldIndex >= size_t(m_worldCount) || verts.empty())
-        return false;
-    if (m_meshWorlds.size() <= worldIndex)
-        m_meshWorlds.resize(worldIndex + 1);
-    m_meshWorlds[worldIndex].lods = voxel::buildMeshLods(verts);
+    if (!m_ctx || !m_set)
+        return;
+    std::vector<std::pair<size_t, const std::vector<glm::vec4>*>> usable;
+    for (const auto& [worldIndex, verts] : meshes) {
+        if (worldIndex >= size_t(m_worldCount) || verts.empty())
+            continue;
+        if (m_meshWorlds.size() <= worldIndex)
+            m_meshWorlds.resize(worldIndex + 1);
+        usable.emplace_back(worldIndex, &verts);
+    }
+    if (usable.empty())
+        return;
+    voxel::parallelFor(usable.size(), [&](size_t i) {
+        m_meshWorlds[usable[i].first].lods = voxel::buildMeshLods(*usable[i].second);
+    });
 
-    // Concatenate and re-upload. This runs at LOAD time only (a reload re-runs
-    // the whole thing), so copying a few MB is cheaper than the bookkeeping a
-    // per-slice upload would need to relocate on growth.
+    // Concatenate and upload once. This runs at LOAD time only (a reload re-runs
+    // the whole thing).
     std::vector<glm::vec4> flat;
     std::vector<uint32_t> indices;
     for (MeshWorld& m : m_meshWorlds) {
@@ -455,8 +466,8 @@ bool MicroSvoPass::setMesh(size_t worldIndex, const std::vector<glm::vec4>& vert
     if (!uploadSsbo(m_meshVertsBuf, flat.data(), flat.size() * sizeof(glm::vec4)) ||
         !uploadSsbo(m_meshIndexBuf, indices.data(), indices.size() * sizeof(uint32_t),
                     VK_BUFFER_USAGE_INDEX_BUFFER_BIT)) {
-        spdlog::error("micro: failed to upload the mesh of world {}", worldIndex);
-        return false;
+        spdlog::error("micro: failed to upload the object meshes");
+        return;
     }
     ++m_meshGeneration;
     VkDescriptorBufferInfo info { m_meshVertsBuf.buf, 0, VK_WHOLE_SIZE };
@@ -465,25 +476,28 @@ bool MicroSvoPass::setMesh(size_t worldIndex, const std::vector<glm::vec4>& vert
                              nullptr };
     vkUpdateDescriptorSets(m_ctx->device(), 1, &w, 0, nullptr);
 
-    // Flip the world to RASTER-OWNED. The tracer skips it (so the rest pose is
+    // Flip the worlds to RASTER-OWNED. The tracer skips them (so the rest pose is
     // no longer drawn on top of the posed mesh - the object would be its own
     // ghost) and the field sampler stops un-boning its points.
     m_meshWorldCount = 0;
     if (m_worldTable.mapped) {
         auto* rows = reinterpret_cast<MicroWorldRow*>(m_worldTable.mapped);
-        rows[worldIndex].hi[3] = 1.0f;
+        for (const auto& mesh : usable)
+            rows[mesh.first].hi[3] = 1.0f;
         for (size_t i = 0; i < m_worldCount; ++i)
             m_meshWorldCount += rows[i].hi[3] > 0.5f ? 1 : 0;
         vmaFlushAllocation(m_ctx->allocator(), m_worldTable.alloc, 0, VK_WHOLE_SIZE);
     }
-    std::string levels;
-    for (const voxel::MeshLevel& l : m_meshWorlds[worldIndex].lods.levels)
-        levels += fmt::format(" {}@{:.1f}mm", l.count / 3, l.error * 1000.0f);
-    spdlog::info("micro: world {} raster-owned, {} corners -> {} vertices, triangles by "
-                 "level:{}, {} mesh world(s)",
-                 worldIndex, verts.size(), m_meshWorlds[worldIndex].lods.verts.size(), levels,
-                 m_meshWorldCount);
-    return true;
+    for (const auto& [worldIndex, verts] : usable) {
+        std::string levels;
+        for (const voxel::MeshLevel& l : m_meshWorlds[worldIndex].lods.levels)
+            levels += fmt::format(" {}@{:.1f}mm", l.count / 3, l.error * 1000.0f);
+        spdlog::info("micro: world {} raster-owned, {} corners -> {} vertices, triangles by "
+                     "level:{}",
+                     worldIndex, verts->size(), m_meshWorlds[worldIndex].lods.verts.size(),
+                     levels);
+    }
+    spdlog::info("micro: {} mesh world(s)", m_meshWorldCount);
 }
 
 bool MicroSvoPass::init(const Context& ctx)

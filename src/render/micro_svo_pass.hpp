@@ -81,7 +81,7 @@ public:
     // applied) and the owning bone index + 1 in w (0 = unskinned). One record
     // per triangle corner, 16 B each.
     //
-    // Setting a mesh makes the world RASTER-OWNED: the compute tracer stops
+    // Setting a mesh makes its world RASTER-OWNED: the compute tracer stops
     // drawing its rest pose and a raster pass draws the posed mesh instead,
     // with the field demoted to the shading source (material, texture,
     // normal, AO, occlusion). That is what removes the traced path's whole
@@ -89,7 +89,9 @@ public:
     // field invented, and here the geometry is the mesh.
     //
     // Call AFTER setMicroWorlds, which resets every world's flags.
-    bool setMesh(size_t worldIndex, const std::vector<glm::vec4>& verts);
+    // All meshes at once, as (world index, corners): the shared buffer is built and
+    // uploaded one time, not once per mesh.
+    void setMeshes(const std::vector<std::pair<size_t, std::vector<glm::vec4>>>& meshes);
     // All mesh corners in one buffer, for the relight pass; the count of
     // uploads tells it when they were rewritten.
     VkBuffer meshVertexBuffer() const { return m_meshVertsBuf.buf; }

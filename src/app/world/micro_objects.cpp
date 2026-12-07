@@ -15,6 +15,7 @@
 #include "game/player.hpp"
 #include "app/app.hpp"
 
+#include "voxel/parallel_for.hpp"
 #include "voxel/micro_mesh.hpp"
 #include "voxel/surfelize.hpp"
 
@@ -148,14 +149,34 @@ void App::loadMicroObjects()
     // `voxel` of 0 and the step became 0, so the march never advanced and a
     // --shot spun at 810 % CPU for minutes.
     m_microFields.reserve(layers.size());
+    // What a layer needs from its own files alone (records, field, tree, mesh) is made
+    // on all cores; everything the layers share is then filled in layer order below.
+    struct Prepared {
+        const vf::voxel::worldfile::WorldLayer* layer = nullptr;
+        bool ok = false;
+        glm::vec3 offset { 0.0f };
+        float scale = 1.0f;
+        size_t voxelCount = 0;
+        vf::voxel::MicroField field;
+        vf::voxel::MicroWorld world;
+        MicroMeshData mesh;
+        std::vector<glm::vec4> verts;
+    };
+    std::vector<Prepared> prepared;
     for (const auto& l : layers) {
-        if (l.role != "micro" || !l.enabled)
-            continue;
+        if (l.role == "micro" && l.enabled) {
+            prepared.emplace_back();
+            prepared.back().layer = &l;
+        }
+    }
+    vf::voxel::parallelFor(prepared.size(), [&](size_t index) {
+        Prepared& p = prepared[index];
+        const auto& l = *p.layer;
         const std::string path = dir + "/" + l.file;
         vf::voxel::WorldFileData data;
         if (!vf::voxel::worldfile::read(path, data)) {
             spdlog::error("micro: cannot read layer '{}'", l.file);
-            continue;
+            return;
         }
         // A micro layer MUST be finer than the world lattice. If it is not, it
         // is almost certainly a world object mis-tagged, and baking it here
@@ -165,7 +186,7 @@ void App::loadMicroObjects()
                           "refusing (a micro layer must be finer than the world "
                           "lattice; did you mean role \"object\"?)",
                           l.file, data.meta.voxelSize, vf::voxel::VOXEL);
-            continue;
+            return;
         }
         // PLACEMENT. A micro layer's `pos` is the world position of the
         // object's MIN CORNER (unlike a world layer, where it is an offset of
@@ -206,14 +227,14 @@ void App::loadMicroObjects()
             if (data.meta.voxelSize >= vf::voxel::VOXEL) {
                 spdlog::error("micro: layer '{}' scaled by {} reaches the world "
                               "voxel size - refusing", l.file, scale);
-                continue;
+                return;
             }
         }
-        vf::voxel::MicroField field;
+        vf::voxel::MicroField& field = p.field;
         std::string err;
         if (!vf::voxel::buildMicroField(placed, data.meta, field, &err)) {
             spdlog::error("micro: layer '{}': {}", l.file, err);
-            continue;
+            return;
         }
         // Placement. A micro layer's records live in its OWN coordinate system,
         // so `pos` is the world position of the object's local min corner
@@ -231,7 +252,7 @@ void App::loadMicroObjects()
                                                      offset.z + 0.5f * field.extent().z);
             offset.y = h;
         }
-        vf::voxel::MicroWorld world;
+        vf::voxel::MicroWorld& world = p.world;
         vf::voxel::synthesizeMicroSvo(field, offset, world);
         // THE MESH SIDE-CAR. A layer that names a `meshSource` is drawn from
         // its MESH, posed on the GPU by the rig, with the field demoted to the
@@ -338,8 +359,7 @@ void App::loadMicroObjects()
                             verts[vi] = vf::voxel::meshVertexRecord(drawn, vi, offset);
                         if (bakeSun)
                             bakeMeshSun(verts);
-                        pendingMeshes.emplace_back(size_t(microWorldCount),
-                                                   std::move(verts));
+                        p.verts = std::move(verts);
                         md.deformedVerts = mesh.rest;
                         md.restVerts = mesh.rest;
                         md.skinBone = mesh.bone;
@@ -364,8 +384,25 @@ void App::loadMicroObjects()
                     }
                 }
             }
-            meshes.push_back(std::move(md));
+            p.mesh = std::move(md);
         }
+        p.offset = offset;
+        p.scale = scale;
+        p.voxelCount = data.voxels.size();
+        p.ok = true;
+    });
+    for (Prepared& p : prepared) {
+        if (!p.ok)
+            continue;
+        const auto& l = *p.layer;
+        const std::string path = dir + "/" + l.file;
+        const glm::vec3 offset = p.offset;
+        const float scale = p.scale;
+        vf::voxel::MicroField& field = p.field;
+        vf::voxel::MicroWorld& world = p.world;
+        meshes.push_back(std::move(p.mesh));
+        if (!p.verts.empty())
+            pendingMeshes.emplace_back(size_t(microWorldCount), std::move(p.verts));
         // The SKELETON. It is DERIVED from the object's own voxels, so a
         // newly imported model animates too - nothing here knows what an
         // alpaca is. Deriving it is a pass over the voxels, so the result is
@@ -462,7 +499,7 @@ void App::loadMicroObjects()
         furStats.push_back({l.file, nCards, furMs, nBones});
         spdlog::info("micro: '{}' -> {} voxels on a {:.3f} m lattice ({}x{}x{} cells), "
                      "gridN {}, {} bricks, {:.1f} KB",
-                     l.file, data.voxels.size(), field.voxel, field.dim.x, field.dim.y,
+                     l.file, p.voxelCount, field.voxel, field.dim.x, field.dim.y,
                      field.dim.z, world.gridN, world.brickCount(),
                      double(world.bytes()) / 1024.0);
         // The micro pass indexes the worlds it accepted (a world with an
@@ -734,8 +771,7 @@ void App::loadMicroObjects()
     // raster-owned world, so it stays on the traced field.
     const bool meshOn = !(meshEnv && meshEnv[0] == '0') && m_microSvoPass.meshAvailable();
     if (meshOn) {
-        for (const auto& pm : pendingMeshes)
-            m_microSvoPass.setMesh(pm.first, pm.second);
+        m_microSvoPass.setMeshes(pendingMeshes);
     } else if (!pendingMeshes.empty()) {
         spdlog::warn("micro: {} — {} mesh layer(s) fall back to the traced field "
                      "(not the shipping path)",
