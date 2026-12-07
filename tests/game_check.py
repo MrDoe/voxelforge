@@ -39,6 +39,9 @@ def main():
              "--smoke", "100000", "--width", "640", "--height", "400"],
             cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
         log = run.stdout + run.stderr
+        # a pass over its object limit drops the rest and goes on: quest items vanish
+        failures += ["objects were dropped: " + line.split("] ", 2)[-1]
+                     for line in log.splitlines() if "the extra are dropped" in line]
         if run.returncode != 0 or "game script: PASS" not in log:
             failures.append("the playthrough failed:\n" + "\n".join(log.splitlines()[-25:]))
         else:

@@ -203,7 +203,7 @@ These are scenery features, visible in the editor too.
   small rigid walker), `spin ax ay az degreesPerSecond`, or
   `soar radius speed startDegrees` (circles in the air, flapping now and then;
   the model faces `+Z` with its wings along `X`).
-- At most 160 micro objects can be visible, counting those of `world.json` and
+- At most 256 micro objects can be visible, counting those of `world.json` and
   the game's props.
 
 LighthouseIsle's own micro objects are written by `tools/isle_micro.py`

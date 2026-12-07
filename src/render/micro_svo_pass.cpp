@@ -37,9 +37,9 @@ std::vector<uint8_t> loadSpirv(const std::string& path)
 
 // Mirrors the std140 MicroWorld struct in micro_overlay.comp: geo, base, lo, hi
 // - four 16-byte slots per world. kMicroMaxWorlds is the shader's table size.
-// 160 rows are ~225 KB, past the 64 KB a uniform buffer may be limited to, so
+// 256 rows are ~360 KB, past the 64 KB a uniform buffer may be limited to, so
 // the table is a storage buffer; init() checks the device limit.
-constexpr int kMicroMaxWorlds = 160;
+constexpr int kMicroMaxWorlds = 256;
 // One bone: the segment it occupies, and its CHAINED transform - a rigid
 // one (R*p + t), because the composition of two pivot-rotations is not a
 // pivot-rotation, and a child that turns about a rest joint while the parent

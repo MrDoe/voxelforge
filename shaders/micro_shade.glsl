@@ -146,9 +146,9 @@ float microVoxelSize()
 // WHICH worlds microMap evaluates, one bit each. A query first selects the
 // worlds it can meet at all; evaluating every object on the map at every step
 // of every ray made the cost grow with the number of objects anywhere.
-// 160 worlds = five words (MAX_MICRO_WORLDS, micro_rig.glsl)
-uint gMicroMask[5] = uint[5](0u, 0u, 0u, 0u, 0u);
-void microClearMask() { for (int k = 0; k < 5; ++k) gMicroMask[k] = 0u; }
+// 256 worlds = eight words (MAX_MICRO_WORLDS, micro_rig.glsl)
+uint gMicroMask[8] = uint[8](0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u);
+void microClearMask() { for (int k = 0; k < 8; ++k) gMicroMask[k] = 0u; }
 
 // The frame and the box a world is sampled in (see microMapWorld).
 bool microNearWorld(int w, vec3 p, float margin)
@@ -197,7 +197,7 @@ void microSelectRay(vec3 ro, vec3 rd, float maxDist)
 float microMap(vec3 p)
 {
     float d = 1e30;
-    for (int k = 0; k < 5; ++k)
+    for (int k = 0; k < 8; ++k)
         for (uint bits = gMicroMask[k]; bits != 0u; bits &= bits - 1u) {
             const int w = k * 32 + findLSB(bits);
             d = min(d, microMapWorld(w, p, wt.uWorlds[w].geo.x,
@@ -504,7 +504,8 @@ bool microTrace(vec3 ro, vec3 rd, float tMax, out float tHit, out int outWorld)
 float microVisibility(vec3 ro, vec3 rd, float maxDist)
 {
     microSelectRay(ro, rd, maxDist);
-    if ((gMicroMask[0] | gMicroMask[1] | gMicroMask[2] | gMicroMask[3] | gMicroMask[4]) == 0u)
+    if ((gMicroMask[0] | gMicroMask[1] | gMicroMask[2] | gMicroMask[3] |
+         gMicroMask[4] | gMicroMask[5] | gMicroMask[6] | gMicroMask[7]) == 0u)
         return 1.0; // nothing on the way
     // ESCAPE THE SURFACE FIRST. The traced hit point sits fractionally INSIDE
     // the solid (the bisection keeps the inside sample), so a visibility ray
