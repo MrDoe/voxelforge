@@ -699,7 +699,11 @@ vec3 shadeMicroLit(int w, vec3 p, vec3 occlP, vec3 n, vec3 rd, vec3 alb, vec2 rr
         sh = gMeshSun >= 0.0 ? gMeshSun : worldShadow(p + n * (1.0 * vs), kSunDir);
 #else
     {
-        sh = door ? 1.0 : softShadow(occlP + n * (1.0 * vs), kSunDir);
+        // An animal's skin is a staircase of its own cells: from one cell up, each
+        // step shadows the next at a low sun, and the stripes read as tree bark.
+        // Start above the steps; the shadow of body on leg stays.
+        const float lift = int(wt.uWorlds[w].bones.x) > 0 ? 3.0 * wt.uWorlds[w].geo.x : vs;
+        sh = door ? 1.0 : softShadow(occlP + n * lift, kSunDir);
         const vec3 from = p + n * (1.0 * vs);
         // A door is right against the wall: the coarse world this can march
         // painted it with blobs the wall does not have. Its mesh carries the
