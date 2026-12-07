@@ -145,7 +145,7 @@ add_library(vf_game STATIC src/game/json.cpp
                           src/game/game_data.cpp
                           src/game/player.cpp
                           src/game/game_state.cpp src/game/dig.cpp src/game/settings.cpp
-                          src/game/well.cpp
+                          src/game/well.cpp src/game/gamepad.cpp
                           src/audio/synth.cpp src/audio/clip.cpp
                           src/audio/mixer.cpp src/audio/spatial.cpp
                           src/audio/miniaudio_impl.cpp)
@@ -394,6 +394,7 @@ add_executable(vf_tests tests/main.cpp
                         tests/test_lamp_shadow.cpp tests/test_mesh_lod.cpp
                         tests/test_game_data.cpp tests/test_game_player.cpp
                         tests/test_game_state.cpp tests/test_game_dig.cpp
+                        tests/test_game_pad.cpp
                         tests/test_game_audio.cpp tests/test_game_settings.cpp
                         tests/test_game_mixer.cpp
                         tests/test_shader_rules.cpp tests/test_sun_sweep.cpp tests/test_grass_cards.cpp

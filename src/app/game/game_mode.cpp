@@ -6,6 +6,7 @@
 #include "app/sun_angles.hpp"
 #include "app/ui/sun_time.hpp"
 #include "app/world/store_overlay.hpp"
+#include "game/gamepad.hpp"
 #include "game/dig.hpp"
 #include "game/well.hpp"
 #include "voxel/micro_field.hpp"
@@ -1336,7 +1337,58 @@ GameKeys App::gamePollKeys()
     }
     // the button only digs while it belongs to the game, not to a menu
     k.dig = m_window.mouseCaptured() && m_window.mouseDown(GLFW_MOUSE_BUTTON_LEFT);
+    gameAddPad(k);
     return k;
+}
+
+// The first gamepad plugged in adds to what the keys ask for (game/gamepad.hpp).
+bool App::gameAddPad(GameKeys& k)
+{
+    for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid) {
+        GLFWgamepadstate s;
+        if (!glfwJoystickIsGamepad(jid) || !glfwGetGamepadState(jid, &s))
+            continue;
+        vf::game::PadState p;
+        p.leftX = s.axes[GLFW_GAMEPAD_AXIS_LEFT_X];
+        p.leftY = s.axes[GLFW_GAMEPAD_AXIS_LEFT_Y];
+        p.rightX = s.axes[GLFW_GAMEPAD_AXIS_RIGHT_X];
+        p.rightY = s.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y];
+        p.leftTrigger = s.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER];
+        p.rightTrigger = s.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER];
+        const auto held = [&s](int button) { return s.buttons[button] == GLFW_PRESS; };
+        p.a = held(GLFW_GAMEPAD_BUTTON_A);
+        p.b = held(GLFW_GAMEPAD_BUTTON_B);
+        p.x = held(GLFW_GAMEPAD_BUTTON_X);
+        p.y = held(GLFW_GAMEPAD_BUTTON_Y);
+        p.leftBumper = held(GLFW_GAMEPAD_BUTTON_LEFT_BUMPER);
+        p.rightBumper = held(GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER);
+        p.back = held(GLFW_GAMEPAD_BUTTON_BACK);
+        p.start = held(GLFW_GAMEPAD_BUTTON_START);
+        p.leftThumb = held(GLFW_GAMEPAD_BUTTON_LEFT_THUMB);
+        p.up = held(GLFW_GAMEPAD_BUTTON_DPAD_UP);
+        p.down = held(GLFW_GAMEPAD_BUTTON_DPAD_DOWN);
+        p.left = held(GLFW_GAMEPAD_BUTTON_DPAD_LEFT);
+        const vf::game::PadInput in = vf::game::readPad(p, m_game.screen != GameScreen::Playing);
+        k.move = glm::clamp(k.move + in.move, glm::vec2(-1.f), glm::vec2(1.f));
+        k.look = in.look;
+        k.run = k.run || in.run;
+        k.jump = k.jump || in.jump;
+        k.dive = k.dive || in.dive;
+        k.use = k.use || in.use;
+        k.dig = k.dig || (in.dig && m_game.screen == GameScreen::Playing);
+        k.torch = k.torch || in.torch;
+        k.drink = k.drink || in.drink;
+        k.meal = k.meal || in.meal;
+        k.pause = k.pause || in.pause;
+        k.bag = k.bag || in.bag;
+        k.book = k.book || in.book;
+        if (in.wheel != m_game.prevPadWheel)
+            k.wheel = in.wheel != 0 ? in.wheel : k.wheel;
+        m_game.prevPadWheel = in.wheel;
+        return true;
+    }
+    m_game.prevPadWheel = 0;
+    return false;
 }
 
 void App::gameFootsteps(bool moving, bool run, float walkedBefore, float dt)
@@ -1785,6 +1837,11 @@ void App::updateGame(float dt)
     m_window.getMouseDelta(dx, dy);
     if (capture)
         vf::Camera::applyLook(m_camera.yaw, m_camera.pitch, float(dx), float(dy));
+    if (g.screen == GameScreen::Playing) {
+        // the right stick at full tilt: 160 degrees a second round, 115 up and down
+        m_camera.yaw -= keys.look.x * 2.8f * dt;
+        m_camera.pitch = std::clamp(m_camera.pitch - keys.look.y * 2.0f * dt, -1.5533f, 1.5533f);
+    }
 
     if (g.screen == GameScreen::Playing) {
         vf::game::PlayerInput in;

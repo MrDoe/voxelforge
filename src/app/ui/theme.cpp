@@ -26,6 +26,7 @@ void App::initImGui()
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad; // the game's menus with a pad
     ImGui::StyleColorsDark();
     // A modern editor skin: one cool slate family, one cyan accent, and
     // FOUR surface levels (window < raised < control < overlay) so a control

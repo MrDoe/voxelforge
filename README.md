@@ -114,6 +114,8 @@ game loads.
 | `Esc` / `F11` | pause menu / fullscreen |
 | `F12` | screenshot, saved in your pictures folder under `Voxelforge` |
 
+An Xbox-style gamepad works too ([the buttons](docs/game.md#playing)).
+
 The main menu also holds the display, rendering and sound options. Saves, options, the
 `game.json` format and testing are described in [Game mode](docs/game.md).
 

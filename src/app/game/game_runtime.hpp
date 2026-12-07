@@ -34,6 +34,7 @@ struct GameKeys {
     bool bag = false;   // the bag (inventory) opens or closes
     int slot = 0;       // a tool slot asked for, 1 = the first tool; 0 = none
     int wheel = 0;      // +1 / -1: the next or previous tool
+    glm::vec2 look { 0.f }; // a gamepad's right stick, -1..1
 };
 
 // One scripted playthrough (see game_script.cpp for the commands).
@@ -105,6 +106,7 @@ struct GameRuntime {
     bool prevUse = false, prevDig = false, prevTorch = false, prevPause = false;
     bool prevDrink = false, prevMeal = false, prevBag = false, prevBook = false;
     int prevSlot = 0;
+    int prevPadWheel = 0; // a bumper changes the tool once per press
     // the tool in the hand: seconds since the last blow, and the held models
     // (micro worlds of the items' `held` files, parked until they are shown)
     float swing = 9.f;

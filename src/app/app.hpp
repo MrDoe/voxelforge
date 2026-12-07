@@ -1538,6 +1538,7 @@ public:
     void gameBuildWell();
     void gameCheckWell(glm::ivec3 dug, const std::map<int, int>& removed);
     GameKeys gamePollKeys();
+    bool gameAddPad(GameKeys& keys); // false: no gamepad plugged in
     void gameFootsteps(bool moving, bool run, float walkedBefore, float dt);
     bool gameLoadAudio();                      // game/game_audio.cpp
     void gameUpdateAudio(float dt);

@@ -37,6 +37,13 @@ in fullscreen.
 | `F11` | fullscreen on or off |
 | `F12` | screenshot: a PNG in your pictures folder under `Voxelforge` (also works in the editor) |
 
+**Gamepad.** An Xbox-style pad works alongside keyboard and mouse: left stick walk
+(a little tilt is a slow walk), right stick look, `A` jump and swim up, `B` dive,
+`X` use, `Y` the bag, right trigger work the tool, left trigger or a click of the
+left stick run, the bumpers change tools, `Start` pause, `Back` the mission book,
+and the d-pad has the torch (up), a drink (down) and a meal (left). In the menus the
+d-pad or left stick move the highlight, `A` chooses and `B` goes back.
+
 **The interface** is drawn in a dark-wood and parchment style with gold trim and serif type
 (Noto Serif, `assets/fonts`, SIL Open Font License): a quest scroll top left that shows the
 step of the mission you follow, the hour and the two needs top right (the needs also show a
@@ -283,7 +290,7 @@ in a headless `--smoke` run (the file has red and blue swapped).
 ## Not there yet
 
 Creature behaviour that reacts to the player beyond stepping round them,
-falling objects, gamepad input, more than one save slot in the menu, and levels
+falling objects, more than one save slot in the menu, and levels
 larger than the 102.4 m world.
 
 Known rough edges: a prop's sun shadow goes
