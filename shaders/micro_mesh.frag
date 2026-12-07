@@ -141,7 +141,7 @@ void main()
         mId = packedMat;
         alb = kPalette[int(mId)];
         rr = kMatRefl[int(mId)];
-    } else if (!microCellAppearance(w, vRest, -restN, alb, rr, mId)) {
+    } else if (!microCellAppearance(w, vRest, -restN, 0.15, alb, rr, mId)) {
         vec3 _alb; vec2 _rr; uint _mId;
         if (microSurface(p, rd, _alb, _rr, _mId)) {
             alb = _alb; rr = _rr; mId = _mId;

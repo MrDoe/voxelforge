@@ -262,7 +262,7 @@ float microMapShade(vec3 p)
 // rest-pose point exactly ON the surface and steps in along the rest normal.
 // One lookup, so a traced vase and a rasterised animal cannot disagree about
 // which cell owns the surface.
-bool microCellAppearance(int w, vec3 rest, vec3 restDir, out vec3 albedo,
+bool microCellAppearance(int w, vec3 rest, vec3 restDir, float reachK, out vec3 albedo,
                          out vec2 rr, out uint matId)
 {
     albedo = vec3(0.5);
@@ -271,7 +271,7 @@ bool microCellAppearance(int w, vec3 rest, vec3 restDir, out vec3 albedo,
     vec3 wmin = wt.uWorlds[w].lo.xyz;
     vec3 wsize = wt.uWorlds[w].hi.xyz - wmin;
     float voxel = wt.uWorlds[w].geo.x;
-    vec3 q = rest + restDir * (0.15 * voxel);
+    vec3 q = rest + restDir * (reachK * voxel);
     // Clamp the query INTO the box rather than rejecting points outside it.
     // The traced hit lies exactly ON the object's boundary by construction
     // (the trace stops where the field crosses zero, and the field is zero
@@ -364,8 +364,26 @@ bool microSurface(vec3 p, vec3 rd, out vec3 albedo, out vec2 rr, out uint matId)
             any(greaterThan(rest, wt.uWorlds[w].hi.xyz + reach)))
             continue;
         rest = microUnbone(w, rest, microBoneAt(w, rest));
-        if (microCellAppearance(w, rest, microDirToBaked(w, rd), albedo, rr, matId))
+        // The point a hair inside the surface along the ray; if no solid cell is near it (a face on
+        // the border of a brick looks into the neighbour brick, which this lookup does not leave),
+        // go deeper, a cell or two: the colour of the solid is what is wanted, and it was black.
+        const vec3 rdBaked = microDirToBaked(w, rd);
+        if (microCellAppearance(w, rest, rdBaked, 0.15, albedo, rr, matId) ||
+            microCellAppearance(w, rest, rdBaked, 0.9, albedo, rr, matId) ||
+            microCellAppearance(w, rest, rdBaked, 1.8, albedo, rr, matId))
             return true;
+        // Still nothing: the surface the field gives lies up to half a cell outside the cells, and
+        // on the outer faces of a block that can be a chunk with no cells at all. Look a cell or so
+        // to each side of the point until one has solid; a face that found none was drawn black.
+        for (int ring = 1; ring <= 3; ++ring) {
+            const float vx = wt.uWorlds[w].geo.x * 1.1 * float(ring);
+            for (int a = 0; a < 6; ++a) {
+                const vec3 off = vec3(a == 0 ? -vx : a == 1 ? vx : 0.0, a == 2 ? -vx : a == 3 ? vx : 0.0,
+                                      a == 4 ? -vx : a == 5 ? vx : 0.0);
+                if (microCellAppearance(w, rest + off, rdBaked, 0.15, albedo, rr, matId))
+                    return true;
+            }
+        }
     }
     return false;
 }
@@ -742,6 +760,15 @@ vec3 shadeMicroLit(int w, vec3 p, vec3 occlP, vec3 n, vec3 rd, vec3 alb, vec2 rr
                spec * sunCol() * ndl * sh +
                spec * alb * 0.30 * sunCol() * sh;
     col += alb * vec3(0.075, 0.080, 0.090) * enclosed * (0.35 + 0.65 * ao);
+    // Under the water the light is everywhere: the sea scatters the sky into every shadow, so the
+    // side of a coral that turns from the sun is a soft blue-green, not black. (Seen from above,
+    // the absorption below takes it down with the rest.)
+    if (p.y < kWaterLevel && underWater(p.xz)) {
+        const float uwDepth = kWaterLevel - p.y;
+        const float day = smoothstep(-0.10, 0.45, kSunDir.y);
+        const vec3 fill = vec3(0.10, 0.30, 0.36) * exp(-uwDepth * vec3(0.20, 0.07, 0.04)) * (0.12 + 0.88 * day);
+        col += alb * fill * (0.55 + 0.45 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0)) * (0.45 + 0.55 * ao);
+    }
     if (p.y < kWaterLevel && underWater(p.xz) && !gUnderwater) {
         float depth = kWaterLevel - p.y;
         col *= exp(-depth * vec3(0.35, 0.18, 0.12) * 3.0);
