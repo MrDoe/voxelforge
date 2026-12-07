@@ -81,8 +81,10 @@
 #include <cstdlib>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace vf {
@@ -397,6 +399,9 @@ private:
     std::vector<vf::voxel::MicroOccluder> m_microOccluders;
     // objects marked "baked indoors": they stop lamp light (lampBlocker)
     std::vector<size_t> m_microFurniture;
+    // the world cells that furniture fills; sampling them takes ~0.1 s, so they are
+    // kept until an object is reloaded or taken away
+    std::shared_ptr<const std::unordered_set<uint64_t>> m_furnitureCells;
     // The fields the occluders point at; owning storage for the pointers.
     std::vector<vf::voxel::MicroField> m_microFields;
     // MESH-AS-GROUND-TRUTH: when a micro layer has a meshSource, the field is

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <unordered_set>
 
 namespace vf {
@@ -56,34 +57,43 @@ vf::voxel::LightBlocker App::lampBlocker()
         return (uint64_t(uint32_t(x)) << 42) | (uint64_t(uint32_t(y)) << 21) |
                uint64_t(uint32_t(z));
     };
-    std::unordered_set<uint64_t> furniture;
-    for (const size_t i : m_microFurniture) {
-        if (i >= m_microOccluders.size() || i >= m_microFields.size())
-            continue;
-        const glm::vec3 lo = m_microOccluders[i].aabbMin;
-        const glm::vec3 hi = lo + m_microFields[i].extent();
-        const glm::ivec3 a = glm::ivec3(glm::floor((lo + 0.5f * vf::voxel::WORLD) / vf::voxel::VOXEL));
-        const glm::ivec3 b = glm::ivec3(glm::floor((hi + 0.5f * vf::voxel::WORLD) / vf::voxel::VOXEL));
-        for (int z = a.z; z <= b.z; ++z)
-            for (int y = a.y; y <= b.y; ++y)
-                for (int x = a.x; x <= b.x; ++x) {
-                    // 27 points per cell, so a thin leg is not stepped past
-                    bool solid = false;
-                    for (int k = 0; k < 27 && !solid; ++k) {
-                        const glm::vec3 at(float(k % 3), float(k / 3 % 3), float(k / 9));
-                        const glm::vec3 p = (glm::vec3(x, y, z) + (at + 0.5f) / 3.0f) *
-                                                vf::voxel::VOXEL -
-                                            0.5f * vf::voxel::WORLD;
-                        solid = microFieldSolidAt(i, p);
+    // a staged move or turn changes the cells without a reload: sample, keep nothing
+    const bool previewing = m_moving || m_moveStaged || m_rotating || m_rotationStaged ||
+                            m_rotationPreviewPending;
+    std::shared_ptr<const std::unordered_set<uint64_t>> cells = m_furnitureCells;
+    if (!cells || previewing) {
+        auto furniture = std::make_shared<std::unordered_set<uint64_t>>();
+        for (const size_t i : m_microFurniture) {
+            if (i >= m_microOccluders.size() || i >= m_microFields.size())
+                continue;
+            const glm::vec3 lo = m_microOccluders[i].aabbMin;
+            const glm::vec3 hi = lo + m_microFields[i].extent();
+            const glm::ivec3 a = glm::ivec3(glm::floor((lo + 0.5f * vf::voxel::WORLD) / vf::voxel::VOXEL));
+            const glm::ivec3 b = glm::ivec3(glm::floor((hi + 0.5f * vf::voxel::WORLD) / vf::voxel::VOXEL));
+            for (int z = a.z; z <= b.z; ++z)
+                for (int y = a.y; y <= b.y; ++y)
+                    for (int x = a.x; x <= b.x; ++x) {
+                        // 27 points per cell, so a thin leg is not stepped past
+                        bool solid = false;
+                        for (int k = 0; k < 27 && !solid; ++k) {
+                            const glm::vec3 at(float(k % 3), float(k / 3 % 3), float(k / 9));
+                            const glm::vec3 p = (glm::vec3(x, y, z) + (at + 0.5f) / 3.0f) *
+                                                    vf::voxel::VOXEL -
+                                                0.5f * vf::voxel::WORLD;
+                            solid = microFieldSolidAt(i, p);
+                        }
+                        if (solid)
+                            furniture->insert(key(x, y, z));
                     }
-                    if (solid)
-                        furniture.insert(key(x, y, z));
-                }
+        }
+        if (!furniture->empty())
+            spdlog::info("lamps: furniture stops light in {} cells", furniture->size());
+        cells = std::move(furniture);
+        if (!previewing)
+            m_furnitureCells = cells;
     }
-    if (!furniture.empty())
-        spdlog::info("lamps: furniture stops light in {} cells", furniture.size());
-    return [this, &store, key, furniture = std::move(furniture)](int x, int y, int z) {
-        if (furniture.count(key(x, y, z)) != 0)
+    return [this, &store, key, cells = std::move(cells)](int x, int y, int z) {
+        if (cells->count(key(x, y, z)) != 0)
             return true;
         const vf::voxel::StoreCell c = store.cellAt(x, y, z);
         if (!c.solid)

@@ -1090,6 +1090,7 @@ void App::gameSyncProps()
         if (bool(m_microHidden[index]) == hide)
             continue;
         m_microHidden[index] = hide;
+        m_furnitureCells.reset();
         const vf::voxel::MicroOccluder& o = m_microOccluders[index];
         const glm::vec3 base(0.5f * (o.aabbMin.x + o.aabbMax.x), o.aabbMin.y,
                              0.5f * (o.aabbMin.z + o.aabbMax.z));

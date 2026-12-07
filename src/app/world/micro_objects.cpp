@@ -745,6 +745,7 @@ void App::loadMicroObjects()
     // Static objects lit from what is baked per vertex; nothing writes their
     // row again, so once is enough. ("baked" or "baked indoors" in world.json.)
     m_microFurniture.clear();
+    m_furnitureCells.reset();
     for (size_t i = 0; i < m_microBehaviours.size() && i < behaviourFiles.size(); ++i)
         if (behaviourFiles[i] == "baked indoors")
             m_microFurniture.push_back(i);
