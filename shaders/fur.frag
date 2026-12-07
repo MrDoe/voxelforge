@@ -117,6 +117,8 @@ void main()
     }
     const vec3 animPos = furBlendRebone(vWorld, restPos, bi, bw, nb);
     const vec3 pWorld = furToWorld(vWorld, animPos);
+    if ((gRenderFlags & 65536) != 0 && pWorld.y > kWaterLevel + 0.01)
+        discard; // above the sea, seen from in it (splat.frag)
 
     // The depth reference: the nearest opaque surface, in ray terms. The
     // G-buffer's world position is exact per pixel, so the test is the same

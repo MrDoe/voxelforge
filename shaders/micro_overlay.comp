@@ -70,6 +70,8 @@ void main()
         return; // the main backend already resolved this pixel nearer
 
     vec3 p = ro + rd * t;
+    if (gUnderwater && p.y > kWaterLevel + 0.01)
+        return; // above the sea, seen from in it: the surface is in front (splat.frag)
     vec3 col = shadeMicro(p, rd, microTraceWorld);
     if (any(isnan(col)) || any(isinf(col)))
         return;

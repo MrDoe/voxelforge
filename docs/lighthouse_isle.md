@@ -238,7 +238,8 @@ South of the island the sea bed falls from about 2 to 5.5 m below the surface to
 micro_shade.glsl): 1 brain ridges, 2 polyps, 3 pores, 4 grain, 5 veins. The generator sets it (`Cells.pattern`); it
 is the eighth column of the cell file and travels in the `.vxw` record's reserved byte as 240 + number.
 
-**The sea from inside** (shaders): blue water that takes red first (`underwaterFog`), the surface with Snell's window,
+**The sea from inside** (shaders): blue water that takes red first (`underwaterFog`), the surface with Snell's window
+(`seaUnderside`; nothing above the water is drawn to a diver - every drawing pass cuts at the water level),
 shafts of light and drifting specks (`post.comp`, only while the camera is in the sea, render flag 65536), the bed as
 pale rippled sand (`splat.frag`). Nothing wholly under water casts a sun shadow, and submerged objects are not shadow
 tested; near the eye they are lit a little warm, as by a diver's lamp.

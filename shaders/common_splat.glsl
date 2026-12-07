@@ -400,6 +400,70 @@ vec3 splatReflectObjects(vec3 pw, vec3 R)
     return vec3(-1.0);
 }
 
+// THE SURFACE SEEN FROM BELOW. Overhead is Snell's window: all the sky, squeezed
+// into a bright circle that wobbles with the waves. Outside it the surface mirrors
+// the water itself, darker, drawn into bands by the same waves; towards the sun it
+// glitters. No textures: this is also painted over whatever of the island a diver
+// would otherwise see, and a texture's mip there outlined it.
+vec2 seaSlope(vec2 x, float time, float footprint)
+{
+    vec2 slope = vec2(0.0);
+    // bends the crests, so the swell does not stand in straight rows
+    x += vec2(sin(x.y * 0.83 + time * 0.31), sin(x.x * 0.71 - time * 0.27)) * 0.45;
+    float angle = 0.4, length_ = 2.2, steep = 0.075;
+    for (int i = 0; i < 9; ++i) {
+        const vec2 dir = vec2(cos(angle), sin(angle));
+        const float k = 6.2831853 / length_;
+        const float seen = clamp(length_ / max(footprint * 11.0, 1e-4) - 0.5, 0.0, 1.0);
+        slope += dir * cos(dot(x, dir) * k + time * sqrt(9.8 * k) * 0.55 + float(i) * 1.7) *
+                 steep * seen;
+        x += slope * length_ * 0.6; // each train is bent by the ones before: no grid
+        angle += 2.399963; // the golden angle: no two trains line up
+        length_ *= 0.70;
+        steep *= 0.96; // short ripples nearly as steep: they break the window up
+    }
+    return slope;
+}
+
+vec3 seaUnderside(vec3 pw, vec3 rd, float footprint)
+{
+    const vec2 slope = seaSlope(pw.xz, pc.misc.y, footprint);
+    const vec3 face = normalize(vec3(slope.x, -1.0, slope.y)); // towards the diver
+    const float cosIn = clamp(dot(-rd, face), 0.0, 1.0);
+    const vec3 water = underwaterFog(vec3(0.0), 1000.0);
+    // daylight for the window, from the sky overhead (follows dusk and night)
+    const vec3 zenith = skyColor(vec3(0.0, 1.0, 0.0));
+    const float day = clamp(dot(zenith, vec3(0.2126, 0.7152, 0.0722)) * 1.6, 0.03, 1.0);
+
+    // outside the window: the water mirrored, lighter and darker with the wave faces
+    const float tip = clamp(dot(slope, vec2(0.62, 0.78)) * 5.0, -1.0, 1.0);
+    vec3 col = water * mix(vec3(0.62, 0.66, 0.78), vec3(1.5, 2.3, 1.75), 0.5 + 0.5 * tip);
+
+    // inside it: the sky, paler towards the window's rim
+    const float sin2Out = 1.7769 * (1.0 - cosIn * cosIn); // 1.333^2
+    const float window = smoothstep(1.06, 0.86, sin2Out);
+    const vec3 out_ = refract(rd, face, 1.333);
+    const bool through = dot(out_, out_) > 0.0;
+    const float height = through ? clamp(out_.y, 0.0, 1.0) : 0.0;
+    vec3 sky = mix(vec3(0.42, 0.86, 0.96), vec3(0.62, 0.80, 0.98), height * height) * day;
+    // each wave face is a little lens: lighter and darker flecks all over the window
+    sky *= 1.0 + 0.30 * clamp(dot(slope, vec2(-0.8, 0.6)) * 4.0, -1.0, 1.0);
+    col = mix(col, sky, window);
+    // the rim of the window is a bright seam where the waves cross the critical angle
+    col += vec3(0.10, 0.30, 0.34) * day * exp(-pow((sin2Out - 0.97) * 5.0, 2.0));
+
+    // the sun: a hard glint in the window and a wide soft glow round it
+    const vec3 up_ = through ? out_ : vec3(0.0, 1.0, 0.0);
+    const float toSun = max(dot(normalize(up_), kSunDir), 0.0);
+    col += sunCol() * window * (pow(toSun, 260.0) * 2.5 + pow(toSun, 24.0) * 0.22);
+
+    // the net of light the ripples focus along the surface
+    const float net = causticAt(pw.xz * 0.8, pc.misc.y);
+    col += vec3(0.16, 0.40, 0.42) * day * net * (0.25 + 0.75 * window) *
+           clamp(1.0 - footprint * 14.0, 0.0, 1.0);
+    return col;
+}
+
 // Full water shading for a water-surfel hit (mirrors the SVO waterView
 // branch; reflections march the heightfield instead of the SVO). The surface
 // itself is in common_base.glsl (seaColor). Returns rgb; alpha via outA.
@@ -423,38 +487,8 @@ vec3 shadeWaterSplat(vec3 pw, vec3 rd, vec3 ro, float tWater, out float outA)
         return seaColor(rd, pw, tWater, n, roughness, rc, footprint);
     }
 
-    // From below the sky is seen only through a round window overhead (Snell's: up to
-    // about 49 degrees from straight up); outside it the surface is a mirror of the water.
-    // the waves count for more from below: without it the mirror is a flat ceiling
-    const vec3 nFace = -normalize(vec3(n.x * 2.5, n.y, n.z * 2.5));
-    const float ndv = max(dot(-rd, nFace), 0.0);
-    const vec3 R = reflect(rd, nFace);
-    const vec3 deep = underwaterFog(vec3(0.0), 1000.0); // the water itself
-    vec3 rc = deep;
-    float rth = splatReflectBed(pw, R);
-    if (rth > 0.0)
-        rc = underwaterFog(shadeFloorSplat(pw + R * rth, R), rth);
-    vec3 objR = splatReflectObjects(pw, R);
-    if (objR.x >= 0.0)
-        rc = mix(rc, objR, 0.45);
-    rc = mix(rc, deep, 0.35);
-    const float kRefract = 1.333;
-    const float sin2Out = kRefract * kRefract * (1.0 - ndv * ndv);
-    vec3 col = rc;
-    if (sin2Out < 1.0) {
-        const vec3 T = refract(rd, nFace, kRefract);
-        const float fres = 0.02 + 0.98 * pow(1.0 - sqrt(1.0 - sin2Out), 5.0);
-        const float toSun = max(dot(T, kSunDir), 0.0);
-        const float shallow = exp(-max(kWaterLevel - heightAt(pw.xz), 0.0) * 0.45);
-        const vec3 through =
-            skyColor(vec3(T.x, abs(T.y), T.z)) * vec3(0.55, 0.80, 0.85) +
-            sunCol() * (pow(toSun, 700.0) * 5.0 + pow(toSun, 90.0) * 0.55 +
-                        causticAt(pw.xz, pc.misc.y) * 0.15 * shallow);
-        col = mix(through, rc, fres);
-    }
-    col = mix(col, fogColor(rd, pw), 1.0-exp(-tWater*0.004));
     outA = 1.0; // (overlapping half-transparent disks showed as rings)
-    return col;
+    return seaUnderside(pw, rd, footprint);
 }
 
 // Under water the background is the sea itself, never the sky: upwards its surface

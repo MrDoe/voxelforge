@@ -92,6 +92,8 @@ void main()
     const vec3 p = vWorld;
     const vec3 rd = normalize(p - ro);
     gUnderwater = ((gRenderFlags & 8) != 0) && ro.y < kWaterLevel && underWater(ro.xz);
+    if (gUnderwater && p.y > kWaterLevel + 0.01)
+        discard; // above the sea, seen from in it: the surface is in front (splat.frag)
 
     // THE WORLD/MICRO BOUNDARY is the same distance comparison the traced path
     // makes: the main backend already resolved this pixel, and a micro surface

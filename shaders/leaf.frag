@@ -33,6 +33,7 @@ layout(location = 2) out vec4 oC;
 layout(location = 3) out vec4 oD;
 layout(location = 4) out vec4 oE;
 
+const float kWaterLevel = -0.9;
 const float kCover = 6.0; // 1 - exp(-6): the composite's coverage is whole
 
 bool hidden(vec3 rd, vec3 at, float slack)
@@ -91,6 +92,8 @@ void barkMain(vec3 rd)
     if (t <= 0.05)
         discard;
     const vec3 p = pc.camPos.xyz + rd * t;
+    if ((int(pc.misc.x + 0.5) & 65536) != 0 && p.y > kWaterLevel + 0.01)
+        discard; // a trunk is cut where it is seen, not where its card hangs
     const vec3 ba = vEndB.xyz - vEndA.xyz;
     const float along = dot(p - vEndA.xyz, ba) / max(dot(ba, ba), 1e-6);
     const float radius = mix(vEndA.w, vEndB.w, clamp(along, 0.0, 1.0));
@@ -129,6 +132,8 @@ void main()
         barkMain(rd);
         return;
     }
+    if ((int(pc.misc.x + 0.5) & 65536) != 0 && vWorld.y > kWaterLevel + 0.01)
+        discard; // above the sea, seen from in it (splat.frag draws the surface)
     gl_FragDepth = gl_FragCoord.z;
     // sharper than the default mip: a crown wants its single leaves, and TAA
     // takes care of the sparkle

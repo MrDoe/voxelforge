@@ -521,8 +521,17 @@ void main()
         col = mix(col, fc, clamp(fog + mist * 0.45, 0.0, 1.0));
     }
 
-    // underwater volumetric when the camera itself is submerged
-    if (gUnderwater) {
+    // Under water nothing above the surface is seen: there one sees the surface from
+    // below (its own splats face upwards and are not drawn from there, so the island
+    // stood clear in front of the sky).
+    const bool aboveSea = gUnderwater && !isWater && q.y > kWaterLevel + 0.01;
+    if (aboveSea) {
+        col = seaFromInside(ro, rd);
+        gAlbedo = vec3(0.0);
+        gLight = col;
+        gRough = 2.0;
+        gRefl = 0.0;
+    } else if (gUnderwater) {
         col = underwaterFog(col, t);
         if (seaRim > 0.0) // into exactly the colour of the open water behind
             col = mix(col, seaFromInside(ro, vec3(rd.x, min(rd.y, 0.0), rd.z)), seaRim);
@@ -643,11 +652,12 @@ void main()
     // PASS_MODE 5 writes alpha into attachment 1 (the reveal target) here, at
     // the shared site, so the standard G-buffer position write cannot clobber
     // the transmittance accumulation.
-    oGPos = (PASS_MODE == 5) ? vec4(alpha) : vec4(q, hitType);
+    // (to the screen-space effects the surface in front of the island is background)
+    oGPos = (PASS_MODE == 5) ? vec4(alpha) : (aboveSea ? vec4(0.0) : vec4(q, hitType));
     // Shading normal for the screen-space effects (SSAO/SSR). Water writes
     // the flat plane normal: SSR's water reflection must stay plane-stable
     // (the ripple normal is a shading-only detail, applied in-shader).
-    oGNorm = vec4(isWater ? vec3(0.0, 1.0, 0.0) : nShade, 0.0);
+    oGNorm = aboveSea ? vec4(0.0) : vec4(isWater ? vec3(0.0, 1.0, 0.0) : nShade, 0.0);
     // Guidance lanes. Never blended (see the declaration comment): the base pass
     // writes them opaquely and the band pass's blend state leaves them alone, so
     // the surviving value is the same fragment's that won the depth test.
