@@ -385,6 +385,17 @@ float terrainHeightAt(float x, float z)
     // The cenote and tidal pool dishes went with the pads: a carved water
     // feature baked into the heightfield is a thing, not a terrain detail.
 
+    // ---- the sea falls away into the deep towards the world's edge, so a diver
+    // sees no floor ending there (game.json keeps the player short of it). The
+    // reef south of the island stands on the old bed (tools/isle_reef.py).
+    if (h < WATER_LEVEL) {
+        const float toEdge = 0.5f * WORLD - std::max(std::abs(x), std::abs(z));
+        const float offReef =
+            std::max({ -15.f - x, x + 2.f, z + 40.f, 0.f }); // metres from its box
+        const float deep = smoothstepf(9.f, 1.5f, toEdge) * smoothstepf(0.f, 4.f, offReef);
+        h = glm::mix(h, kHmMinMeters + 0.05f, deep);
+    }
+
     return glm::clamp(h, kHmMinMeters + 0.05f, kHmMaxMeters - 0.05f);
 }
 

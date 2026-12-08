@@ -63,7 +63,7 @@ bool gUnderwater = false; // camera currently below the fixed water plane
 
 // The water seen from inside it: each colour of light dies at its own rate, red first, and what
 // is far away is lost in the blue-green of the water itself. In clear daylight water that is
-// about twenty metres of sight, so a reef shows its colours near and goes blue far; at night the
+// about ten metres of sight, so a reef shows its colours near and goes blue far; at night the
 // water is dark. (The old constants gave a metre, and everything beyond it was one flat teal.)
 vec3 underwaterFog(vec3 col, float t)
 {
@@ -71,7 +71,7 @@ vec3 underwaterFog(vec3 col, float t)
     const float day = smoothstep(-0.10, 0.45, kSunDir.y);
     const vec3 deep = vec3(0.003, 0.105, 0.330) * (0.04 + 0.96 * day);
     col *= exp(-t * kAbsorb);
-    return mix(col, deep, 1.0 - exp(-t * 0.050));
+    return mix(col, deep, 1.0 - exp(-t * 0.12)); // post.comp has the same rate
 }
 
 // trilinear object-only signed distance (metres) from the coarse bake; the

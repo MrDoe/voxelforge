@@ -188,6 +188,31 @@ TEST_CASE("game player: the dive key takes the head under, look and forward swim
     CHECK(pl.eyePos(prm).y > prm.waterLevel - 0.1f);
 }
 
+TEST_CASE("game player: a swimmer cannot dive too deep or swim too far out")
+{
+    const SolidTest s = [](const glm::vec3& p) { return p.y < -20.f; };
+    PlayerParams prm;
+    prm.maxDive = 3.f;
+    prm.swimLimit = 4.f;
+    Player pl;
+    pl.pos = { 0.f, -2.f, 0.f };
+    PlayerInput dive;
+    dive.dive = true;
+    run(pl, s, dive, 6.0f, prm);
+    CHECK(pl.pos.y == doctest::Approx(prm.waterLevel - prm.maxDive).epsilon(0.02));
+    run(pl, s, forwardX(), 8.0f, prm);
+    CHECK(pl.pos.x <= prm.swimLimit);
+    CHECK(pl.pos.x > prm.swimLimit - 0.2f);
+    // someone already outside (an old save) can swim back, not further out
+    pl.pos.x = 6.f;
+    run(pl, s, forwardX(), 1.0f, prm);
+    CHECK(pl.pos.x == doctest::Approx(6.f));
+    PlayerInput back = forwardX();
+    back.move.y = -back.move.y;
+    run(pl, s, back, 1.0f, prm);
+    CHECK(pl.pos.x < 5.5f);
+}
+
 TEST_CASE("game player: an embedded start is lifted free")
 {
     const SolidTest s = ground();

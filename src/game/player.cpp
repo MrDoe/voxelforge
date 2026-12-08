@@ -250,6 +250,12 @@ void Player::step(const vf::voxel::SolidTest& solid, const PlayerInput& in,
         const bool stood = onGround && !inWater;
         for (const int axis : { 0, 2 }) {
             const float d = vel[axis] * h;
+            // the sea has a limit: no stroke leads further out than that
+            if (inWater && p.swimLimit > 0.f && std::abs(pos[axis] + d) > p.swimLimit &&
+                std::abs(pos[axis] + d) > std::abs(pos[axis])) {
+                vel[axis] = 0.f;
+                continue;
+            }
             if (d == 0.f || tryAxis(solid, pos, axis, d, p))
                 continue;
             if ((onGround || inWater) && tryStepUp(solid, pos, axis, d, p))
@@ -261,7 +267,13 @@ void Player::step(const vf::voxel::SolidTest& solid, const PlayerInput& in,
 
         // vertical
         const bool grounded = onGround;
-        const float dy = vel.y * h;
+        float dy = vel.y * h;
+        // ... and no dive goes below the deepest one
+        const float deepest = p.waterLevel - p.maxDive;
+        if (inWater && p.maxDive > 0.f && dy < 0.f && pos.y + dy < deepest) {
+            dy = std::min(0.f, deepest - pos.y);
+            vel.y = 0.f;
+        }
         if (tryAxis(solid, pos, 1, dy, p)) {
             onGround = false;
             // keep contact walking down stairs and gentle slopes

@@ -223,6 +223,8 @@ the editor, and are not drawn with textures off (`VF_TEXTURES=0`).
 ## The reef
 
 South of the island the sea bed falls from about 2 to 5.5 m below the surface towards the world's edge.
+Over the last 9 m before every edge it drops on to 7 m (`tools/isle_gen.cpp`), except under the reef, which stands
+on the old bed. `game.json` `player.maxDive` and `swimLimit` keep the diver short of both.
 `tools/isle_reef.py` authors the reef there (stages `reef`, `fish`, `world`; `world` replaces the reef's entries in
 `world.json` and keeps every other entry's text):
 

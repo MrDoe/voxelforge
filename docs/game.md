@@ -148,7 +148,7 @@ stops with a message naming the broken entry.
 | `title`, `intro` | the main menu's heading and the opening panel |
 | `spawn` | `pos` (feet) and `yaw` in degrees (0 = east, 90 = north) |
 | `clock` | `start` and `stop` (`"HH:MM"`), `secondsPerMinute`; the day holds at `stop`. `night` (optional): where a called night ends up. Without a clock the sun stays where the scenery puts it |
-| `player` | optional overrides: `height`, `radius`, `eye`, `walkSpeed`, `runSpeed`, `jumpSpeed`, `gravity`, `stepHeight`, `waterLevel` |
+| `player` | optional overrides: `height`, `radius`, `eye`, `walkSpeed`, `runSpeed`, `jumpSpeed`, `gravity`, `stepHeight`, `waterLevel`, `maxDive` (how far under the surface the feet go), `swimLimit` (a swimmer stays this close to x = 0 and z = 0) |
 | `needs` | `thirstMinutes` (18), `hungerMinutes` (25), `refillMinutes` (20): real minutes of play until a meter is empty, at first and after a drink or meal. Without the block there are no meters. An empty meter ends the game and sets the save aside. `thirstVoice`, `hungerVoice` are spoken with the warnings |
 | `quarry` | `mats` (terrain materials), `strikes` (per stone), `need`: with the `pick` ability, blows on those materials give stones |
 | `well` | `ground`, `sand` (materials), `radius` (inside the wall), `stone` (its material), `waterLevel`, `rings`: a hole dug on `ground` until water shows becomes the well; each ring costs an equal share of the quarry's `need`; `voice` is spoken when it is finished. `needs` (flags, e.g. `item:rope`), `missing`, `missingVoice`: what the finished well still asks for before the bottle can be filled, and what is said while it is missing |

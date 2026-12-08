@@ -525,6 +525,8 @@ bool parseGameData(const std::string& src, GameData& out, std::string& err)
         q.gravity = number(*p, "gravity", q.gravity);
         q.stepHeight = number(*p, "stepHeight", q.stepHeight);
         q.waterLevel = number(*p, "waterLevel", q.waterLevel);
+        q.maxDive = number(*p, "maxDive", q.maxDive);
+        q.swimLimit = number(*p, "swimLimit", q.swimLimit);
         if (!(q.height > 0.2f && q.radius > 0.05f && q.radius < 1.f && q.eye > 0.f &&
               q.eye <= q.height && q.gravity > 0.f && q.stepHeight >= 0.f)) {
             err = "\"player\": values out of range";

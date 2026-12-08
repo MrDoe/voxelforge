@@ -305,6 +305,28 @@ void main()
             gain = mix(1.0, gain, haze);
         }
         hdr *= gain;
+    } else if ((gRenderFlags & 65536) != 0 && worldPos.y < -0.95) {
+        // Under water the open sea is background: brighter towards the surface
+        // and carrying that gain. The scene passes fog towards the plain water
+        // colour, so add the difference here, or far things end up as dark
+        // shapes against it. (common_base.glsl: underwaterFog,
+        // common_splat.glsl: seaFromInside, splat.frag: seaRim)
+        const vec2 ndc = (vec2(pix) + 0.5) / vec2(ext) * 2.0 - 1.0;
+        const vec3 ray = normalize(pc.camFwd.xyz + ndc.x * pc.a.x * pc.a.y * pc.camRight.xyz -
+                                   ndc.y * pc.a.x * pc.camUp.xyz);
+        const float day = smoothstep(-0.10, 0.45, normalize(pc.sunDir.xyz).y);
+        const vec3 water = vec3(0.003, 0.105, 0.330) * (0.04 + 0.96 * day);
+        const float gain = max(pc.skyGain.x, 0.0);
+        const float fog = 1.0 - exp(-length(worldPos - pc.camPos.xyz) * 0.12);
+        // the bed's own fade at the world's edge (traced objects have none)
+        const float rim = hitType < 1.5
+            ? smoothstep(5.0, 0.4, 0.5 * pc.b.x - max(abs(worldPos.x), abs(worldPos.z))) *
+              smoothstep(0.25, 0.7, -0.9 - worldPos.y)
+            : 0.0;
+        const vec3 low = vec3(0.75, 0.72, 0.80), high = vec3(1.0, 1.9, 1.45);
+        const vec3 behind = water * mix(low, high, smoothstep(-0.25, 0.45, ray.y));
+        const vec3 level = water * mix(low, high, smoothstep(-0.25, 0.45, min(ray.y, 0.0)));
+        hdr += (behind * gain - water) * fog * (1.0 - rim) + level * (gain - 1.0) * rim;
     }
 
     if ((gRenderFlags & 65536) != 0) {

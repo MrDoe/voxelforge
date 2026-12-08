@@ -27,6 +27,8 @@ struct PlayerParams {
     float stepHeight = 0.45f; // climbed without jumping
     float waterLevel = -0.9f;
     float diveSpeed = 2.0f;   // m/s down or up below the surface
+    float maxDive = 0.f;      // how far under the surface the feet can go (m, 0 = no limit)
+    float swimLimit = 0.f;    // a swimmer stays within this of x = 0 and z = 0 (m, 0 = no limit)
 };
 
 // A trunk the player can go up (a palm). `base` is its foot, `radius` its
