@@ -2,7 +2,7 @@
 title: describe_image vision configuration
 tags: [opencode-rag, vision, describe-image, config, tooling, gotcha]
 sourceRefs: [.opencode/opencode-rag.json, /home/christoph/code/OpenCodeRAG/src/chunker/image.ts, /home/christoph/code/OpenCodeRAG/src/core/resolve-api-key.ts, /home/christoph/code/OpenCodeRAG/src/opencode/tools.ts, /home/christoph/code/OpenCodeRAG/src/plugin.ts]
-lastReviewed: 2026-11-22
+lastReviewed: 2026-12-08
 ---
 
 `describe_image` is an OpenCodeRAG plugin tool. Its vision backend is **not** the
@@ -47,6 +47,16 @@ CLI call **succeeded** and returned a sensible caption, so the config and
 explicitly); the two error strings tell you which stage a failure is at.
 `GET /models` on Zen Go returns 200 even when chat calls are refused, so it is
 not a key-scope test.
+
+## 2026-12-08: switch to qwen4-35b-a3b
+
+Configured `provider: "openai"`, `model: "qwen4-35b-a3b"`,
+`baseUrl: "http://127.0.0.1:8080/v1"`, `apiKey: "sk-llama-local"` and
+`onDemand.model: "qwen4-35b-a3b"`. The model is served by the local llama.cpp
+router (llama-swap) from `Qwen4-35B-A3B-UD-Q3_K_XL` with
+`--mmproj mmproj-F16.gguf`, so it is vision-capable (the model id appears in
+`/v1/models` as `qwen4-35b-a3b`). This replaces the 2026-12-03 local
+`qwen3-vl-8b` backend.
 
 ## Two traps when changing this file
 

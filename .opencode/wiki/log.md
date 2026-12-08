@@ -7931,3 +7931,6 @@ modified but uncommitted in this session. No contradiction found with
 [[concepts/collision]] or [[concepts/micro-animation-cpu-cost]]; both were
 updated with the embedded recovery, the 32-side footprint ring and the
 homeOffset rule.
+
+## [2026-12-08] ingest | describe_image vision config: qwen3-vl-8b -> qwen4-35b-a3b
+Switched `imageDescription.model`/`onDemand.model` in `.opencode/opencode-rag.json` from `qwen3-vl-8b` to `qwen4-35b-a3b` (local llama.cpp router, served with mmproj-F16.gguf, vision-capable). Updated wiki page + quirks. Requires `opencode service restart` to take effect in running sessions.
