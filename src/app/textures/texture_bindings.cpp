@@ -145,6 +145,12 @@ bool App::rebuildGrassCards()
     m_furPass.setWind(wind.strength, wind.headingDeg);
     loadTreeCards(); // the trees keep their leaves with the grass switched off
     m_grassCardsOn = (m_renderFlags & (1 << 13)) != 0;
+    // the animation studio's stage is bare: no grass, no trees
+    if (m_studio.active && !m_studio.overWorld) {
+        m_grassCardsCache.clear();
+        m_furPass.setGrassCards({}, {});
+        return true;
+    }
     if (!m_grassCardsOn) {
         m_grassCardsCache.clear();
         m_furPass.setGrassCards({}, m_treeCards);

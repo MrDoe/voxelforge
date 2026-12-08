@@ -653,55 +653,55 @@
    "behaviour": "spin 0 0 1 28"
   },
   {
-   "file": "micro/isle_sheep_1.vxw",
+   "file": "micro/isle_sheep_1.glb",
    "role": "micro",
    "name": "isle_sheep_1",
    "pos": [
-    4.75,
+    4.62,
     2.4,
-    -10.58
+    -10.7
    ],
    "rot": 0.0,
    "rotX": 0.0,
    "rotZ": 0.0,
    "enabled": true,
-   "behaviour": "grazer 0.18 2.5 0.5",
-   "meshSource": "micro/isle_sheep_from_voxels.stl",
-   "meshUp": "y"
+   "behaviour": "grazer 0.18 2.5 0.5 flock sheep",
+   "scale": 0.7,
+   "fur": "Wolle"
   },
   {
-   "file": "micro/isle_sheep_2.vxw",
+   "file": "micro/isle_sheep_2.glb",
    "role": "micro",
    "name": "isle_sheep_2",
    "pos": [
-    5.75,
+    5.62,
     2.8,
-    -5.08
+    -5.2
    ],
    "rot": 0.0,
    "rotX": 0.0,
    "rotZ": 0.0,
    "enabled": true,
-   "behaviour": "grazer 0.16 2.5 0.5",
-   "meshSource": "micro/isle_sheep_from_voxels.stl",
-   "meshUp": "y"
+   "behaviour": "grazer 0.16 2.5 0.5 flock sheep",
+   "scale": 0.7,
+   "fur": "Wolle"
   },
   {
-   "file": "micro/isle_sheep_3.vxw",
+   "file": "micro/isle_sheep_3.glb",
    "role": "micro",
    "name": "isle_sheep_3",
    "pos": [
-    -1.25,
+    -1.38,
     1.7,
-    -3.58
+    -3.7
    ],
    "rot": 0.0,
    "rotX": 0.0,
    "rotZ": 0.0,
    "enabled": true,
-   "behaviour": "grazer 0.17 2.0 0.5",
-   "meshSource": "micro/isle_sheep_from_voxels.stl",
-   "meshUp": "y"
+   "behaviour": "grazer 0.17 2.0 0.5 flock sheep",
+   "scale": 0.7,
+   "fur": "Wolle"
   },
   {
    "file": "micro/isle_goat_1.vxw",
@@ -716,7 +716,7 @@
    "rotX": 0.0,
    "rotZ": 0.0,
    "enabled": true,
-   "behaviour": "grazer 0.24 2.5 0.45",
+   "behaviour": "grazer 0.24 2.5 0.45 flock goats curious",
    "meshSource": "micro/isle_goat_from_voxels.stl",
    "meshUp": "y"
   },
@@ -733,7 +733,7 @@
    "rotX": 0.0,
    "rotZ": 0.0,
    "enabled": true,
-   "behaviour": "grazer 0.22 3.0 0.45",
+   "behaviour": "grazer 0.22 3.0 0.45 flock goats curious",
    "meshSource": "micro/isle_goat_2_from_voxels.stl",
    "meshUp": "y"
   },
@@ -3128,7 +3128,7 @@
    "rotX": 0.0,
    "rotZ": 0.0,
    "enabled": true,
-   "behaviour": "swim 3.0 0.45 30 0.30"
+   "behaviour": "swim 3.0 0.45 30 0.30 0.025"
   },
   {
    "file": "micro/isle_ray.vxw",
@@ -3143,7 +3143,7 @@
    "rotX": 0.0,
    "rotZ": 0.0,
    "enabled": true,
-   "behaviour": "swim 3.4 0.8 200 0.25"
+   "behaviour": "swim 3.4 0.8 200 0.25 0.0"
   },
   {
    "file": "micro/isle_shark.vxw",
@@ -3158,7 +3158,7 @@
    "rotX": 0.0,
    "rotZ": 0.0,
    "enabled": true,
-   "behaviour": "swim 3.6 0.65 150 0.20"
+   "behaviour": "swim 3.6 0.65 150 0.20 0.06"
   }
  ],
  "treeCards": {

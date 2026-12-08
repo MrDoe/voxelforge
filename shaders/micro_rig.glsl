@@ -82,7 +82,7 @@ struct MicroWorld {
     // world table - their segments and joints never change, and the gait
     // rewrites only their rotations.
     vec4 bones;
-    MicroBone bone[12];
+    MicroBone bone[16]; // = MICRO_MAX_INFLUENCES
 };
 layout(std140, set = 0, binding = 7) readonly buffer WorldTable {
     MicroWorld uWorlds[256]; // = MAX_MICRO_WORLDS = kMicroMaxWorlds

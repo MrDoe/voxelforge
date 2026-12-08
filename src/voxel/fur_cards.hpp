@@ -162,4 +162,12 @@ bool buildFurCards(const MicroField& field, const FurParams& params, FurObject& 
                    glm::vec3 worldOffset = glm::vec3(0.0f),
                    std::function<int(glm::vec3)> boneFn = nullptr);
 
+// The coat of a glTF actor: cards on the triangles of its material `material`,
+// in that surface's own colour (a mesh card ignores the material textures).
+// `frame` is the local frame's world position, `offset` where the actor stands.
+struct GlbActor;
+bool buildMeshFurCards(const GlbActor& actor, glm::vec3 offset, glm::vec3 frame,
+                       const std::string& material, const FurParams& params, FurObject& out,
+                       std::string* err);
+
 }  // namespace vf::voxel

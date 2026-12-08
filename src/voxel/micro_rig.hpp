@@ -63,7 +63,14 @@ enum class BoneRole {
     Tail,   // the tail: the back extension
     Neck,   // a link of the front extension BELOW the head (the chain)
     Wing,   // a wing of a flyer (see makeFlyerRig)
+    // The lower part of a leg, below the knee (front) or the hock (hind),
+    // hanging off its Leg. Appended last so the values above keep their
+    // numbers in caches and clips.
+    LowerLeg,
 };
+
+// The role's name as the rig override JSON spells it ("leg", "lowerleg", ...).
+const char* boneRoleName(BoneRole r);
 
 struct MicroBone {
     // Stable id, assigned at derivation (index + 1) and preserved across
@@ -112,7 +119,7 @@ struct MicroBone {
 // bones makes it WORSE (17.2x at reach 3.5) - the tail of the blend is doing
 // real work - so the influence list carries every bone, and the shader blends
 // them all.
-inline constexpr int kMicroMaxInfluences = 12;
+inline constexpr int kMicroMaxInfluences = 16;
 inline constexpr float kMicroWeightReach = 3.5f;
 inline constexpr int kMicroWeightFalloff = 4;
 
@@ -146,6 +153,11 @@ struct MicroRig {
     // "how much".
     int boneAt(glm::vec3 p) const;
 };
+
+// Move a derived rig to where its object stands. Everything in it that is a
+// POSITION moves together: the gait compares the bones with the centre to tell
+// front from back and left from right.
+void placeMicroRig(MicroRig& rig, glm::vec3 offset);
 
 // Derive a rig from a micro object's field. `field` must be the object's
 // own field (the cells are the object's voxels, in its local frame).

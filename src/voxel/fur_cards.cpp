@@ -12,6 +12,7 @@
 // nothing here may depend on iteration order, on a hash map's layout, or on
 // the clock.
 #include "voxel/fur_cards.hpp"
+#include "voxel/glb_mesh.hpp"
 
 #include "voxel/common.hpp"
 
@@ -111,6 +112,28 @@ float bakedSunShadow(const MicroField& f, glm::vec3 root, glm::vec3 n,
 
 }  // namespace
 
+namespace {
+
+// Where a clump of cards grows from.
+struct Root {
+    glm::vec3 p;  // in the object's local frame
+    glm::vec3 n;
+    glm::vec3 t1;
+    glm::vec3 t2;
+    glm::vec3 col;
+    uint8_t mat = 0;
+    float ao = 1.f;
+    float shadow = 1.f;
+    int bone = -1; // as the card stores it (see FurCard::shade.w)
+};
+
+// The cards of `roots` and the grid over them. `spacing` is the distance
+// between neighbouring roots; `frame` is where the local frame sits in the world.
+bool growCards(const std::vector<Root>& roots, float spacing, const FurParams& params,
+               const MicroRig* rig, glm::vec3 frame, FurObject& out, std::string* err);
+
+} // namespace
+
 bool buildFurCards(const MicroField& field, const FurParams& params, FurObject& out,
                    std::string* err, const MicroRig* rig, glm::vec3 worldOffset,
                    std::function<int(glm::vec3)> boneFn)
@@ -142,14 +165,6 @@ bool buildFurCards(const MicroField& field, const FurParams& params, FurObject& 
     const float maxShadowDist = glm::length(glm::vec3(dim)) * vox;
 
     // ---- pass 1: the surface cells, their normals and their roots -------
-    struct Root {
-        glm::vec3 p;
-        glm::vec3 n;
-        glm::vec3 t1;
-        glm::vec3 t2;
-        glm::vec3 col;
-        uint8_t mat = 0;
-    };
     std::vector<Root> roots;
     roots.reserve(size_t(dim.x) * size_t(dim.y) / 8);
 
@@ -203,6 +218,23 @@ bool buildFurCards(const MicroField& field, const FurParams& params, FurObject& 
         return false;
     }
 
+    for (Root& r : roots) {
+        r.ao = bakedAo(field, r.p, r.t1, r.t2);
+        r.shadow = bakedSunShadow(field, r.p, r.n, sun, maxShadowDist);
+        if (boneFn)
+            r.bone = boneFn(r.p + field.origin + worldOffset);
+        else if (rig)
+            r.bone = rig->boneAt(r.p + field.origin + worldOffset);
+    }
+    return growCards(roots, vox, params, rig, field.origin + worldOffset, out, err);
+}  // buildFurCards
+
+namespace {
+
+bool growCards(const std::vector<Root>& roots, float spacing, const FurParams& params,
+               const MicroRig* rig, glm::vec3 frame, FurObject& out, std::string* err)
+{
+    const float vox = spacing;
     // ---- pass 2: the cards ------------------------------------------------
     const glm::vec3 down(0.f, -1.f, 0.f);
     for (size_t ri = 0; ri < roots.size(); ++ri) {
@@ -222,14 +254,9 @@ bool buildFurCards(const MicroField& field, const FurParams& params, FurObject& 
         // The strand leaves the surface at an angle: a card that lies IN the
         // tangent plane would be invisible from the front, so the direction
         // is tilted out of the surface by 25..60 degrees.
-        const float ao = bakedAo(field, r.p, r.t1, r.t2);
-        const float sh = bakedSunShadow(field, r.p, r.n, sun, maxShadowDist);
-        int bn = -1;
-        if (boneFn) {
-            bn = boneFn(r.p + field.origin + worldOffset);
-        } else if (rig) {
-            bn = rig->boneAt(r.p + field.origin + worldOffset);
-        }
+        const float ao = r.ao;
+        const float sh = r.shadow;
+        const int bn = r.bone;
         for (int k = 0; k < params.perCell; ++k) {
             const int slot = k * 7;
             // The root wanders inside the cell, so the coat is not a lattice
@@ -356,7 +383,6 @@ bool buildFurCards(const MicroField& field, const FurParams& params, FurObject& 
         out.boneCount = int(rig->bones.size());
         out.boneSegA.assign(size_t(out.boneCount), glm::vec3(0.f));
         out.boneSegB.assign(size_t(out.boneCount), glm::vec3(0.f));
-        const glm::vec3 frame = field.origin + worldOffset;
         out.rigFrame = frame;
         for (int i = 0; i < out.boneCount; ++i) {
             out.boneSegA[size_t(i)] = rig->bones[size_t(i)].a - frame;
@@ -367,6 +393,83 @@ bool buildFurCards(const MicroField& field, const FurParams& params, FurObject& 
         out.boneCount = 0;
     }
     return true;
-}  // buildFurCards
+}
+
+} // namespace
+
+bool buildMeshFurCards(const GlbActor& actor, glm::vec3 offset, glm::vec3 frame,
+                       const std::string& material, const FurParams& params, FurObject& out,
+                       std::string* err)
+{
+    out = FurObject {};
+    const GlbModel& m = actor.model;
+    // about one root per square of this side: the voxel coats' own density
+    constexpr float kSpacing = 0.022f;
+    const glm::vec3 sun = safeNorm(params.sunDir, glm::vec3(0.f, 1.f, 0.f));
+    std::vector<Root> roots;
+    float owed = 0.f; // area not yet given a root, so small triangles add up
+    uint32_t seed = 1;
+    auto random = [&seed]() {
+        seed = seed * 1664525u + 1013904223u;
+        return float(seed >> 8) / float(1u << 24);
+    };
+    for (size_t t = 0; t + 2 < m.indices.size(); t += 3) {
+        const GlbModel::Vertex* v[3] = { &m.verts[m.indices[t]], &m.verts[m.indices[t + 1]],
+                                         &m.verts[m.indices[t + 2]] };
+        if (m.materials[v[0]->material] != material)
+            continue;
+        owed += 0.5f * glm::length(glm::cross(v[1]->pos - v[0]->pos, v[2]->pos - v[0]->pos));
+        while (owed > kSpacing * kSpacing) {
+            owed -= kSpacing * kSpacing;
+            float a = random(), b = random();
+            if (a + b > 1.f) {
+                a = 1.f - a;
+                b = 1.f - b;
+            }
+            const float c = 1.f - a - b;
+            Root r;
+            r.ao = v[0]->ao * c + v[1]->ao * a + v[2]->ao * b;
+            if (r.ao < kGlbBuriedAo)
+                continue; // inside another part: no card there could be seen
+            const glm::vec3 pos = v[0]->pos * c + v[1]->pos * a + v[2]->pos * b;
+            r.p = pos + offset - frame;
+            r.n = safeNorm(v[0]->nrm * c + v[1]->nrm * a + v[2]->nrm * b,
+                           glm::vec3(0.f, 1.f, 0.f));
+            const glm::vec3 up = std::fabs(r.n.y) < 0.99f ? glm::vec3(0.f, 1.f, 0.f)
+                                                          : glm::vec3(1.f, 0.f, 0.f);
+            r.t1 = safeNorm(glm::cross(r.n, up), glm::vec3(1.f, 0.f, 0.f));
+            r.t2 = glm::cross(r.n, r.t1);
+            r.col = v[0]->color;
+            // the coat's fine structure is the world's own fur material
+            r.mat = params.materials.empty() ? uint8_t(0) : params.materials.front();
+            r.shadow = glm::clamp(0.35f + 0.65f * glm::dot(r.n, sun) + 0.3f, 0.f, 1.f);
+            // rigid on the heaviest joint's bone, as the file skins it
+            if (!actor.rig.bones.empty() && v[0]->weight[0] > 0.f) {
+                int best = 0;
+                for (int k = 1; k < 4; ++k)
+                    if (v[0]->weight[size_t(k)] > v[0]->weight[size_t(best)])
+                        best = k;
+                r.bone = -2 - actor.boneOfJoint[v[0]->joint[size_t(best)]];
+            }
+            roots.push_back(r);
+        }
+    }
+    if (roots.empty()) {
+        if (err)
+            *err = "no surface of material '" + material + "'";
+        return false;
+    }
+    MicroRig placed = actor.rig;
+    placeMicroRig(placed, offset);
+    // A modelled coat already has its shape (the sheep's curls are geometry):
+    // the cards only soften it, so they are shorter and lie flatter.
+    FurParams soft = params;
+    soft.length *= 0.6f;
+    soft.alpha *= 0.85f;
+    soft.tiltMax = std::min(soft.tiltMax, 22.f);
+    soft.tiltMin = std::min(soft.tiltMin, 6.f);
+    return growCards(roots, kSpacing, soft, placed.bones.empty() ? nullptr : &placed, frame, out,
+                     err);
+}
 
 }  // namespace vf::voxel

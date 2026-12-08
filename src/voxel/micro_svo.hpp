@@ -59,6 +59,10 @@ struct MicroWorld {
     // frame; the pass uploads them and the gait rewrites the rotations.
     MicroRig rig;
 
+    // An object drawn from a glTF mesh (glb_mesh.hpp): it takes a row of the
+    // world table for its placement and bones, and has NO voxel data.
+    bool meshOnly = false;
+
     size_t brickCount() const { return bricks.size() / BRICK_WORDS; }
     size_t bytes() const
     {

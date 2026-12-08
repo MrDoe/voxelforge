@@ -111,9 +111,11 @@ void main()
     int bi[MICRO_MAX_INFLUENCES];
     float bw[MICRO_MAX_INFLUENCES];
     int dom;
-    int nb = furBoneWeights(vWorld, restPos, bi, bw, dom);
-    if (nb == 0 && vBone >= 0) {
-        bi[0] = vBone; bw[0] = 1.0; nb = 1;
+    const bool rigid = vBone <= -2; // a mesh card (fur.vert)
+    const int ownBone = rigid ? -2 - vBone : vBone;
+    int nb = rigid ? 0 : furBoneWeights(vWorld, restPos, bi, bw, dom);
+    if (nb == 0 && ownBone >= 0) {
+        bi[0] = ownBone; bw[0] = 1.0; nb = 1;
     }
     const vec3 animPos = furBlendRebone(vWorld, restPos, bi, bw, nb);
     const vec3 pWorld = furToWorld(vWorld, animPos);
@@ -139,7 +141,7 @@ void main()
     // the pattern crawl over the coat on every bone rotation. `detailNormal`
     // is a no-op when the feature is off or the material is untextured, so
     // the bit-7-off frame stays bit-exact.
-    const vec3 restBumped = detailNormal(restN, restPos, mId);
+    const vec3 restBumped = rigid ? restN : detailNormal(restN, restPos, mId);
     const vec3 nAnim = furBlendDirRebone(vWorld, restBumped, bi, bw, nb);
     vec3 nWorld = normalize(furDirToWorld(vWorld, nAnim));
     if (dot(nWorld, rd) > 0.0)
@@ -153,7 +155,8 @@ void main()
     // keeps the record's colour. Sampled PER FRAGMENT, at the rest position,
     // so the fleece keeps its centimetre-scale variation.
     vec3 alb = kPalette[clamp(mId, 0u, 56u)];
-    const vec3 tex = sampleTex(restPos, restN, mId);
+    // (a mesh card has its surface's colour and no material to texture it)
+    const vec3 tex = rigid ? vec3(-1.0) : sampleTex(restPos, restN, mId);
     alb = tex.r >= 0.0 ? tex : vTint;
     // Clump-to-clump tone. Uniform albedo makes the coat a flat wash of the
     // material colour; real fleece varies tuft by tuft. The range is a LOOK

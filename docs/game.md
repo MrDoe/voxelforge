@@ -207,13 +207,25 @@ These are scenery features, visible in the editor too.
   given by `--animtime`.
 - A micro layer's `"scale"` grows it about its base centre.
 - In the game an animal looks up from grazing and watches you when you come close,
-  and makes off when you run at it.
+  and makes off when you run at it. Sheep keep together as a flock: they graze
+  near each other, get up and follow when one moves off, and all run when one
+  bolts. Goats are curious: walk up quietly and one comes over to look at you,
+  stopping a little short, then loses interest for a while. Running still
+  frightens them.
+- The legs bend at the knee (front) and hock (hind). A hoof on the ground stays
+  where it was put until it lifts, whatever the body does, and the leg bends to
+  reach it; the steps follow the distance walked (a sheep at its 0.18 m/s takes
+  about one step every three seconds with each leg). Turning on the spot it
+  takes short steps; grazing it mostly stands, shuffling on to fresh grass every
+  few seconds. The head nods a little in the walk.
 - Walking animals turn with weight: the turning speed is eased (a sheep manages about
   60 degrees a second, a crab twice that), the head leads the turn, the feet step while
   the body comes round, and the further round an animal still has to go the less it
   walks off, so it turns first and sets off after.
 - A micro layer's `"behaviour"` moves it:
-  `grazer speed radius stride` (walks and grazes), `scuttle speed radius` (a
+  `grazer speed radius stride [flock NAME] [curious]` (walks and grazes;
+  animals sharing a flock name keep together, `curious` ones come over to a
+  quiet player), `scuttle speed radius` (a
   small rigid walker), `spin ax ay az degreesPerSecond`, or
   `soar radius speed startDegrees` (circles in the air, flapping now and then;
   the model faces `+Z` with its wings along `X`).

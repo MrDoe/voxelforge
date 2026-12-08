@@ -320,3 +320,15 @@ clangd works without extra setup once `build/` has been configured:
   probably stale. **The compiler is the authority:** run `ninja -C build`.
 
 More detail: [`.opencode/wiki/concepts/clang-lsp-setup.md`](../.opencode/wiki/concepts/clang-lsp-setup.md).
+
+## The studio's stage
+
+The studio loads its animal alone (`--anim-world` keeps the world) on a
+chequered floor (25 cm squares), so a hoof that slides is seen to slide. The
+sidebar picks the animal, its action (stand, walk, graze, run), play / pause /
+step, the time scale and the view; clips and bones are in closed groups below.
+While no clip plays, the dock shows the **footfalls**: which hoof is down over
+the last 8 s, in a horse's walking order, so a correct walk is a staircase.
+
+`tools/walk_gif.py micro/isle_sheep_1.glb out.gif` records the gait as an
+animated GIF with that diagram under it.

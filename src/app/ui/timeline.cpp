@@ -15,14 +15,66 @@
 namespace vf {
 namespace app {
 
+// WHICH HOOF IS DOWN, over the last seconds, newest at the right. The rows are
+// in a horse's walking order (hind left, front left, hind right, front right),
+// so a correct walk draws as a staircase, a trot as two diagonal pairs.
+void App::drawFootfalls()
+{
+    static const char* kLeg[4] = { "Hind left", "Front left", "Hind right", "Front right" };
+    constexpr float kSeconds = 8.f, kLabel = 96.f, kRow = 24.f, kGap = 5.f;
+    ImGui::TextColored(kAccent, "Footfalls");
+    ImGui::SameLine();
+    ImGui::TextDisabled("  filled = hoof on the ground      last %.0f seconds", kSeconds);
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const float width = std::max(100.f, ImGui::GetContentRegionAvail().x - kLabel - 8.f);
+    const float x0 = at.x + kLabel;
+    const float now = m_studio.footClock;
+    auto xOf = [&](float time) { return x0 + width * (1.f - (now - time) / kSeconds); };
+    const ImU32 lane = IM_COL32(34, 40, 52, 255);
+    const ImU32 hind = IM_COL32(232, 164, 84, 255), fore = IM_COL32(110, 180, 232, 255);
+
+    for (int row = 0; row < 4; ++row) {
+        const float y = at.y + float(row) * (kRow + kGap) - (row ? 0.f : 0.f);
+        dl->AddRectFilled(ImVec2(x0, y), ImVec2(x0 + width, y + kRow - 6.f), lane, 4.f);
+        dl->AddText(ImVec2(at.x, y + 2.f), IM_COL32(170, 180, 196, 255), kLeg[row]);
+        // one bar per unbroken stretch on the ground
+        float from = -1.f, to = -1.f;
+        auto flush = [&]() {
+            if (from >= 0.f)
+                dl->AddRectFilled(ImVec2(std::max(x0, xOf(from)), y),
+                                  ImVec2(std::max(x0 + 1.f, xOf(to)), y + kRow - 6.f),
+                                  row % 2 ? fore : hind, 4.f);
+            from = -1.f;
+        };
+        for (const auto& f : m_studio.footfalls) {
+            if (f.down & (1u << row)) {
+                if (from < 0.f)
+                    from = f.t;
+                to = f.t;
+            } else {
+                flush();
+            }
+        }
+        flush();
+    }
+    for (int s = 1; s < int(kSeconds); ++s) {
+        const float x = x0 + width * float(s) / kSeconds;
+        dl->AddLine(ImVec2(x, at.y), ImVec2(x, at.y + 4.f * (kRow + kGap) - 10.f),
+                    IM_COL32(255, 255, 255, 18));
+    }
+    ImGui::Dummy(ImVec2(kLabel + width, 4.f * (kRow + kGap)));
+}
+
 void App::drawTimeline()
 {
     if (!m_studio.active) return;
 
-    const float kTimelineH = 150.f;
+    const float kTimelineH = 160.f;
     const float winW = (float)ImGui::GetIO().DisplaySize.x;
     const float winH = (float)ImGui::GetIO().DisplaySize.y;
-    const float sidebarW = sidebarWidthFor(m_sidebarWidth, winW);
+    const float sidebarW = sidebarWidthFor(m_sidebarWidth, winW, m_uiFontScale);
 
     ImGui::SetNextWindowPos(ImVec2(sidebarW, winH - kTimelineH), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(winW - sidebarW, kTimelineH), ImGuiCond_Always);
@@ -36,9 +88,13 @@ void App::drawTimeline()
     // The target is the layer named by --anim-layer (resolved in
     // loadMicroObjects): index 0 would be the vase.
     auto* target = studioBehaviour();
-    if (!target || !target->clip) {
-        ImGui::TextDisabled(!target ? "No micro object loaded."
-                                    : "No clip selected.");
+    if (!target) {
+        ImGui::TextDisabled("No micro object loaded.");
+        ImGui::End();
+        return;
+    }
+    if (!target->clip || !target->clipActive) {
+        drawFootfalls();
         ImGui::End();
         return;
     }

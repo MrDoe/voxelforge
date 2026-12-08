@@ -521,6 +521,8 @@ bool loadManifest(const std::string& path, std::vector<WorldLayer>& out)
                         j.str(layer.meshSource);
                     else if (k == "meshUp")
                         j.str(layer.meshUp);
+                    else if (k == "fur")
+                        j.str(layer.fur);
                     else if (k == "pos") {
                         if (!j.eat('['))
                             return false;
@@ -1532,6 +1534,8 @@ bool writeManifest(const std::string& path, const std::vector<WorldLayer>& layer
             std::fprintf(f, ", \"meshSource\": \"%s\"", l.meshSource.c_str());
         if (!l.meshUp.empty())
             std::fprintf(f, ", \"meshUp\": \"%s\"", l.meshUp.c_str());
+        if (!l.fur.empty())
+            std::fprintf(f, ", \"fur\": \"%s\"", l.fur.c_str());
         std::fprintf(f, " }%s\n", i + 1 < layers.size() ? "," : "");
     }
     std::fprintf(f, "  ]");

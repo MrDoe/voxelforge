@@ -1,6 +1,7 @@
 // fur_pass.cpp - upload and draw the fur cards over the micro objects.
 #include "render/fur_pass.hpp"
 #include <core/paths.hpp>
+#include "voxel/micro_rig.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -58,9 +59,9 @@ struct alignas(16) FurWorldRow {
     float arot2[4];
     float apivot[4];
     float bones[4];
-    FurBoneRow bone[12];
+    FurBoneRow bone[vf::voxel::kMicroMaxInfluences];
 };
-static_assert(sizeof(FurWorldRow) == 1408, "std140 slot size");
+static_assert(sizeof(FurWorldRow) == 1792, "std140 slot size");
 
 }  // namespace
 
@@ -168,8 +169,8 @@ bool FurPass::setObjects(const std::vector<voxel::FurObject>& objects)
         // The skeleton: segments and count are static (the rig is fixed per
         // field); the animated rotations/xforms are uploaded per frame by
         // setBoneRotations.
-        row.bones[0] = float(o.boneCount);
-        for (int bi = 0; bi < o.boneCount && bi < 12; ++bi) {
+        row.bones[0] = float(std::min(o.boneCount, vf::voxel::kMicroMaxInfluences));
+        for (int bi = 0; bi < o.boneCount && bi < vf::voxel::kMicroMaxInfluences; ++bi) {
             row.bone[bi].a[0] = o.boneSegA[size_t(bi)].x;
             row.bone[bi].a[1] = o.boneSegA[size_t(bi)].y;
             row.bone[bi].a[2] = o.boneSegA[size_t(bi)].z;

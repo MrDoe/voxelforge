@@ -829,9 +829,9 @@ one costs a whole turn, because the bad call is rejected before any work runs.
   (`isle_interiors`); the old response pinned `Graze` with `stateT=0` every
   frame (181/181 blocked, 0 m travelled), now it escapes 2.76 m and 0 walkers
   are embedded at the end. The GAIT is a four-beat lateral sequence (LH, LF,
-  RH, RF) whose stance hip sweep is matched to the stride so the rigid hoof
-  plants; a turn banks the body, leads with the head and shortens the inside
-  legs; the auto graze lasts 12-20 s. See
+  RH, RF): a planted hoof is locked in the world and a two-joint leg reaches
+  it; a turn banks the body and leads with the head; the auto graze lasts
+  12-20 s. See
   `.opencode/wiki/concepts/animal-gait.md` and
   `.opencode/wiki/concepts/collision.md`.
   `VF_TEST_COLLISION=1` drives the collision oracle and the shipping walker
@@ -1219,7 +1219,11 @@ automated gate.
     the graze blends in, so rigid legs — which cannot extend — stay planted;
     the head reaches down through the neck alone (`headTotal` 0.50 → 0.70).
     A spine bow tipped the body and lifted the back feet off the ground.
-    bone capacity 8 → 12 (`MicroWorldRow` 1392 B) is what makes room for it: an
+    bone capacity 8 → 12 → 16 (`MicroWorldRow` 1776 B, `FurWorldRow` 1792 B;
+    `kMicroMaxInfluences` = `MICRO_MAX_INFLUENCES`) is what makes room for it
+    and for the LOWER LEGS (`BoneRole::LowerLeg`, a child of its `Leg`, split
+    at the knee/hock and appended after every other bone so clip ids keep
+    their meaning; rig cache v6): an
     alpaca rig is 7 bones without the chain, and a silently truncated bone list
     makes every parent index above the cut name the wrong bone.
     `VF_TRACE_RIG=1` logs the roles, parents and posed tips at frame 0.

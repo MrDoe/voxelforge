@@ -18,6 +18,7 @@
 #include "rhi/resources.hpp"
 #include "render/svo_pass.hpp" // RaymarchPush (same camera push layout)
 #include "voxel/micro_svo.hpp"
+#include "voxel/glb_mesh.hpp"
 #include "voxel/mesh_lod.hpp"
 #include "voxel/worldfile.hpp"
 #include <cstdint>
@@ -97,6 +98,14 @@ public:
     VkBuffer meshVertexBuffer() const { return m_meshVertsBuf.buf; }
     uint32_t meshVertexCount() const { return uint32_t(m_meshVertsBuf.bytes / sizeof(glm::vec4)); }
     uint64_t meshGeneration() const { return m_meshGeneration; }
+    // The glTF meshes (voxel/glb_mesh.hpp): worlds made `meshOnly`, drawn with
+    // their own vertex buffers in the mesh pass. All at once, at load.
+    struct GlbUpload {
+        size_t world = 0;
+        std::vector<voxel::GlbGpuVertex> verts;
+        std::vector<uint32_t> indices;
+    };
+    void setGlbMeshes(const std::vector<GlbUpload>& meshes);
     // False when the driver refused the mesh pipelines: every world then stays
     // on the traced field.
     bool meshAvailable() const
@@ -171,6 +180,13 @@ private:
     // a world indexes the same slice, which the draw addresses with
     // vertexOffset, so one buffer pair and one pipeline serve every object.
     Ssbo m_meshVertsBuf, m_meshIndexBuf;
+    VkPipeline m_glbPipeline = VK_NULL_HANDLE;
+    VkPipeline m_glbDepthPipeline = VK_NULL_HANDLE;
+    Ssbo m_glbVertsBuf, m_glbIndexBuf;
+    struct GlbWorld {
+        uint32_t world, vertexBase, indexBase, indexCount;
+    };
+    std::vector<GlbWorld> m_glbWorlds;
     uint64_t m_meshGeneration = 0;
     struct MeshWorld {
         voxel::MeshLods lods; // empty for a traced world

@@ -176,7 +176,7 @@ Only emissive cells with air next to them glow and cast light.
 | key | meaning |
 |---|---|
 | `file` | the layer's `.vxw` on its own fine lattice; the `.skin` side-car is its sibling (`micro/alpaca.vxw` → `micro/alpaca.skin`) |
-| `behaviour` | `""` (static), or an autonomous per-frame transform: `grazer [speed radius stride]` (walks, stops to graze), `scuttle speed radius` (a small rigid walker), `spin ax ay az degreesPerSecond`, `soar radius speed [startDegrees]` (circles in the air; the model faces `+Z`), `hinge group x z openDegrees [seconds]` (a door: turns about the upright axis at world x, z; starts shut; the game's use key, or O in the editor, moves every leaf of the group) |
+| `behaviour` | `""` (static), or an autonomous per-frame transform: `grazer [speed radius stride] [flock NAME] [curious]` (walks, stops to graze; animals with the same flock name keep together and run together, a curious one comes over to a player who walks up quietly), `scuttle speed radius` (a small rigid walker), `spin ax ay az degreesPerSecond`, `soar radius speed [startDegrees]` (circles in the air; the model faces `+Z`), `hinge group x z openDegrees [seconds]` (a door: turns about the upright axis at world x, z; starts shut; the game's use key, or O in the editor, moves every leaf of the group) |
 | `scale` | grows the object about its base centre (1.0 = authored size) |
 | `command` | `""`/`"auto"` \| `"walk"` \| `"run"` \| `"graze"` \| `"stop"`, applied at load; the AI's `set_behaviour` writes the same field at runtime |
 | `pose` | flat `(bone, rx, ry, rz)` degrees triplets applied to the rig at load; empty = rest pose |
@@ -293,3 +293,25 @@ void transformRecords(const std::vector<VoxelRecord>& src,
 - Heightmap PNG: 2048×2048 16-bit grayscale, `h = -8 + u/65535 · 32` m
   (5 cm/texel), hand-rolled stored-deflate writer with
   `rowBytes = 1 + w*2` (`tools/heightmap_gen.cpp`).
+
+## glTF layers (`.glb`)
+
+A micro layer whose `file` ends in `.glb` is drawn as that mesh, with no
+voxels. `pos` is the world position of the model's min corner, `scale` sizes
+it, and `fur` names the model's material that grows fur cards (omit for none).
+
+```json
+{ "file": "micro/isle_sheep_1.glb", "role": "micro", "name": "isle_sheep_1",
+  "pos": [4.62, 2.4, -10.7], "behaviour": "grazer 0.18 2.5 0.5 flock sheep",
+  "scale": 0.7, "fur": "Wolle", "enabled": true }
+```
+
+Read from the file: triangles, normals, vertex colours, each material's base
+colour and roughness, the skin weights and the joints. **Not** read: textures,
+morph targets, and the file's animations; `rot` is not applied.
+
+The joints become the animal's skeleton by where they are (legs reach the
+ground, the longest other chain is neck and head and says which way is
+forward, the one behind is the tail), at most 16 bones. A model without joints
+stands as modelled. Each layer needs its own `file`; identical copies cost git
+nothing.

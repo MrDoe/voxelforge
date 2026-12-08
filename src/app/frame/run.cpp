@@ -309,7 +309,17 @@ int App::run(const Args& args)
         }
         // (a scripted playthrough steps them as it steps the player, so a door
         // is where the script expects it at any frame rate)
-        updateMicroBehaviours(m_game.active && m_game.scripted ? 1.0f / 60.0f : dt);
+        // VF_FIXED_STEP: the same for a recording (--shotlist renders 4 frames a
+        // view, so its pictures are 1/15 s apart however long they take)
+        static const bool fixedStep = std::getenv("VF_FIXED_STEP") != nullptr;
+        const float microDt = (m_game.active && m_game.scripted) || fixedStep ? 1.0f / 60.0f : dt;
+        if (m_studio.active) {
+            const float stepped = studioStep(microDt);
+            updateMicroBehaviours(stepped);
+            studioRecordFootfalls(stepped);
+        } else {
+            updateMicroBehaviours(microDt);
+        }
         // The studio's clock belongs to its TARGET (the layer named by
         // --anim-layer), not to index 0 - which is the vase.
         if (m_studio.active && !m_studio.pinned) {
@@ -321,7 +331,7 @@ int App::run(const Args& args)
         // object's movement and apply the delta to the camera, so the user
         // can still orbit freely while the animation stays in frame.
         // The object is the studio's TARGET, not micro world 0.
-        if (m_studio.active) {
+        if (m_studio.active && m_shots.empty()) {
             auto* oc = studioOccluder();
             auto* tb = studioBehaviour();
             if (oc) {

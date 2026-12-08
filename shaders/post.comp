@@ -55,6 +55,7 @@ layout(push_constant) uniform PC {
     vec4 sunDir;
     vec4 misc; // x=renderFlags, y=animTime, z=tonemapLook, w=exposure
     vec4 skyGain; // x = ui "skyHdrGain": HDR multiplier on background hits
+                  // y, z = the animation studio's floor: its height, on
 } pc;
 
 // 2D distance from `p` to the segment [a,b], in pixels. Degenerate segments
@@ -236,6 +237,27 @@ void main()
     gRenderFlags = int(pc.misc.x + 0.5);
     vec3 hdr = imageLoad(uHdr, pix).rgb;
     vec4 gp = imageLoad(uGPos, pix);
+    // THE ANIMATION STUDIO'S FLOOR (record_studio.cpp): where nothing was
+    // drawn, a chequered ground fixed in the world, so a hoof that slides is
+    // seen to slide. Added as a difference from the studio's backdrop, which
+    // keeps the soft edges of fur that were already blended over it.
+    if (pc.skyGain.z > 0.5 && gp.xyz == vec3(0.0)) {
+        const vec2 ndc = (vec2(pix) + 0.5) / pc.a.zw * 2.0 - 1.0;
+        const vec3 rd = normalize(pc.camFwd.xyz + ndc.x * pc.a.x * pc.a.y * pc.camRight.xyz -
+                                  ndc.y * pc.a.x * pc.camUp.xyz);
+        const float t = (pc.skyGain.y - pc.camPos.y) / rd.y;
+        if (rd.y < -1e-4 && t > 0.0 && t < 40.0) {
+            const vec2 at = pc.camPos.xz + rd.xz * t;
+            const float even = mod(floor(at.x / 0.25) + floor(at.y / 0.25), 2.0);
+            vec3 floorCol = mix(vec3(0.060, 0.068, 0.082), vec3(0.105, 0.118, 0.140), even);
+            const vec2 metre = abs(fract(at + 0.5) - 0.5);
+            if (min(metre.x, metre.y) < 0.006)
+                floorCol = vec3(0.22, 0.26, 0.32);
+            const vec3 backdrop = vec3(0.02, 0.025, 0.03);
+            const float untouched = clamp(1.0 - length(hdr - backdrop) * 4.0, 0.0, 1.0);
+            hdr += (floorCol - backdrop) * untouched * exp(-t * 0.07);
+        }
+    }
     vec3 worldPos = gp.xyz;
     float hitType = gp.w; // 0 sky, 1 solid, 2 water
 

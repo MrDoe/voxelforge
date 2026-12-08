@@ -861,9 +861,10 @@ def fish_list():
 
 def swimmers():
     """The big ones: (stem, build, (x, y, z), behaviour)."""
-    return [("isle_turtle", turtle, (-15.0, -2.8, -46.0), "swim 3.0 0.45 30 0.30"),
-            ("isle_ray", ray, (-2.0, -3.0, -46.0), "swim 3.4 0.8 200 0.25"),
-            ("isle_shark", shark, (-6.5, -2.2, -47.2), "swim 3.6 0.65 150 0.20")]
+    # the last number is how far the body beats from side to side (a small fish: 0.17)
+    return [("isle_turtle", turtle, (-15.0, -2.8, -46.0), "swim 3.0 0.45 30 0.30 0.025"),
+            ("isle_ray", ray, (-2.0, -3.0, -46.0), "swim 3.4 0.8 200 0.25 0.0"),
+            ("isle_shark", shark, (-6.5, -2.2, -47.2), "swim 3.6 0.65 150 0.20 0.06")]
 
 
 # ----------------------------------------------------------------- world --

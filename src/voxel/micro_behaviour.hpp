@@ -25,6 +25,7 @@
 
 #include <glm/glm.hpp>
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -57,7 +58,9 @@ struct MicroBehaviour {
     bool followGround = false; // walks down slopes as well as up
 
     // Configure from a manifest "behaviour" string:
-    //   grazer [speed radius stride]
+    //   grazer [speed radius stride] [flock NAME] [curious]
+    //     flock: keeps to the other animals of that flock, and runs when they run
+    //     curious: comes over to look at someone who walks up quietly (a goat)
     //   scuttle speed radius       (a small rigid walker, e.g. a crab)
     //   spin ax ay az degreesPerSecond
     //   soar radius speed [startDegrees]
@@ -92,6 +95,30 @@ struct MicroBehaviour {
     float watchBlend = 0.f;  // 0 head as the graze has it .. 1 head up, eased
     float fleeLeft = 0.f;    // seconds it still hurries away
     float fleeYaw = 0.f;
+    // A CURIOUS animal walks up to someone who comes quietly, stops a little
+    // short and looks; after a while it loses interest for a good while.
+    bool curious = false;
+    bool approaching = false; // walking over to him
+    float approachYaw = 0.f;
+    float interestLeft = 0.f; // seconds it still finds him interesting
+    float boredLeft = 0.f;    // seconds before it may come over again
+
+    // THE FLOCK. Animals that share a flock name keep together: the wander
+    // circles the others instead of a fixed home, a mate that comes too close
+    // is given room, a grazer gets up and follows when the others move off,
+    // and when one of them bolts the rest run too. The App fills this in
+    // every frame (flockWith) before update().
+    std::string flock;
+    struct FlockView {
+        int mates = 0;              // how many others it can see
+        glm::vec2 toCentre { 0.f }; // from it to the others' middle (x, z)
+        glm::vec2 toNearest { 0.f };
+        float nearest = 1e9f;       // metres to the nearest mate
+        bool mateWalking = false;   // one of the others is moving off
+        bool mateFleeing = false;   // one of them has just bolted
+        float mateFleeYaw = 0.f;
+    } flockView;
+    void flockWith(const FlockView& v);
 
     // The configuration. The defaults suit a 1.3 m animal; a manifest can
     // override them through the layer's "behaviour" block.
@@ -172,6 +199,41 @@ struct MicroBehaviour {
     // 0..1: how much the animal is turning, eased. Grazing it stands on four still legs,
     // but not while it swings round: then it takes small steps.
     float turnStep = 0.f;
+    float trot = 0.f;      // 0..1 eased: fleeing, the four-beat walk becomes a trot
+    // 0..1 eased: how much the legs step. 1 while walking; standing, the legs
+    // come to rest straight under the body instead of freezing mid-stride.
+    float legMotion = 0.f;
+    // 0..1 eased: a grazer shuffles on to the next tuft every few seconds,
+    // head still down, a couple of slow steps.
+    float grazeShuffle = 0.f;
+
+    // THE FEET. A two-part leg (Leg + LowerLeg) is posed by reaching its hoof
+    // to a target with a two-joint solve. A hoof on the ground is LOCKED to its
+    // spot in the world until it lifts, so it cannot slide whatever the body
+    // does (walk, turn, slow down, be stopped by a wall); a swinging hoof
+    // travels from where it lifted to where the stance needs it to land.
+    struct Foot {
+        bool valid = false;   // the world positions below mean something
+        bool stance = false;  // on the ground last frame
+        glm::vec3 at { 0.f };     // planted: where (world)
+        glm::vec3 liftAt { 0.f }; // swinging: where it left the ground (world)
+        glm::vec3 home { 0.f };   // its neutral spot under the hip, last frame (world)
+        glm::vec3 dir { 0.f, 0.f, 1.f }; // which way that spot is travelling (world, xz)
+        glm::vec3 target { 0.f }; // where the hoof was sent, in the body's frame
+        float cycle = 0.f;        // m its spot travels in one gait cycle (measured)
+    };
+    std::vector<Foot> feet;   // by bone index (the Leg's)
+    bool footLock = true;     // off for a pinned pose: then the analytic stride
+    float walkDrop = 0.f;     // m the body sinks while walking, so a planted leg can reach
+    float footArm = 0.3f;     // mean distance of the feet from the body's middle (m)
+    float footGait = 0.f;     // the gait phase legIK last saw
+    float footDrop = 0.f;     // m the planted feet need the body lowered (legIK)
+    float gaitLift = 0.f;     // the gait's own bob (m), before the sink
+    // 0..1 eased: the gait clock has stopped (no walk, turn or shuffle), so a
+    // foot caught in the air comes down where it stands.
+    float clockIdle = 1.f;
+    bool sideways = false; // a crab: it walks with its flank first
+    float wag = 0.17f;     // Swim: how far the body beats from side to side (rad)
     float headingTarget = 0.f;
     bool hasHeadingTarget = false;
 
@@ -286,6 +348,22 @@ struct MicroBehaviour {
     // sways. It is driven by the rig's roles, so it works on any rig - an
     // imported cat animates the same way an imported horse does.
     void animateBones();
+    // The stride the body is taking now (m a cycle): longer at a trot, short
+    // while it shuffles on grazing.
+    float strideNow() const
+    {
+        return stride * (1.f + 0.6f * trot) * (grazeShuffle > legMotion ? 0.6f : 1.f);
+    }
+    // How far the body is sunk for the stride (0..1 of walkDrop): walking, or
+    // shuffling while it grazes.
+    float dropFactor() const
+    {
+        return std::min(1.f, std::max(legMotion * (1.f - grazeBlend()), grazeShuffle));
+    }
+    // Pose the two-part legs by reaching each hoof (animateBones' last step).
+    void legIK(std::vector<glm::mat3>& localRot, const std::vector<int>& lowerOf,
+               float stepping, glm::vec3 up, glm::vec3 fwd, glm::vec3 side,
+               const std::function<glm::vec3(const MicroBone&)>& beatOf);
 
     // Chain a set of LOCAL rotations into the composed boneRot/boneXform.
     // Parents must come before children (guaranteed by the rig's ordering).

@@ -29,7 +29,7 @@
 
 // Must match kMicroMaxInfluences in src/voxel/micro_rig.hpp, and the bone
 // table's length in the micro and fur world rows.
-const int MICRO_MAX_INFLUENCES = 12;
+const int MICRO_MAX_INFLUENCES = 16;
 const float MICRO_WEIGHT_REACH = 3.5;
 // The CPU spells the quartic as two squarings; so does this.
 float microWeightQuad(float x)
@@ -56,7 +56,7 @@ float microWeightOne(vec3 p, vec3 a, vec3 b, float radius)
 // Normalize a raw weight list in place and drop the bones that do not reach.
 // Returns the influence count; the order is whatever the table walked in
 // (blending does not care), and callers that need the DOMINANT bone sort.
-int microNormalizeWeights(inout int raw[12], inout float wgt[12])
+int microNormalizeWeights(inout int raw[MICRO_MAX_INFLUENCES], inout float wgt[MICRO_MAX_INFLUENCES])
 {
     float sum = 0.0;
     for (int i = 0; i < MICRO_MAX_INFLUENCES; ++i)

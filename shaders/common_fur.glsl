@@ -52,7 +52,7 @@ struct FurWorld {
     vec4 arot2;   // the behaviour's rotation (row-major)
     vec4 apivot;  // xyz = the behaviour's pivot (world m)
     vec4 bones;   // x = the bone count
-    FurBone bone[12];
+    FurBone bone[16]; // = MICRO_MAX_INFLUENCES
 };
 layout(std140, set = 0, binding = 30) readonly uniform FurTable {
     FurWorld uWorlds[16];

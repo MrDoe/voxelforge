@@ -18,6 +18,7 @@
 //     not the world's bounding box),
 //   * the material lookup landing on the SOLID cell, not on air filler.
 #include "voxel/fur_cards.hpp"
+#include "voxel/glb_mesh.hpp"
 #include "voxel/micro_behaviour.hpp"
 #include "voxel/micro_clip.hpp"
 #include "voxel/micro_field.hpp"
@@ -32,6 +33,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <string>
 #include <vector>
@@ -595,6 +597,53 @@ TEST_CASE("micro rig: the weight kernel sums to 1, is smooth, and is rigid past 
 
 namespace {
 
+// The isle sheep's derived rig (13 bones: spine, four legs split at the knee
+// and hock, a neck chain of three, the tail), as the derivation gives it,
+// legs down their middle.
+vf::voxel::MicroRig isleSheepRig()
+{
+    using namespace vf::voxel;
+    MicroRig r;
+    r.center = { 0.247f, 0.472f, 0.577f };
+    r.up = { 0, 1, 0 };
+    r.forward = { 0, 0, 1 };
+    const float B[13][10] = {
+        { 0.247f, 0.472f, 0.262f, 0.247f, 0.472f, 0.892f, 0, -1, -1, 0.15f },
+        { 0.172f, 0.397f, 0.352f, 0.128f, 0.234f, 0.296f, 1, 0, 0, 0.099f },
+        { 0.412f, 0.397f, 0.352f, 0.368f, 0.234f, 0.296f, 1, 1, 0, 0.109f },
+        { 0.172f, 0.397f, 0.772f, 0.12f, 0.202f, 0.712f, 1, 2, 0, 0.069f },
+        { 0.412f, 0.397f, 0.772f, 0.33f, 0.202f, 0.712f, 1, 3, 0, 0.063f },
+        { 0.247f, 0.472f, 0.892f, 0.245f, 0.577f, 0.977f, 4, -1, 0, 0.15f },
+        { 0.245f, 0.577f, 0.977f, 0.242f, 0.683f, 1.062f, 4, -1, 5, 0.15f },
+        { 0.242f, 0.683f, 1.062f, 0.24f, 0.788f, 1.147f, 2, -1, 6, 0.14f },
+        { 0.247f, 0.472f, 0.262f, 0.24f, 0.382f, 0.007f, 3, -1, 0, 0.134f },
+        { 0.128f, 0.234f, 0.296f, 0.067f, 0.007f, 0.218f, 6, 0, 1, 0.041f },
+        { 0.368f, 0.234f, 0.296f, 0.308f, 0.007f, 0.218f, 6, 1, 2, 0.043f },
+        { 0.12f, 0.202f, 0.712f, 0.067f, 0.007f, 0.652f, 6, 2, 3, 0.048f },
+        { 0.33f, 0.202f, 0.712f, 0.247f, 0.007f, 0.652f, 6, 3, 4, 0.081f },
+    };
+    float B2[13][10];
+    std::memcpy(B2, B, sizeof(B));
+    for (int leg = 1; leg <= 4; ++leg) { // the legs run down their middle (rig v7)
+        const int lo = leg + 8;
+        const float cx = 0.5f * (B[leg][0] + B[lo][3]), cz = 0.5f * (B[leg][2] + B[lo][5]);
+        B2[leg][0] = B2[leg][3] = B2[lo][0] = B2[lo][3] = cx;
+        B2[leg][2] = B2[leg][5] = B2[lo][2] = B2[lo][5] = cz;
+    }
+    for (const auto& b : B2) {
+        MicroBone m;
+        m.a = { b[0], b[1], b[2] };
+        m.b = { b[3], b[4], b[5] };
+        m.role = BoneRole(int(b[6]));
+        m.legIndex = int(b[7]);
+        m.parent = int(b[8]);
+        m.radius = b[9];
+        r.bones.push_back(m);
+    }
+    r.legCount = 4;
+    return r;
+}
+
 // A synthetic quadruped: one spine bone plus four legs at the AABB corners
 // (front = +Z, the rig's forward; side = +X). The gait reads the leg's own
 // position, so this is enough to pin the beat order and the sweep.
@@ -645,6 +694,7 @@ TEST_CASE("micro behaviour: the four hooves take four beats and the stance "
     b.rig = testQuadRig();
     b.reset(glm::vec3(0.f), 0.f);
     b.command = MicroBehaviour::Command::Walk;
+    b.legMotion = 1.f; // under way (update() eases it in)
 
     // (1) All four legs do not share a phase: at gait 0 the beats are 0, 1/4,
     // 1/2, 3/4, so their local angles span a wide range and no two are
@@ -698,6 +748,7 @@ TEST_CASE("micro behaviour: the four hooves take four beats and the stance "
         c.rig = testQuadRig();
         c.reset(glm::vec3(0.f), 0.f);
         c.command = MicroBehaviour::Command::Walk;
+        c.legMotion = 1.f;
         c.gait = 0.35f * 6.28318531f;
         c.animateBones();
         return std::abs(boneAngleX(c.boneRot[2]));
@@ -835,28 +886,46 @@ TEST_CASE("micro behaviour: an animal turns round with weight - eased, slowly, a
     CHECK(std::abs(b.yawTotal - 3.0f) < 0.1f);        // the yaw it went through is on record
 }
 
-TEST_CASE("micro behaviour: on a turn the legs of the two sides step in opposite directions")
+TEST_CASE("micro behaviour: turning on the spot, the sheep steps round on short steps and no foot slides")
 {
     using namespace vf::voxel;
     MicroBehaviour b;
-    REQUIRE(b.configure("grazer 0.2 2 0.5"));
-    b.rig = testQuadRig();
+    REQUIRE(b.configure("grazer 0.18 2.5 0.5"));
+    b.rig = isleSheepRig();
+    b.pivot = glm::vec3(0.247f, 0.f, 0.577f);
     b.reset(glm::vec3(0.f), 0.f);
-    b.command = MicroBehaviour::Command::Walk;
-    // the rig's legs stand at x = -0.2 and +0.2 (the body's two sides), z = -0.3 and +0.3;
-    // legs 1 and 3 are on one side, 2 and 4 on the other
-    const auto angles = [&]() {
+    b.command = MicroBehaviour::Command::Graze; // it stays where it is
+    b.heading = 0.f;
+    b.headingTarget = 2.5f;
+    b.hasHeadingTarget = true;
+    b.update(1.f / 60.f);
+    b.animateBones();
+    glm::vec3 plant[4];
+    bool was[4] = {};
+    int landings = 0;
+    float slip = 0.f;
+    for (int fr = 0; fr < 5 * 60; ++fr) {
+        b.update(1.f / 60.f);
         b.animateBones();
-        return std::array<float, 2> { boneAngleX(b.boneRot[1]), boneAngleX(b.boneRot[2]) };
-    };
-    b.gait = 0.f;
-    b.yawTotal = 0.f;
-    const auto before = angles();
-    b.yawTotal = 0.5f; // turned half a radian, the body standing where it was
-    const auto after = angles();
-    // a leg of each side: their phases move against each other, so the angles change by
-    // different amounts or in different directions (a body that walked would move both alike)
-    CHECK(std::abs((after[0] - before[0]) - (after[1] - before[1])) > 0.01f);
+        for (int k = 0; k < 4; ++k) {
+            const size_t i = size_t(9 + k);
+            const glm::vec3 p = b.toWorld(b.boneRot[i] * b.rig.bones[i].b + b.boneXform[i]);
+            const bool planted = b.feet[size_t(b.rig.bones[i].parent)].stance;
+            if (planted && !was[k]) {
+                plant[k] = p;
+                ++landings;
+            }
+            if (planted) {
+                const float sl = glm::length(glm::vec2(p.x - plant[k].x, p.z - plant[k].z));
+                slip = std::max(slip, sl);
+            }
+            was[k] = planted;
+        }
+    }
+    CHECK(std::abs(std::remainder(b.heading - 2.5f, 6.28318531f)) < 0.05f); // it came round
+    CHECK(glm::length(glm::vec2(b.offset.x, b.offset.z)) < 1e-4f);         // on the spot
+    CHECK(landings >= 6);  // stepping round, every leg more than once
+    CHECK(slip < 0.01f);   // and a planted hoof stays planted
 }
 
 TEST_CASE("micro behaviour: a grazing animal steps its legs while it turns, and stands still otherwise")
@@ -884,6 +953,186 @@ TEST_CASE("micro behaviour: a grazing animal steps its legs while it turns, and 
     b.yawTotal += 0.7f;
     b.animateBones();
     CHECK(std::abs(boneAngleX(b.boneRot[1]) - stood) < 1e-3f);
+}
+
+TEST_CASE("micro behaviour: the swinging hoof is folded up at the knee, a fleeing animal trots, a crab goes sideways")
+{
+    using namespace vf::voxel;
+    MicroBehaviour b;
+    REQUIRE(b.configure("grazer 0.2 2 0.5"));
+    b.rig = testQuadRig();
+    // split each leg halfway, the lower part a child of the upper (as the
+    // derivation does), appended after the other bones
+    for (size_t i = 1; i <= 4; ++i) {
+        MicroBone lower;
+        lower.role = BoneRole::LowerLeg;
+        lower.parent = int(i);
+        lower.legIndex = b.rig.bones[i].legIndex;
+        lower.a = 0.5f * (b.rig.bones[i].a + b.rig.bones[i].b);
+        lower.b = b.rig.bones[i].b;
+        lower.radius = 0.06f;
+        b.rig.bones[i].b = lower.a;
+        b.rig.bones.push_back(lower);
+    }
+    b.reset(glm::vec3(0.f), 0.f);
+    const size_t hipBone = 1, hoofBone = 5;
+    float hipLo = 1e9f, hipHi = -1e9f, hoofLo = 1e9f, hoofHi = -1e9f;
+    for (int i = 0; i < 40; ++i) { // one gait cycle in steps, on the pinned stride
+        b.pinPose(glm::vec3(0.f), 0.f, i * 0.157f);
+        const float hip = (b.boneRot[hipBone] * b.rig.bones[hipBone].a + b.boneXform[hipBone]).y;
+        const float hoof = (b.boneRot[hoofBone] * b.rig.bones[hoofBone].b + b.boneXform[hoofBone]).y;
+        hipLo = std::min(hipLo, hip);
+        hipHi = std::max(hipHi, hip);
+        hoofLo = std::min(hoofLo, hoof);
+        hoofHi = std::max(hoofHi, hoof);
+    }
+    CHECK(hipHi - hipLo < 1e-4f); // the hip stays where it is on the body
+    CHECK(hoofHi - hoofLo > 0.04f); // and the hoof is picked up by the fold
+    // standing, the legs come to rest straight under the body
+    b.legMotion = 0.f;
+    b.gait = 0.9f * 6.28318531f; // where a moving leg would be mid-swing
+    b.animateBones();
+    for (size_t i = 1; i < b.rig.bones.size(); ++i)
+        CHECK(std::abs(boneAngleX(b.boneRot[i])) < 1e-4f);
+    b.footLock = true;
+    b.fleeLeft = 2.f;
+    for (int i = 0; i < 60; ++i)
+        b.update(1.f / 60.f);
+    CHECK(b.trot > 0.9f);
+
+    MicroBehaviour crab;
+    REQUIRE(crab.configure("scuttle 0.14 1.0"));
+    crab.reset(glm::vec3(0.f), 0.f);
+    crab.command = MicroBehaviour::Command::Walk;
+    glm::vec3 was = crab.offset;
+    float along = 0.f, across = 0.f;
+    for (int i = 0; i < 600; ++i) {
+        crab.update(1.f / 60.f);
+        const glm::vec3 d = crab.offset - was;
+        along += std::abs(glm::dot(d, crab.rot * glm::vec3(0, 0, 1)));
+        across += std::abs(glm::dot(d, crab.rot * glm::vec3(1, 0, 0)));
+        was = crab.offset;
+    }
+    CHECK(across > 5.f * along);
+}
+
+TEST_CASE("micro rig: a derived quadruped's legs are split at the knee, after the other bones")
+{
+    using namespace vf::voxel;
+    // a voxel sheep: a body box on four posts, a head at +z, a tail at -z
+    MicroField f;
+    f.voxel = 0.02f;
+    f.dim = glm::ivec3(30, 40, 60);
+    f.solid.assign(f.size3(), 0);
+    const auto box = [&](glm::ivec3 lo, glm::ivec3 hi) {
+        for (int z = lo.z; z <= hi.z; ++z)
+            for (int y = lo.y; y <= hi.y; ++y)
+                for (int x = lo.x; x <= hi.x; ++x)
+                    f.solid[f.idx(x, y, z)] = 1;
+    };
+    box({ 8, 18, 12 }, { 21, 28, 45 });  // the body
+    for (int z : { 14, 41 })
+        for (int x : { 9, 18 })
+            box({ x, 2, z }, { x + 2, 17, z + 2 }); // the legs
+    box({ 12, 24, 46 }, { 17, 33, 55 });  // neck and head
+    box({ 13, 22, 8 }, { 16, 25, 11 });   // the tail
+    f.solidMin = glm::ivec3(8, 2, 8);
+    f.solidMax = glm::ivec3(21, 33, 55);
+    MicroRig rig;
+    REQUIRE(deriveMicroRig(f, rig));
+    CHECK(rig.legCount == 4);
+    int lower = 0;
+    size_t firstLower = rig.bones.size();
+    for (size_t i = 0; i < rig.bones.size(); ++i) {
+        const MicroBone& b = rig.bones[i];
+        if (b.role != BoneRole::LowerLeg)
+            continue;
+        ++lower;
+        firstLower = std::min(firstLower, i);
+        REQUIRE(b.parent >= 0);
+        const MicroBone& up = rig.bones[size_t(b.parent)];
+        CHECK(up.role == BoneRole::Leg);
+        CHECK(glm::length(up.b - b.a) < 1e-5f); // the knee joins them
+        CHECK(b.b.y < up.a.y);                 // the hoof is below the hip
+    }
+    CHECK(lower == 4);
+    // every other bone comes first, so its id is what it was before the split
+    for (size_t i = firstLower; i < rig.bones.size(); ++i)
+        CHECK(rig.bones[i].role == BoneRole::LowerLeg);
+    CHECK(rig.bones.size() <= size_t(kMicroMaxInfluences));
+    CHECK(validateRig(rig).empty());
+}
+
+TEST_CASE("micro behaviour: a flock keeps together, follows a mate off, and runs when one runs")
+{
+    using namespace vf::voxel;
+    MicroBehaviour b;
+    REQUIRE(b.configure("grazer 0.2 2 0.5 flock sheep"));
+    CHECK(b.flock == "sheep");
+    CHECK(b.speed == doctest::Approx(0.2f));
+    b.reset(glm::vec3(0.f), 1.3f);
+    b.command = MicroBehaviour::Command::Auto;
+
+    // the others are 8 m off to +x: it drifts that way rather than staying home
+    MicroBehaviour::FlockView v;
+    v.mates = 2;
+    for (int i = 0; i < 60 * 40; ++i) {
+        v.toCentre = glm::vec2(8.f - b.offset.x, -b.offset.z);
+        v.toNearest = v.toCentre;
+        v.nearest = glm::length(v.toCentre);
+        b.flockWith(v);
+        b.update(1.f / 60.f);
+    }
+    CHECK(b.offset.x > 3.f);
+
+    // grazing a while, it gets up when a mate walks off
+    MicroBehaviour g;
+    REQUIRE(g.configure("grazer 0.2 2 0.5 flock sheep"));
+    g.reset(glm::vec3(0.f), 0.4f);
+    g.state = MicroBehaviour::State::Graze;
+    g.stateT = 0.5f * g.grazeSeconds();
+    MicroBehaviour::FlockView w;
+    w.mates = 1;
+    w.toCentre = glm::vec2(3.f, 0.f);
+    w.mateWalking = true;
+    g.flockWith(w);
+    g.update(1.f / 60.f);
+    CHECK(g.state == MicroBehaviour::State::Walk);
+
+    // one bolts: the others run too, roughly the same way
+    MicroBehaviour h;
+    REQUIRE(h.configure("grazer 0.2 2 0.5 flock sheep"));
+    h.reset(glm::vec3(0.f), 0.9f);
+    MicroBehaviour::FlockView f;
+    f.mates = 1;
+    f.mateFleeing = true;
+    f.mateFleeYaw = 1.0f;
+    h.flockWith(f);
+    CHECK(h.fleeLeft > 2.f);
+    CHECK(std::abs(std::remainder(h.fleeYaw - 1.0f, 6.28318531f)) < 0.3f);
+}
+
+TEST_CASE("micro behaviour: a curious goat comes over to a quiet walker and stops short; a runner frightens it")
+{
+    using namespace vf::voxel;
+    MicroBehaviour b;
+    REQUIRE(b.configure("grazer 0.24 2.5 0.45 curious"));
+    CHECK(b.curious);
+    b.reset(glm::vec3(0.f), 2.2f);
+    b.command = MicroBehaviour::Command::Auto;
+    const glm::vec2 him(0.f, 5.f); // standing still, 5 m off
+    float closest = 1e9f;
+    for (int i = 0; i < 60 * 11; ++i) { // it stays interested 9-14 s
+        const glm::vec2 to = him - glm::vec2(b.offset.x, b.offset.z);
+        b.notice(to, false);
+        b.update(1.f / 60.f);
+        closest = std::min(closest, glm::length(to));
+    }
+    CHECK(closest < 2.2f);  // it came over
+    CHECK(closest > 1.2f);  // and stopped a little short
+    b.notice(him - glm::vec2(b.offset.x, b.offset.z), true);
+    CHECK(b.fleeLeft > 0.f); // a runner still frightens it
+    CHECK(!b.approaching);
 }
 
 TEST_CASE("micro behaviour: a fish swims a circle about its place, rising and sinking, tail beating")
@@ -970,4 +1219,204 @@ TEST_CASE("micro behaviour: far away, or told what to do, a grazer pays no heed"
     CHECK(far.grazeBlend() > 0.9f);
     CHECK(told.grazeBlend() == 1.0f);
     CHECK(glm::length(glm::vec2(told.offset.x, told.offset.z)) < 0.01f);
+}
+
+TEST_CASE("micro behaviour: a walking sheep's planted hooves stay put, on the ground, two or three at a time")
+{
+    // The reference's own check: follow each hoof in the WORLD while the gait
+    // says it is down. On the one-piece legs a planted hoof slid 0.19 m on
+    // average (0.71 m at worst) and rose 21 cm in its swing.
+    using namespace vf::voxel;
+    for (int mode = 0; mode < 2; ++mode) {
+        MicroBehaviour b;
+        REQUIRE(b.configure("grazer 0.18 2.5 0.5"));
+        b.rig = isleSheepRig();
+        b.pivot = glm::vec3(0.247f, 0.f, 0.577f);
+        b.reset(glm::vec3(0.f), 1.7f);
+        // a steady walk, then the animal's own walking, grazing and turning
+        b.command = mode == 0 ? MicroBehaviour::Command::Walk : MicroBehaviour::Command::Auto;
+        const int hoofs[4] = { 9, 10, 11, 12 };
+        glm::vec3 plant[4];
+        bool was[4] = {};
+        float slipSum = 0.f, offGround = 0.f, lift = 0.f;
+        int stanceFrames = 0, landings = 0, fewerThanTwo = 0;
+        const int frames = 30 * 60;
+        for (int fr = 0; fr < frames; ++fr) {
+            b.update(1.f / 60.f);
+            b.animateBones();
+            int down = 0;
+            for (int k = 0; k < 4; ++k) {
+                const size_t i = size_t(hoofs[k]);
+                const glm::vec3 p = b.toWorld(b.boneRot[i] * b.rig.bones[i].b + b.boneXform[i]);
+                const bool planted = b.feet[size_t(b.rig.bones[i].parent)].stance;
+                const float h = p.y - b.offset.y - 0.007f; // the rest hoof stands at 0.007
+                if (planted && !was[k]) {
+                    plant[k] = p;
+                    ++landings;
+                }
+                if (planted && fr > 0) {
+                    slipSum += glm::length(glm::vec2(p.x - plant[k].x, p.z - plant[k].z));
+                    offGround = std::max(offGround, std::abs(h));
+                    ++stanceFrames;
+                }
+                lift = std::max(lift, h);
+                down += planted;
+                was[k] = planted;
+            }
+            fewerThanTwo += down < 2;
+        }
+        INFO("mode " << mode);
+        CHECK(slipSum / float(stanceFrames) < 0.005f); // a few millimetres at most
+        CHECK(offGround < 0.01f); // (a hair, once, while it sets off)
+        CHECK(lift > 0.03f);  // the swinging hoof is picked up...
+        CHECK(lift < 0.10f);  // ...not hauled up to the belly
+        CHECK(fewerThanTwo == 0);
+        // the steps follow the way walked: a sheep at 0.18 m/s on a 0.5 m stride
+        // takes about 0.36 steps a second with each leg, not one or two
+        CHECK(float(landings) / 30.f / 4.f < 0.45f);
+    }
+}
+
+TEST_CASE("micro behaviour: a sheep walks in a horse's order - each hind hoof is followed by the front one on the same side")
+{
+    // Left hind, left front, right hind, right front. The beats were added to
+    // the clock instead of taken from it, which ran them backwards: after the
+    // left hind came the RIGHT front.
+    //
+    // Run twice: with the rig where it was derived, and PLACED in the world as
+    // the app places it. Placed with its centre left behind, every leg read as
+    // hind left (all four stepped together) and each foot stood 12 m from the
+    // middle, so the least turn raced the legs.
+    using namespace vf::voxel;
+    for (const glm::vec3 at : { glm::vec3(0.f), glm::vec3(4.75f, 2.4f, -10.58f) }) {
+    INFO("placed at " << at.x << " " << at.z);
+    MicroBehaviour b;
+    REQUIRE(b.configure("grazer 0.18 2.5 0.5"));
+    b.rig = isleSheepRig();
+    placeMicroRig(b.rig, at);
+    b.pivot = glm::vec3(0.247f, 0.f, 0.577f) + glm::vec3(at.x, 0.f, at.z);
+    b.reset(glm::vec3(0.f), 0.f);
+    b.command = MicroBehaviour::Command::Walk;
+    const glm::vec3 left = glm::cross(b.rig.up, b.rig.forward);
+    // hind-left 0, front-left 1, hind-right 2, front-right 3
+    std::vector<std::pair<size_t, int>> legs;
+    for (size_t i = 0; i < b.rig.bones.size(); ++i)
+        if (b.rig.bones[i].role == BoneRole::Leg) {
+            const glm::vec3 d = b.rig.bones[i].a - b.rig.center;
+            legs.push_back({ i, (glm::dot(d, left) > 0.f ? 0 : 2) + (glm::dot(d, b.rig.forward) > 0.f ? 1 : 0) });
+        }
+    REQUIRE(legs.size() == 4);
+    bool was[4] = { true, true, true, true };
+    std::vector<int> landings;
+    for (int fr = 0; fr < 20 * 60; ++fr) {
+        b.update(1.f / 60.f);
+        b.animateBones();
+        for (size_t k = 0; k < 4; ++k) {
+            const bool down = b.feet[legs[k].first].stance;
+            if (down && !was[k] && fr > 5 * 60)
+                landings.push_back(legs[k].second);
+            was[k] = down;
+        }
+    }
+    REQUIRE(landings.size() >= 12);
+    int outOfOrder = 0;
+    for (size_t k = 1; k < landings.size(); ++k)
+        outOfOrder += landings[k] != (landings[k - 1] + 1) % 4;
+    CHECK(outOfOrder == 0);
+    CHECK(b.footArm < 0.6f); // a sheep's hoof is a hand's breadth or two from its middle
+    }
+}
+
+TEST_CASE("glb mesh: the isle sheep loads with its colours and walks on its own joints")
+{
+    using namespace vf::voxel;
+    GlbModel model;
+    std::string err;
+    REQUIRE_MESSAGE(loadGlb(std::string(VOXELFORGE_ASSET_DIR) +
+                                "/../scenery/LighthouseIsle/micro/isle_sheep_1.glb",
+                            model, err),
+                    err);
+    CHECK(model.joints.size() == 14);
+    CHECK(model.materials.size() == 6);
+    CHECK(model.indices.size() / 3 == 29064);
+
+    GlbActor actor;
+    REQUIRE_MESSAGE(makeGlbActor(model, 0.7f, actor, err), err);
+    CHECK(glm::length(actor.model.lo) < 1e-6f);
+    CHECK(actor.model.hi.z > actor.model.hi.x); // longer than wide: it faces +Z
+    const MicroRig& rig = actor.rig;
+    CHECK(rig.legCount == 4);
+    int lowers = 0, necks = 0;
+    float headZ = 0.f, tailZ = 0.f;
+    for (const MicroBone& b : rig.bones) {
+        lowers += b.role == BoneRole::LowerLeg;
+        necks += b.role == BoneRole::Neck;
+        if (b.role == BoneRole::Head)
+            headZ = b.b.z;
+        if (b.role == BoneRole::Tail)
+            tailZ = b.b.z;
+        if (b.role == BoneRole::LowerLeg)
+            CHECK(b.b.y < 0.03f); // the hoof stands on the ground
+    }
+    CHECK(lowers == 4);
+    CHECK(necks == 1);
+    CHECK(headZ > tailZ);
+    CHECK(validateRig(rig).empty());
+
+    // and it walks like the isle's other animals, wherever it is put
+    MicroBehaviour b;
+    REQUIRE(b.configure("grazer 0.18 2.5 0.5"));
+    b.rig = rig;
+    const glm::vec3 at(4.75f, 2.4f, -10.58f);
+    placeMicroRig(b.rig, at);
+    b.pivot = glm::vec3(rig.center.x + at.x, 0.f, rig.center.z + at.z);
+    b.reset(glm::vec3(0.f), 0.f);
+    b.command = MicroBehaviour::Command::Walk;
+    // follow every hoof in the world for as long as the gait says it is down
+    std::vector<size_t> hooves;
+    for (size_t i = 0; i < b.rig.bones.size(); ++i)
+        if (b.rig.bones[i].role == BoneRole::LowerLeg)
+            hooves.push_back(i);
+    REQUIRE(hooves.size() == 4);
+    glm::vec3 plant[4];
+    bool was[4] = {};
+    float slip = 0.f, worst = 0.f, lift = 0.f;
+    int stance = 0, fewerThanTwo = 0, over1cm = 0;
+    for (int fr = 0; fr < 30 * 60; ++fr) {
+        b.update(1.f / 60.f);
+        b.animateBones();
+        int down = 0;
+        for (int k = 0; k < 4; ++k) {
+            const size_t i = hooves[size_t(k)];
+            const glm::vec3 hoof = b.toWorld(b.boneRot[i] * b.rig.bones[i].b + b.boneXform[i]);
+            const bool planted = b.feet[size_t(b.rig.bones[i].parent)].stance;
+            if (planted && !was[k])
+                plant[k] = hoof;
+            if (planted && fr > 5 * 60) {
+                const float d = glm::length(glm::vec2(hoof.x - plant[k].x, hoof.z - plant[k].z));
+                slip += d;
+                worst = std::max(worst, d);
+                over1cm += d > 0.01f;
+                ++stance;
+            }
+            if (fr > 5 * 60)
+                lift = std::max(lift, hoof.y - b.offset.y - b.rig.bones[i].b.y);
+            down += planted;
+            was[k] = planted;
+        }
+        fewerThanTwo += fr > 5 * 60 && down < 2;
+    }
+    MESSAGE("glb sheep: slip mean " << 1000.f * slip / float(stance) << " mm, worst "
+            << 1000.f * worst << " mm, over 1 cm in " << 100.f * float(over1cm) / float(stance)
+            << " % of stance, hoof lift " << 100.f * lift << " cm");
+    CHECK(slip / float(stance) < 0.005f);
+    CHECK(fewerThanTwo == 0);
+    CHECK(lift < 0.12f);
+    CHECK(b.footArm < 0.6f);
+    const std::vector<GlbGpuVertex> verts = glbGpuVertices(actor, at);
+    REQUIRE(verts.size() == actor.model.verts.size());
+    int unskinned = 0;
+    for (const GlbGpuVertex& v : verts)
+        unskinned += v.weight[0] == 0;
+    CHECK(unskinned == 0);
 }

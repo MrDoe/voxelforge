@@ -77,7 +77,10 @@ void main()
     const float len = max(rootLen.w, 1e-4);
     const float wid = max(dirWidth.w, 1e-4);
     const vec3 n = nrmAlpha.xyz;
-    const int bone = int(shade.w);
+    // shade.w <= -2: a card on a glTF mesh, rigid on bone -2 - shade.w (the
+    // mesh is skinned by its file's weights, not by the kernel below)
+    const bool rigid = shade.w < -1.5;
+    const int bone = rigid ? -2 - int(shade.w) : int(shade.w);
 
     // THE COAT'S WEIGHTS, evaluated ONCE at the card's ROOT: the ribbon's
     // width axis is perpendicular to `dir` in the card's own frame, so all
@@ -85,7 +88,7 @@ void main()
     int bi[MICRO_MAX_INFLUENCES];
     float bw[MICRO_MAX_INFLUENCES];
     int dom;
-    int nb = furBoneWeights(w, root, bi, bw, dom);
+    int nb = rigid ? 0 : furBoneWeights(w, root, bi, bw, dom);
     if (nb == 0 && bone >= 0) {
         // No rig: fall back to the side-car's per-card bone.
         bi[0] = bone; bw[0] = 1.0; nb = 1;
@@ -149,7 +152,7 @@ void main()
     int vbi[MICRO_MAX_INFLUENCES];
     float vbw[MICRO_MAX_INFLUENCES];
     int vdom;
-    int vnb = furBoneWeights(w, rest, vbi, vbw, vdom);
+    int vnb = rigid ? 0 : furBoneWeights(w, rest, vbi, vbw, vdom);
     if (vnb == 0 && bone >= 0) {
         vbi[0] = bone; vbw[0] = 1.0; vnb = 1;
     }
@@ -164,7 +167,7 @@ void main()
     vB = vec4(shade.y, shade.z, curl.x, curl.y);
     vCurlPhase = curl.z;
     vTint = tint.rgb;
-    vBone = bone;
+    vBone = rigid ? -2 - bone : bone;
     vWorld = w;
     // A per-card tone offset. Every card is a CLUMP, not a clone: real
     // fleece varies from tuft to tuft, and without it the coat reads as one

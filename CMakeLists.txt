@@ -60,6 +60,16 @@ FetchContent_Declare(meshoptimizer GIT_REPOSITORY https://github.com/zeux/meshop
                      GIT_TAG v1.3 GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(meshoptimizer)
 
+# ---- cgltf (binary glTF models, drawn as meshes) -----------------------------
+FetchContent_Declare(cgltf GIT_REPOSITORY https://github.com/jkuhlmann/cgltf.git
+                     GIT_TAG v1.15 GIT_SHALLOW TRUE)
+FetchContent_GetProperties(cgltf)
+if(NOT cgltf_POPULATED)
+    FetchContent_Populate(cgltf)
+    add_library(vf_cgltf INTERFACE)
+    target_include_directories(vf_cgltf SYSTEM INTERFACE ${cgltf_SOURCE_DIR})
+endif()
+
 FetchContent_Declare(miniaudio GIT_REPOSITORY https://github.com/mackron/miniaudio.git
                      GIT_TAG 0.11.21 GIT_SHALLOW TRUE)
 FetchContent_GetProperties(miniaudio)
@@ -127,6 +137,7 @@ add_library(vf_core STATIC src/core/camera.cpp
                           src/voxel/micro_clip.cpp
                           src/voxel/micro_mesh.cpp
                           src/voxel/mesh_lod.cpp
+                          src/voxel/glb_mesh.cpp
                           src/voxel/fur_cards.cpp
                           src/voxel/grass_cards.cpp
                           src/voxel/heightmap.cpp src/voxel/worldfile.cpp
@@ -138,6 +149,7 @@ target_include_directories(vf_core PUBLIC src PRIVATE ${CMAKE_CURRENT_SOURCE_DIR
 target_compile_definitions(vf_core PUBLIC
     VOXELFORGE_ASSET_DIR="${VF_ASSET_PATH}")
 target_link_libraries(vf_core PUBLIC vf_glm spdlog::spdlog vf_platform)
+target_link_libraries(vf_core PRIVATE vf_cgltf)
 target_link_libraries(vf_core PRIVATE meshoptimizer)
 
 # ---- game logic (pure: no Vulkan, no window; unit-tested directly) -------------
@@ -284,6 +296,8 @@ set(VF_SHADER_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/svo_raymarch.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/micro_overlay.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/micro_mesh.vert
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/micro_mesh.frag
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/glb_mesh.vert
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/glb_mesh.frag
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/fur.vert
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/fur.frag
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/fur_composite.comp

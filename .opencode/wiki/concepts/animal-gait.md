@@ -2,7 +2,7 @@
 title: Animal gait — planted feet, a lateral-sequence walk, turning, grazing, and the embedded recovery
 tags: [micro-voxel, animation, gait, behaviour, collision, turning, grazing]
 sourceRefs: [src/voxel/micro_behaviour.cpp, src/voxel/micro_behaviour.hpp, src/app/world/micro_objects.cpp, src/app/world/collision.cpp, src/app/frame/run_startup.cpp, tests/test_micro.cpp]
-lastReviewed: 2026-12-04
+lastReviewed: 2026-12-08
 ---
 
 # Animal gait — planted feet, a lateral-sequence walk, turning, grazing, and the embedded recovery
@@ -19,9 +19,27 @@ A walk is four distinct hoof beats, a quarter cycle apart — left-hind,
 left-front, right-hind, right-front (camelid walking; Pfau et al. 2011). The
 beat is read from each leg's own geometry: its end of the body
 (`dot(bone.a, rig.forward)` vs the rig centre) and its side
-(`dot(bone.a - centre, side)`). The old code paired same-side legs (a pace) and
-the comment claimed a lateral sequence; the geometry and the code now agree,
-and three feet are down at any time.
+(`dot(bone.a - centre, side)`). Two or three feet are down at any time.
+
+**A beat is SUBTRACTED from the clock** (`u = gait/2pi - beat`): a hoof lands
+when its `u` wraps to 0, so a beat added to the clock lands EARLIER, not later.
+Added, the code ran the order backwards (left-hind, RIGHT-front, right-hind,
+LEFT-front, a diagonal sequence) while the comment named the lateral one, and
+no test looked at the order (fixed 2026-12-08, the user saw it). The test
+"walks in a horse's order" records the landings. The trot beat of the front
+right is 1 rather than 0, so easing into a trot shifts each front leg a quarter
+cycle.
+
+## The rig must be PLACED whole (`placeMicroRig`)
+
+The app moves a derived rig to where its object stands. Until 2026-12-08 it
+moved the bone segments and left `rig.center` in the object's own frame. The
+gait tells front/hind and left/right by comparing hips with the centre, so
+every leg of an isle sheep read as hind-left: **all four stepped together**.
+`footArm` came out at 11.7 m instead of 0.26 m, so any turn raced the legs
+(about 30x too fast). Both were reported by the user more than once; the tests
+used unplaced rigs and passed. Test gait rules on a rig placed far from the
+origin, and check in the running game.
 
 ## The stance hoof PLANTS
 
@@ -46,6 +64,70 @@ not change with speed.
 A rigid leg cannot shorten, so the hoof necessarily arcs; the App's ground
 clamp follows the lowest posed AABB corner ([[collision]]). The stance match is
 what removes the ice-skating; it does not pretend to be a knee.
+
+## Planted feet are LOCKED; the leg reaches them (2026-12-08)
+
+Measured on the isle sheep rig before this (straight walk, 60 s): a "planted"
+hoof slid 0.19 m on average (0.71 m at worst), rose 21 cm in its swing, and
+often only one foot was down. Three causes: the leg bone ran corner to corner
+of the leg's bounding box (12 cm slanted back, up to 10 cm out), the stance
+sweep about the hip lifted the hoof `L(1-cos A)` and could not plant it, and a
+per-leg turn phase (`yawTotal * arm`) cycled one side's legs fast and the other
+side's backwards on every wander curve.
+
+Now (after animated-asset-skill's rules: an explicit foot path, a two-joint
+reach, a numeric plant check):
+
+- **The rig** splits each leg at the knee (front, 50 % down) or hock (hind,
+  42 %) into `Leg` + `LowerLeg`, appended after every other bone (clip ids
+  keep their meaning), and the leg runs down the cluster's MIDDLE (cache v7).
+- **`MicroBehaviour::legIK`** poses a two-part leg by reaching its hoof:
+  abduction about the forward axis, then law of cosines in the leg's plane;
+  the front knee points forward, the hind hock back. Targets are put into the
+  spine's frame, so a grazing bow keeps the hind feet down.
+- **A planted hoof is locked in the WORLD** (`Foot::at`, on the ground at
+  `F.y + offset.y`) until its phase lifts it; the swing goes from where it
+  lifted to `home + dir * (still + half)`, `half` = half the way its own spot
+  travels in a stance (`Foot::cycle`, measured from the spot's motion and the
+  gait advance, so the outside of a turn takes longer steps). A landing foot
+  keeps the spot its swing reached; a new foot stands under its hip.
+- **The body sinks** (`gaitBob`) as far as the planted feet need (`footDrop`,
+  planned for where each foot will be at the end of its stance and where a
+  swinging one will land, from the hip's bowed height, with the solver's own
+  reach `kReach` = 99.5 %), set before the feet are posed in the same frame.
+- **Out of reach** by a few mm the target is drawn towards the hip (the hoof
+  hovers a hair, it does not slide); more than 1 cm (a teleport, a stride
+  change) the spot is moved once to the edge of the reach.
+- **One gait clock**: `gait += way / strideEff`, `way = hypot(body step,
+  |yaw| * footArm)`, `strideEff` from 0.35 x stride (turning on the spot:
+  short quick steps) to the walking stride. `clockIdle` (eased) brings a foot
+  caught in the air down at its spot when the clock stops.
+- **Turning**: every wanted yaw rate is capped at `maxTurn`; the wander bends
+  the path in curves of `pace / 2.5` rad/s (a few metres), a pull at most
+  `pace / 0.8`; grazing, the wander is a fifth (it stands and eats).
+- A pinned pose (`VF_TEST_BEHAVIOUR_FREEZE`) has no history: `footLock` is
+  off and the analytic stride is used.
+
+Measured after (tests/test_micro.cpp "planted hooves stay put", 30 s each):
+straight walk 0.1 mm mean slip, roaming 2-3 mm; planted hoof within 1 cm of
+the ground (8 mm once while setting off, otherwise < 1 mm); two or three feet
+always down; 0.35 steps/s per leg at 0.18 m/s (was 0.73 on curves).
+
+## Grazing shuffles, flocks, curiosity
+
+- A grazer shuffles on every ~6.5 s (1.4 s of slow steps at 0.35 x speed, head
+  down, at 0.6 x the stride).
+- `grazer ... flock NAME`: `App::updateMicroBehaviours` fills a `FlockView`
+  per animal from last frame's poses (mates within 25 m). The wander circles
+  the mates' middle (keep distance 1.2 + 0.6 per mate) with the home only as a
+  long leash (2.5 x radius); a mate under 1 m gets room; a grazer that has
+  eaten 35 % of its time follows a mate that walks off; one left behind keeps
+  walking. A fright spreads only while the mate's `fleeLeft > 2.4` (its first
+  moments), so it cannot echo back and forth.
+- `grazer ... curious` (the goats): a quiet player within 7 m is interesting
+  for 9-14 s; the animal walks over at 1.6 x speed, stops at 1.5 m and
+  watches, then is bored for 30-50 s. Running at it still frightens it.
+- Fleeing is 5 x speed at a trot (diagonal pairs, 48 % duty, strides 1.6 x).
 
 ## Turning is a step, a bank and a head lead
 

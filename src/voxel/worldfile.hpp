@@ -145,6 +145,9 @@ struct WorldLayer {
     // and the rig's Y-up bone segments agree. A key `parseWorldLayer` reads
     // MUST also be emitted by `writeManifest`, or one app run erases it.
     std::string meshUp;
+    // A glTF layer's coat: the NAME of the model's material that grows fur
+    // cards, in that surface's own colour. Empty = no fur.
+    std::string fur;
 };
 
 bool loadManifest(const std::string& path, std::vector<WorldLayer>& out);

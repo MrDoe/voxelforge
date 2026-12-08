@@ -139,12 +139,12 @@ void PostPass::setExposureBuffer(VkBuffer buf)
 }
 
 void PostPass::record(VkCommandBuffer cmd, const RaymarchPush& push,
-                      float skyHdrGain) const
+                      float skyHdrGain, glm::vec2 studioFloor) const
 {
     static_assert(sizeof(PC) == sizeof(RaymarchPush) + 16);
     PC pcData;
     pcData.base = push;
-    pcData.skyGain = glm::vec4(skyHdrGain, 0.f, 0.f, 0.f);
+    pcData.skyGain = glm::vec4(skyHdrGain, studioFloor.x, studioFloor.y, 0.f);
     if (m_selection.mapped) {
         glm::vec4 feeds[8] = { m_selFeed, m_hovFeed, m_depthHit, m_depthFar,
                                m_depthNear, m_depthTint, m_boxLo, m_boxHi };

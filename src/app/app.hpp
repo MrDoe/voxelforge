@@ -81,6 +81,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <functional>
+#include <deque>
 #include <map>
 #include <memory>
 #include <string>
@@ -162,6 +163,7 @@ private:
     // stays a thin dispatcher and every section reads on its own.
     void drawSidebar();
     void drawTimeline();
+    void drawFootfalls(); // the dock while the gait drives
     void drawPanelEdit();
     void drawPanelWorld();
     void drawPanelRender();
@@ -451,7 +453,21 @@ private:
         int selectedBone = 0;
         int selectedClip = 0;
         bool showGrid = true;
-        bool showSkeleton = true;
+        bool showSkeleton = false;
+        // ---- the STAGE ---------------------------------------------------
+        bool showFloor = true;   // a chequered floor under the hooves
+        // what the gait is told to do while no clip plays
+        enum class Drive { Auto, Stand, Walk, Graze, Run };
+        Drive drive = Drive::Walk;
+        bool frozen = false;     // time stands still
+        int stepFrames = 0;      // ... except for this many frames
+        float rate = 1.f;        // slow motion / fast forward
+        // THE FOOTFALL RECORD: which hooves are down, over the last seconds.
+        // Bit 0 hind left, 1 front left, 2 hind right, 3 front right - a
+        // horse's walking order, so a walk draws as a staircase.
+        struct Footfall { float t; uint8_t down; };
+        std::deque<Footfall> footfalls;
+        float footClock = 0.f;
         glm::vec3 camOffset { 0.f };
         glm::vec3 lastCenter { 0.f };
         bool camOffsetSet = false;
@@ -488,6 +504,15 @@ private:
     // shipped manifest, not the animal the user asked for.
     int studioTarget() const { return m_studio.targetIndex; }
     // The behaviour of the target (nullptr when there is no target).
+    // The studio's clock and orders: scales `dt`, tells the target what to do.
+    float studioStep(float dt);
+    // After the update: note which hooves are down.
+    void studioRecordFootfalls(float dt);
+    // The height the floor is drawn at: under the target's hooves.
+    float studioFloorY();
+    // Look at the target from `dir` (target's own frame: +z ahead, +x its left).
+    void studioLookFrom(glm::vec3 dir);
+    void studioSetTarget(const std::string& layerFile);
     vf::voxel::MicroBehaviour* studioBehaviour();
     // The clip set of the target (nullptr when there is no target).
     std::vector<std::unique_ptr<vf::voxel::MicroClip>>* studioClips();
@@ -563,6 +588,13 @@ private:
     // The field each fur object was grown from, so the coat can be REBUILT
     // (the parameters changed) without re-reading the layers.
     std::vector<int> m_furSourceField;
+    // The glTF actors that wear a coat, by micro field index: their cards grow
+    // from the MESH, not from the field (which is only their game volume).
+    struct GlbCoat {
+        std::shared_ptr<const vf::voxel::GlbActor> actor;
+        std::string material;
+    };
+    std::map<int, GlbCoat> m_glbCoats;
     // The FUR COAT's look. The sliders live in the sidebar's Rendering
     // section; the per-material switch lives in Textures, because a coat is a
     // property of the MATERIAL, not of the object.
@@ -613,6 +645,9 @@ private:
     int growFurCards(const vf::voxel::MicroField& field, glm::vec3 worldOffset,
                      const vf::voxel::MicroRig& rig,
                      std::function<int(glm::vec3)> boneFn = nullptr);
+    // The same for the glTF actor of micro field `index`, standing at `offset`.
+    int growGlbFur(int index, glm::vec3 offset);
+    vf::voxel::FurParams furParams() const;
     // Sun: m_sunDir is the single source of truth for where the sun is (it
     // rides the per-frame push constant), so every control that moves the sun
     // funnels through setSunAngles and nothing keeps parallel angle floats.

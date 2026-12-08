@@ -2,6 +2,7 @@
 #include "render/micro_svo_pass.hpp"
 #include <bit>
 #include <core/paths.hpp>
+#include "voxel/micro_rig.hpp"
 #include "render/svo_pass.hpp"
 #include "voxel/parallel_for.hpp"
 #include "voxel/world.hpp"
@@ -98,13 +99,14 @@ struct alignas(16) MicroWorldRow {
     // SEGMENT and JOINT never change, and the gait rewrites only their
     // rotations.
     float bones[4];
-    // 12 slots, not 8: a quadruped rig is already 7 bones (spine, 4 legs,
-    // tail, head) and the neck is a CHAIN of three, so 8 would silently drop
-    // the head - and every bone index above the cut, including the parents
-    // the shader composes, would name the wrong bone.
-    MicroBoneRow bone[12];
+    // 16 slots: a quadruped rig is spine, 4 legs, a neck CHAIN of three
+    // links, the tail and a lower leg (knee or hock) per leg = 13 bones. A
+    // short table silently drops the bones above the cut - and every bone
+    // index above it, including the parents the shader composes, would name
+    // the wrong bone.
+    MicroBoneRow bone[vf::voxel::kMicroMaxInfluences];
 };
-static_assert(sizeof(MicroWorldRow) == 1392, "std140 slot size");
+static_assert(sizeof(MicroWorldRow) == 1776, "std140 slot size");
 
 } // namespace
 
@@ -165,6 +167,7 @@ void MicroSvoPass::bindMicroBuffers()
 
 bool MicroSvoPass::setMicroWorlds(const std::vector<voxel::MicroWorld>& worlds)
 {
+    m_glbWorlds.clear(); // world indices are about to change
     m_worldCount = 0;
     // The world list is being rebuilt, so every mesh flag dies with it: the
     // app uploads the meshes again after this call, and a world that no longer
@@ -201,7 +204,7 @@ bool MicroSvoPass::setMicroWorlds(const std::vector<voxel::MicroWorld>& worlds)
     rows.reserve(n);
     for (size_t w = 0; w < n; ++w) {
         const voxel::MicroWorld& s = worlds[w];
-        if (s.chunkGrid.empty())
+        if (s.chunkGrid.empty() && !s.meshOnly)
             continue;
         MicroWorldRow row {};
         row.geo[0] = s.voxel;
@@ -230,7 +233,11 @@ bool MicroSvoPass::setMicroWorlds(const std::vector<voxel::MicroWorld>& worlds)
         // Every world starts TRACED. setMesh() flips this to 1 for the ones
         // whose geometry is a posed mesh; a reload re-runs this loop, so a
         // layer that lost its mesh goes back to the tracer.
-        row.hi[3] = 0.0f;
+        // A mesh-only world is raster-owned from the start, and gridN 0 tells
+        // every field lookup that there is nothing to read.
+        row.hi[3] = s.meshOnly ? 1.0f : 0.0f;
+        if (s.meshOnly)
+            row.geo[1] = 0.0f;
         row.preview[3] = 0.0f; // no live preview until one is set
         // The bones: their segments and joints (static) and the identity
         // rotation, which the gait then drives.
@@ -308,7 +315,8 @@ bool MicroSvoPass::setMicroWorlds(const std::vector<voxel::MicroWorld>& worlds)
         // the finest voxel size, which the shader needs at every pixel
         float finest = 1e30f;
         for (const MicroWorldRow& r : rows)
-            finest = std::min(finest, r.geo[0]);
+            if (r.geo[1] > 0.0f) // a glTF mesh has no voxels
+                finest = std::min(finest, r.geo[0]);
         std::memcpy(count + 1, &finest, sizeof(finest));
     }
 
@@ -436,6 +444,35 @@ size_t MicroSvoPass::gpuBytes() const
     return m_grid.bytes + m_childBase.bytes + m_payload.bytes + m_handles.bytes +
            m_bricks.bytes + m_chunkInfo.bytes + m_field.bytes + m_meshVertsBuf.bytes +
            m_meshIndexBuf.bytes;
+}
+
+void MicroSvoPass::setGlbMeshes(const std::vector<GlbUpload>& meshes)
+{
+    m_glbWorlds.clear();
+    if (!m_ctx)
+        return;
+    std::vector<voxel::GlbGpuVertex> verts;
+    std::vector<uint32_t> indices;
+    for (const GlbUpload& g : meshes) {
+        if (g.world >= size_t(m_worldCount) || g.verts.empty() || g.indices.empty())
+            continue;
+        m_glbWorlds.push_back({ uint32_t(g.world), uint32_t(verts.size()),
+                                uint32_t(indices.size()), uint32_t(g.indices.size()) });
+        verts.insert(verts.end(), g.verts.begin(), g.verts.end());
+        indices.insert(indices.end(), g.indices.begin(), g.indices.end());
+    }
+    if (m_glbWorlds.empty())
+        return;
+    if (!uploadSsbo(m_glbVertsBuf, verts.data(), verts.size() * sizeof(voxel::GlbGpuVertex),
+                    VK_BUFFER_USAGE_VERTEX_BUFFER_BIT) ||
+        !uploadSsbo(m_glbIndexBuf, indices.data(), indices.size() * sizeof(uint32_t),
+                    VK_BUFFER_USAGE_INDEX_BUFFER_BIT)) {
+        spdlog::error("micro: failed to upload the glTF meshes");
+        m_glbWorlds.clear();
+        return;
+    }
+    spdlog::info("micro: {} glTF mesh(es), {} vertices, {} triangles", m_glbWorlds.size(),
+                 verts.size(), indices.size() / 3);
 }
 
 void MicroSvoPass::setMeshes(
@@ -774,6 +811,47 @@ bool MicroSvoPass::init(const Context& ctx)
             dev, m_ctx->pipelineCache(), 1, &gpd, nullptr, &m_meshDepthPipeline);
         vkDestroyShaderModule(dev, vs, nullptr);
         vkDestroyShaderModule(dev, fs, nullptr);
+
+        // The glTF meshes: the same state, their own shaders and a real vertex
+        // buffer (voxel::GlbGpuVertex).
+        VkShaderModule gvs = VK_NULL_HANDLE, gfs = VK_NULL_HANDLE;
+        if (makeModule("glb_mesh.vert.spv", &gvs) && makeModule("glb_mesh.frag.spv", &gfs)) {
+            const VkVertexInputBindingDescription binding {
+                0, sizeof(voxel::GlbGpuVertex), VK_VERTEX_INPUT_RATE_VERTEX
+            };
+            const VkVertexInputAttributeDescription attrs[5] = {
+                { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(voxel::GlbGpuVertex, pos) },
+                { 1, 0, VK_FORMAT_R8G8B8A8_SNORM, offsetof(voxel::GlbGpuVertex, normal) },
+                { 2, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(voxel::GlbGpuVertex, color) },
+                { 3, 0, VK_FORMAT_R8G8B8A8_UINT, offsetof(voxel::GlbGpuVertex, bone) },
+                { 4, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(voxel::GlbGpuVertex, weight) },
+            };
+            VkPipelineVertexInputStateCreateInfo gvi = vi;
+            gvi.vertexBindingDescriptionCount = 1;
+            gvi.pVertexBindingDescriptions = &binding;
+            gvi.vertexAttributeDescriptionCount = 5;
+            gvi.pVertexAttributeDescriptions = attrs;
+            VkPipelineShaderStageCreateInfo gstages[2] = { stages[0], stages[1] };
+            gstages[0].module = gvs;
+            gstages[1].module = gfs;
+            VkGraphicsPipelineCreateInfo shaded = gpi;
+            shaded.pStages = gstages;
+            shaded.pVertexInputState = &gvi;
+            VkGraphicsPipelineCreateInfo prepass = gpd;
+            prepass.pStages = gstages;
+            prepass.pVertexInputState = &gvi;
+            if (vkCreateGraphicsPipelines(dev, m_ctx->pipelineCache(), 1, &shaded, nullptr,
+                                          &m_glbPipeline) != VK_SUCCESS ||
+                vkCreateGraphicsPipelines(dev, m_ctx->pipelineCache(), 1, &prepass, nullptr,
+                                          &m_glbDepthPipeline) != VK_SUCCESS)
+                spdlog::error("micro: glTF mesh pipeline failed - glTF models are not drawn");
+        } else {
+            spdlog::error("micro: glTF mesh shader load failed - glTF models are not drawn");
+        }
+        if (gvs)
+            vkDestroyShaderModule(dev, gvs, nullptr);
+        if (gfs)
+            vkDestroyShaderModule(dev, gfs, nullptr);
         if (mr != VK_SUCCESS || dr != VK_SUCCESS) {
             // Not fatal: without the raster path every micro world is drawn
             // from its traced field (meshAvailable() reports it).
@@ -1063,6 +1141,7 @@ void MicroSvoPass::record(VkCommandBuffer cmd, const RaymarchPush& push,
         voxel::MeshLevel level;
     };
     std::vector<MeshDraw> meshDraws;
+    std::vector<GlbWorld> glbDraws;
     {
         const float tanHalf = push.a.x;
         const float aspect = push.a.y;
@@ -1122,6 +1201,15 @@ void MicroSvoPass::record(VkCommandBuffer cmd, const RaymarchPush& push,
             // with the level its distance calls for. Whether it shows is still
             // decided below: the pass runs only if some micro world is within
             // the horizon below, and draws inside the rectangle of those worlds.
+            for (const GlbWorld& g : m_glbWorlds)
+                if (g.world == uint32_t(i)) {
+                    const float sx = tanHalf * aspect, sy = tanHalf;
+                    const float x = std::fabs(glm::dot(d, glm::vec3(push.camRight)));
+                    const float y = std::fabs(glm::dot(d, glm::vec3(push.camUp)));
+                    if (x - sx * zc <= radius * std::sqrt(1.0f + sx * sx) &&
+                        y - sy * zc <= radius * std::sqrt(1.0f + sy * sy))
+                        glbDraws.push_back(g);
+                }
             if (size_t(i) < m_meshWorlds.size() &&
                 !m_meshWorlds[size_t(i)].lods.levels.empty()) {
                 const float sx = tanHalf * aspect, sy = tanHalf;
@@ -1258,8 +1346,10 @@ void MicroSvoPass::record(VkCommandBuffer cmd, const RaymarchPush& push,
                      m_meshSceneExtent.width, m_meshSceneExtent.height,
                      uint32_t(push.a.z), uint32_t(push.a.w));
     }
-    if (!meshDraws.empty() && m_meshPipeline != VK_NULL_HANDLE &&
-        m_meshIndexBuf.buf != VK_NULL_HANDLE &&
+    if (m_glbPipeline == VK_NULL_HANDLE || m_glbDepthPipeline == VK_NULL_HANDLE)
+        glbDraws.clear();
+    if ((!meshDraws.empty() || !glbDraws.empty()) && m_meshPipeline != VK_NULL_HANDLE &&
+        (meshDraws.empty() || m_meshIndexBuf.buf != VK_NULL_HANDLE) &&
         ensureMeshDepth(meshSlot, uint32_t(push.a.z), uint32_t(push.a.w)) &&
         meshDepth.img && m_meshScene.img &&
         m_meshDepthExtent[meshSlot].width == uint32_t(push.a.z) &&
@@ -1367,8 +1457,26 @@ void MicroSvoPass::record(VkCommandBuffer cmd, const RaymarchPush& push,
         // names the world (the fragment stage needs it for the field lookups).
         // The depth attachment orders the objects, so the order they are drawn
         // in does not change the result.
-        vkCmdBindIndexBuffer(cmd, m_meshIndexBuf.buf, 0, VK_INDEX_TYPE_UINT32);
+        auto drawGlbWorlds = [&](VkPipeline pipe) {
+            if (glbDraws.empty())
+                return;
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout,
+                                    0, 1, &m_set, 0, nullptr);
+            const VkDeviceSize zero = 0;
+            vkCmdBindVertexBuffers(cmd, 0, 1, &m_glbVertsBuf.buf, &zero);
+            vkCmdBindIndexBuffer(cmd, m_glbIndexBuf.buf, 0, VK_INDEX_TYPE_UINT32);
+            for (const GlbWorld& g : glbDraws) {
+                RaymarchPush mp = push;
+                mp.b.z = float(g.world);
+                vkCmdPushConstants(cmd, m_layout, kSharedPushStages, 0, sizeof(mp), &mp);
+                vkCmdDrawIndexed(cmd, g.indexCount, 1, g.indexBase, int32_t(g.vertexBase), 0);
+            }
+        };
         auto drawMeshWorlds = [&](VkPipeline pipe) {
+            if (meshDraws.empty())
+                return;
+            vkCmdBindIndexBuffer(cmd, m_meshIndexBuf.buf, 0, VK_INDEX_TYPE_UINT32);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout,
                                     0, 1, &m_set, 0, nullptr);
@@ -1396,6 +1504,7 @@ void MicroSvoPass::record(VkCommandBuffer cmd, const RaymarchPush& push,
         // outcome is the nearest depth per pixel, which the rasterizer
         // resolves by comparison, not by arrival order.
         drawMeshWorlds(m_meshDepthPipeline);
+        drawGlbWorlds(m_glbDepthPipeline);
         // No barrier between the two draws: depth tests and writes of one
         // rendering happen in the order the draws were recorded.
         // SHADED pass, EQUAL against the prepass depth: only the fragment that
@@ -1403,6 +1512,7 @@ void MicroSvoPass::record(VkCommandBuffer cmd, const RaymarchPush& push,
         // frame is deterministic even though `imageStore` is not gated by a
         // late depth test.
         drawMeshWorlds(m_meshPipeline);
+        drawGlbWorlds(m_glbPipeline);
         vkCmdEndRendering(cmd);
 
         // The FRAGMENT stage wrote the G-buffer, and the caller's next barrier
@@ -1437,6 +1547,9 @@ void MicroSvoPass::destroy()
     destroySsbo(m_field);
     destroySsbo(m_meshVertsBuf);
     destroySsbo(m_meshIndexBuf);
+    destroySsbo(m_glbVertsBuf);
+    destroySsbo(m_glbIndexBuf);
+    m_glbWorlds.clear();
     if (m_irrSampler)
         vkDestroySampler(dev, m_irrSampler, nullptr);
     if (m_pipeline)
@@ -1445,6 +1558,10 @@ void MicroSvoPass::destroy()
         vkDestroyPipeline(dev, m_meshPipeline, nullptr);
     if (m_meshDepthPipeline)
         vkDestroyPipeline(dev, m_meshDepthPipeline, nullptr);
+    if (m_glbPipeline)
+        vkDestroyPipeline(dev, m_glbPipeline, nullptr);
+    if (m_glbDepthPipeline)
+        vkDestroyPipeline(dev, m_glbDepthPipeline, nullptr);
     for (int s = 0; s < kMeshSlots; ++s) {
         destroyImage3D(*m_ctx, m_meshDepth[s]);
         m_meshDepthExtent[s] = { 0, 0 };
@@ -1456,6 +1573,8 @@ void MicroSvoPass::destroy()
     m_meshWorldCount = 0;
     m_meshPipeline = VK_NULL_HANDLE;
     m_meshDepthPipeline = VK_NULL_HANDLE;
+    m_glbPipeline = VK_NULL_HANDLE;
+    m_glbDepthPipeline = VK_NULL_HANDLE;
     if (m_layout)
         vkDestroyPipelineLayout(dev, m_layout, nullptr);
     if (m_setLayout)

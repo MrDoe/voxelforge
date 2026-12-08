@@ -1,4 +1,5 @@
-// The sidebar's animation section: clip playback, rig inspection, transport.
+// The sidebar's animation section: the animal on its stage, what it is doing,
+// the views, then clips and bones for authoring.
 //
 // The BEHAVIOUR owns the clip clock. This panel only:
 //   * chooses which clip the object plays (the studio's override of the
@@ -26,34 +27,124 @@
 namespace vf {
 namespace app {
 
+namespace {
+
+// A row of equal buttons, one of them lit. Returns the clicked one, or -1.
+int segmented(const char* id, const char* const* labels, int count, int active)
+{
+    int clicked = -1;
+    ImGui::PushID(id);
+    const float gap = 3.f;
+    const float width = (ImGui::GetContentRegionAvail().x - gap * float(count - 1)) / float(count);
+    for (int i = 0; i < count; ++i) {
+        if (i)
+            ImGui::SameLine(0.f, gap);
+        if (actionButton(labels[i], i == active, ImVec2(width, 30.f)))
+            clicked = i;
+    }
+    ImGui::PopID();
+    return clicked;
+}
+
+// "micro/isle_sheep_1.glb" -> "isle sheep 1"
+std::string animalName(const std::string& file)
+{
+    const size_t slash = file.find_last_of('/');
+    std::string name = slash == std::string::npos ? file : file.substr(slash + 1);
+    name = name.substr(0, name.find_last_of('.'));
+    std::replace(name.begin(), name.end(), '_', ' ');
+    return name;
+}
+
+} // namespace
+
 void App::drawPanelAnimate()
 {
-    paneBand("Animation studio", "Ctrl+7");
-
+    // (the sidebar draws the section's band)
     if (!m_studio.active) {
-        ImGui::TextDisabled("Launch with --anim to open the studio.");
+        hintLine("Start with --anim --anim-layer micro/<animal> to open the studio.");
         return;
     }
 
-    // The studio targets ONE object: the layer named by --anim-layer. It used
-    // to bind to index 0, which in the shipped manifest is the VASE - so
-    // "--anim-layer micro/alpaca.vxw" showed and drove the vases. The target
-    // is resolved in loadMicroObjects(); a typo'd name leaves it unset.
+    // ---- which animal ---------------------------------------------------
+    ImGui::SetNextItemWidth(-1.f);
+    if (ImGui::BeginCombo("##animal", animalName(m_studio.layerFile).c_str())) {
+        std::string pick;
+        for (const auto& l : m_worldLayers) {
+            if (l.role != "micro" || !l.enabled || l.behaviour.rfind("grazer", 0) != 0)
+                continue;
+            if (ImGui::Selectable(animalName(l.file).c_str(), l.file == m_studio.layerFile))
+                pick = l.file;
+        }
+        ImGui::EndCombo();
+        if (!pick.empty() && pick != m_studio.layerFile) {
+            studioSetTarget(pick);
+            return; // the behaviours were rebuilt: draw them next frame
+        }
+    }
+
     auto* target = studioBehaviour();
     auto* targetClips = studioClips();
     if (!target || !targetClips) {
-        ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1),
-                           "No micro object loaded for '%s'.",
+        ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), "No micro object loaded for '%s'.",
                            m_studio.layerFile.c_str());
-        ImGui::TextDisabled("Check the layer name (micro/<name>.vxw).");
         return;
     }
+    auto& b = *target;
+    const bool clipDrives = b.clip != nullptr && b.clipActive;
 
-    ImGui::Text("Object: %s", m_studio.layerFile.c_str());
+    // ---- what it is doing -----------------------------------------------
+    if (groupHeader("anim.act", "Action", true, clipDrives ? "clip" : "gait")) {
+        ImGui::BeginDisabled(clipDrives);
+        static const char* kDrive[] = { "Stand", "Walk", "Graze", "Run" };
+        const int now = int(m_studio.drive) - 1; // Auto is -1
+        if (const int hit = segmented("drive", kDrive, 4, now); hit >= 0)
+            m_studio.drive = StudioState::Drive(hit + 1);
+        if (actionButton("Let it decide", m_studio.drive == StudioState::Drive::Auto,
+                         ImVec2(-1.f, 0.f)))
+            m_studio.drive = StudioState::Drive::Auto;
+        ImGui::EndDisabled();
 
+        ImGui::Spacing();
+        static const char* kTransport[] = { "Play", "Pause", "Step" };
+        if (const int hit = segmented("time", kTransport, 3, m_studio.frozen ? 1 : 0); hit >= 0) {
+            m_studio.frozen = hit != 0;
+            if (hit == 2)
+                m_studio.stepFrames = 4;
+        }
+        controlRow("Time scale", [&] {
+            ImGui::SetNextItemWidth(-1.f);
+            ImGui::SliderFloat("##rate", &m_studio.rate, 0.1f, 2.f, "%.2f x");
+        });
+
+        int down = 0;
+        if (!m_studio.footfalls.empty())
+            for (int k = 0; k < 4; ++k)
+                down += (m_studio.footfalls.back().down >> k) & 1;
+        keyValue("Speed", "%.2f m/s", b.speed * (b.fleeLeft > 0.f ? 5.f : 1.f));
+        keyValue("Stride", "%.2f m", b.stride);
+        keyValue("Hooves down", "%d of %d", down, b.rig.legCount);
+        groupEnd();
+    }
+
+    // ---- the view ---------------------------------------------------------
+    if (groupHeader("anim.view", "View")) {
+        static const char* kViews[] = { "Left", "Front", "Back", "Top", "3/4" };
+        static const glm::vec3 kFrom[] = { { 1.f, 0.12f, 0.f },   { 0.f, 0.15f, 1.f },
+                                           { 0.f, 0.15f, -1.f },  { 0.02f, 1.f, 0.02f },
+                                           { 1.f, 0.35f, 0.8f } };
+        if (const int hit = segmented("view", kViews, 5, -1); hit >= 0)
+            studioLookFrom(kFrom[hit]);
+        ImGui::Checkbox("Floor", &m_studio.showFloor);
+        ImGui::SameLine();
+        ImGui::Checkbox("Skeleton", &m_studio.showSkeleton);
+        hintLine("The floor's squares are 25 cm. A hoof that is down must stay on its square.");
+        groupEnd();
+    }
+
+    // ---- clips -------------------------------------------------------------
+    if (groupHeader("anim.clips", "Clips", false)) {
     // ---- clip selection -------------------------------------------------
-    ImGui::Separator();
-    ImGui::Text("Clip set:");
     if (!targetClips->empty()) {
         auto& clips = *targetClips;
         for (size_t ci = 0; ci < clips.size(); ++ci) {
@@ -75,13 +166,11 @@ void App::drawPanelAnimate()
                 ImGui::SetTooltip("%s", clips[ci]->description.c_str());
         }
     } else {
-        ImGui::TextDisabled("No clips loaded. Add .anim files to the manifest.");
+        hintLine("No clips yet. The gait above drives the animal.");
     }
 
     // ---- transport ------------------------------------------------------
-    ImGui::Separator();
-    ImGui::Text("Transport:");
-    auto& b = *target;
+    ImGui::Spacing();
     const bool hasClip = (b.clip != nullptr && b.clipActive);
     if (!hasClip) ImGui::BeginDisabled();
 
@@ -135,13 +224,12 @@ void App::drawPanelAnimate()
         if (!clip.description.empty())
             ImGui::TextWrapped("%s", clip.description.c_str());
     } else {
-        ImGui::TextDisabled("No clip selected; the rig is driven by the gait.");
+        hintLine("No clip selected: the gait drives the animal.");
     }
     if (!hasClip) ImGui::EndDisabled();
 
     // ---- authoring ------------------------------------------------------
-    ImGui::Separator();
-    ImGui::Text("Authoring:");
+    ImGui::Spacing();
     vf::voxel::MicroClip* editClip = const_cast<vf::voxel::MicroClip*>(target->clip);
     static char newName[128] = "new_clip";
     ImGui::InputText("Name", newName, sizeof(newName));
@@ -201,6 +289,11 @@ void App::drawPanelAnimate()
                           return a.t < b.t; });
         }
     }
+    if (b.clip && b.clipActive) {
+        ImGui::SameLine();
+        if (ImGui::Button("Stop clip"))
+            b.startClip(nullptr);
+    }
     if (ImGui::Button("Save clip")) {
         if (editClip) {
             const std::string def = vf::voxel::scenery::root() + "/micro/studio_clip.anim";
@@ -213,23 +306,42 @@ void App::drawPanelAnimate()
         }
     }
 
+        groupEnd();
+    }
+
+    // ---- bones -------------------------------------------------------------
+    char badge[24];
+    std::snprintf(badge, sizeof(badge), "%d bones", int(b.rig.bones.size()));
+    if (groupHeader("anim.bones", "Skeleton", false, badge)) {
     // ---- skeleton -------------------------------------------------------
-    ImGui::Separator();
-    ImGui::Text("Skeleton:");
     {
         auto& rig = b.rig;
-        for (size_t i = 0; i < rig.bones.size(); ++i) {
-            bool sel = (m_studio.selectedBone == (int)i);
-            char label[128];
-            std::snprintf(label, sizeof(label), "%s (id %u, %s)",
-                          rig.bones[i].name.c_str(), rig.bones[i].id,
-                          rig.bones[i].role == vf::voxel::BoneRole::Spine ? "spine" :
-                          rig.bones[i].role == vf::voxel::BoneRole::Leg ? "leg" :
-                          rig.bones[i].role == vf::voxel::BoneRole::Head ? "head" :
-                          rig.bones[i].role == vf::voxel::BoneRole::Tail ? "tail" :
-                          rig.bones[i].role == vf::voxel::BoneRole::Wing ? "wing" : "neck");
+        // Listed as the TREE it is: each bone under its parent, indented, so
+        // a lower leg (appended last in the rig) shows under its own leg.
+        std::vector<std::pair<int, int>> order; // (bone, depth)
+        std::vector<char> listed(rig.bones.size(), 0);
+        const auto visit = [&](auto&& self, int bone, int depth) -> void {
+            if (listed[size_t(bone)])
+                return;
+            listed[size_t(bone)] = 1;
+            order.emplace_back(bone, depth);
+            for (size_t c = 0; c < rig.bones.size(); ++c)
+                if (rig.bones[c].parent == bone)
+                    self(self, int(c), depth + 1);
+        };
+        for (size_t i = 0; i < rig.bones.size(); ++i)
+            if (rig.bones[i].parent < 0 || size_t(rig.bones[i].parent) >= rig.bones.size())
+                visit(visit, int(i), 0);
+        for (size_t i = 0; i < rig.bones.size(); ++i)
+            visit(visit, int(i), 0); // anything a broken parent chain left out
+        for (const auto& [i, depth] : order) {
+            bool sel = (m_studio.selectedBone == i);
+            char label[160];
+            std::snprintf(label, sizeof(label), "%*s%s (id %u, %s)", depth * 2, "",
+                          rig.bones[size_t(i)].name.c_str(), rig.bones[size_t(i)].id,
+                          vf::voxel::boneRoleName(rig.bones[size_t(i)].role));
             if (ImGui::Selectable(label, sel))
-                m_studio.selectedBone = (int)i;
+                m_studio.selectedBone = i;
         }
 
         // Validation.
@@ -398,7 +510,14 @@ void App::drawPanelAnimate()
 
             // ---- persist the (possibly edited) rig -------------------------
             ImGui::Separator();
-            if (ImGui::Button("Save rig (override)")) {
+            // a glTF model brings its skeleton in the file
+            const bool fromFile = m_studio.layerFile.ends_with(".glb");
+            if (fromFile)
+                hintLine("This skeleton comes from the model file; edit it there.");
+            ImGui::BeginDisabled(fromFile);
+            const bool saveRig = ImGui::Button("Save rig (override)");
+            ImGui::EndDisabled();
+            if (saveRig) {
                 // Rig override path: assets/micro/alpaca.rig.json
                 const std::string stem = m_studio.layerFile;
                 const size_t slash = stem.find_last_of('/');
@@ -431,6 +550,8 @@ void App::drawPanelAnimate()
                 spdlog::info("studio: reloaded micro objects");
             }
         }
+    }
+        groupEnd();
     }
 }
 

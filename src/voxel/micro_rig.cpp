@@ -35,7 +35,24 @@ float distToSegment(glm::vec3 p, glm::vec3 a, glm::vec3 b)
 // the rig derived again: parents are part of the rig, and a rig read
 // back without them is a skeleton whose bones move independently - which
 // tears the neck away from the shoulders when the spine bows.
-constexpr char kCacheMagic[8] = { 'V', 'F', 'R', 'I', 'G', 'C', 0, 5 };
+// Version 6: a leg is two bones (the lower leg hangs off it), so a v5 rig
+// without knees is derived again. Version 7: the leg runs down its middle.
+constexpr char kCacheMagic[8] = { 'V', 'F', 'R', 'I', 'G', 'C', 0, 7 };
+
+// The human-facing default name of a bone (the policy reads ids, not names).
+std::string defaultBoneName(const MicroBone& b)
+{
+    switch (b.role) {
+        case BoneRole::Spine:    return "spine";
+        case BoneRole::Head:     return "head";
+        case BoneRole::Tail:     return "tail";
+        case BoneRole::Neck:     return "neck";
+        case BoneRole::Leg:      return "leg" + std::to_string(b.legIndex);
+        case BoneRole::LowerLeg: return "lowerleg" + std::to_string(b.legIndex);
+        case BoneRole::Wing:     return "wing";
+    }
+    return "bone";
+}
 
 } // namespace
 
@@ -388,9 +405,15 @@ bool deriveMicroRig(const MicroField& field, MicroRig& out)
         b.role = BoneRole::Leg;
         b.legIndex = int(i);
         b.parent = spineBone;
+        // Down the leg's MIDDLE: `top`/`bottom` are per-axis extremes of the
+        // cluster's box, so corner to corner the bone ran diagonally across the
+        // leg (on the isle sheep 12 cm back and up to 10 cm out from hip to
+        // hoof) and every leg swung splayed and slanted.
         b.a = legs[i].top;
         b.a[upAxis] = coreBottom;
         b.b = legs[i].bottom;
+        b.a[a0] = b.b[a0] = legs[i].centre.x;
+        b.a[a1] = b.b[a1] = legs[i].centre.y;
         out.bones.push_back(b);
     }
     // The head: the front extension, from the core's front to the tip. It is
@@ -433,6 +456,35 @@ bool deriveMicroRig(const MicroField& field, MicroRig& out)
         b.b[axis] = tailLo[axis];
         out.bones.push_back(b);
     }
+    // The LOWER LEGS: a leg in one piece swings like a stilt, and its hoof can
+    // only be lifted by lifting the hip with it. A real leg folds in its swing:
+    // the front one at the knee (the carpus), the hind one at the hock. Each
+    // leg is split there, the lower part a child of the upper, so the gait can
+    // fold it. They are appended AFTER every other bone, so the ids of the
+    // bones above (which clips reference) stay what they were. Only a rig that
+    // still fits the shader's bone table gets them: a many-legged thing keeps
+    // stiff legs rather than losing bones off the end.
+    if (out.legCount > 0 &&
+        out.bones.size() + size_t(out.legCount) <= size_t(kMicroMaxInfluences)) {
+        const size_t legBones = out.bones.size();
+        for (size_t i = 0; i < legBones; ++i) {
+            if (out.bones[i].role != BoneRole::Leg)
+                continue;
+            const bool front = out.bones[i].a[axis] > out.center[axis];
+            // where the joint sits, as a fraction of the leg down from the body:
+            // the hock is higher up the leg than the knee
+            const float at = front ? 0.50f : 0.42f;
+            const glm::vec3 joint = glm::mix(out.bones[i].a, out.bones[i].b, at);
+            MicroBone lower;
+            lower.role = BoneRole::LowerLeg;
+            lower.legIndex = out.bones[i].legIndex;
+            lower.parent = int(i);
+            lower.a = joint;
+            lower.b = out.bones[i].b;
+            out.bones[i].b = joint;
+            out.bones.push_back(lower);
+        }
+    }
 
     // --- assign stable ids + names ------------------------------------
     // Ids are index+1 so they survive a re-derive of the same layer; the
@@ -441,14 +493,9 @@ bool deriveMicroRig(const MicroField& field, MicroRig& out)
     for (size_t i = 0; i < out.bones.size(); ++i) {
         out.bones[i].id = (uint32_t)(i + 1);
         const auto& b = out.bones[i];
-        switch (b.role) {
-            case BoneRole::Spine: out.bones[i].name = "spine"; break;
-            case BoneRole::Head:  out.bones[i].name = "head";  break;
-            case BoneRole::Tail:  out.bones[i].name = "tail";  break;
-            case BoneRole::Neck:  out.bones[i].name = "neck" + std::to_string(b.parent); break;
-            case BoneRole::Leg:   out.bones[i].name = "leg" + std::to_string(b.legIndex); break;
-            case BoneRole::Wing:  out.bones[i].name = "wing"; break;
-        }
+        // the neck links are told apart by their parent
+        out.bones[i].name = b.role == BoneRole::Neck ? "neck" + std::to_string(b.parent)
+                                                     : defaultBoneName(b);
     }
 
     // --- per-bone capsule radius ---------------------------------------
@@ -494,6 +541,15 @@ bool deriveMicroRig(const MicroField& field, MicroRig& out)
 // The cache
 // ---------------------------------------------------------------------------
 
+void placeMicroRig(MicroRig& rig, glm::vec3 offset)
+{
+    rig.center += offset;
+    for (MicroBone& b : rig.bones) {
+        b.a += offset;
+        b.b += offset;
+    }
+}
+
 bool readMicroRigCache(const std::string& path, MicroRig& out, uint64_t layerSize,
                         uint64_t layerMtime)
 {
@@ -534,14 +590,7 @@ bool readMicroRigCache(const std::string& path, MicroRig& out, uint64_t layerSiz
                 out.bones[i].parent = parent;
                 out.bones[i].radius = raw[i * 10 + 9];
                 out.bones[i].id = i + 1;
-                switch (out.bones[i].role) {
-                    case BoneRole::Spine: out.bones[i].name = "spine"; break;
-                    case BoneRole::Head:  out.bones[i].name = "head";  break;
-                    case BoneRole::Tail:  out.bones[i].name = "tail";  break;
-                    case BoneRole::Neck:  out.bones[i].name = "neck";  break;
-                    case BoneRole::Leg:   out.bones[i].name = "leg" + std::to_string(out.bones[i].legIndex); break;
-                    case BoneRole::Wing:  out.bones[i].name = "wing"; break;
-                }
+                out.bones[i].name = defaultBoneName(out.bones[i]);
                 // The ORDER is part of the format: a bone's parent must come
                 // BEFORE it, because the chain is composed in one forward
                 // pass - animateBones reads the parent's already-composed
@@ -683,6 +732,7 @@ BoneRole parseRole(const std::string& s) {
     if (s == "tail") return BoneRole::Tail;
     if (s == "neck") return BoneRole::Neck;
     if (s == "wing") return BoneRole::Wing;
+    if (s == "lowerleg") return BoneRole::LowerLeg;
     return BoneRole::Spine;
 }
 
@@ -694,11 +744,14 @@ const char* roleName(BoneRole r) {
         case BoneRole::Tail:  return "tail";
         case BoneRole::Neck:  return "neck";
         case BoneRole::Wing:  return "wing";
+        case BoneRole::LowerLeg: return "lowerleg";
     }
     return "spine";
 }
 
 } // namespace
+
+const char* boneRoleName(BoneRole r) { return roleName(r); }
 
 bool readMicroRigOverride(const std::string& path, MicroRig& out,
                           uint64_t layerSize, uint64_t layerMtime)
@@ -780,14 +833,7 @@ bool readMicroRigOverride(const std::string& path, MicroRig& out,
     for (size_t i = 0; i < out.bones.size(); ++i) {
         if (out.bones[i].id == 0) out.bones[i].id = (uint32_t)(i + 1);
         if (out.bones[i].name.empty()) {
-            switch (out.bones[i].role) {
-                case BoneRole::Spine: out.bones[i].name = "spine"; break;
-                case BoneRole::Head:  out.bones[i].name = "head";  break;
-                case BoneRole::Tail:  out.bones[i].name = "tail";  break;
-                case BoneRole::Neck:  out.bones[i].name = "neck";  break;
-                case BoneRole::Leg:   out.bones[i].name = "leg" + std::to_string(out.bones[i].legIndex); break;
-                case BoneRole::Wing:  out.bones[i].name = "wing"; break;
-            }
+            out.bones[i].name = defaultBoneName(out.bones[i]);
         }
     }
     return true;
@@ -833,7 +879,7 @@ std::vector<std::string> validateRig(const MicroRig& rig)
 {
     std::vector<std::string> issues;
     if (rig.bones.empty()) { issues.push_back("rig has no bones"); return issues; }
-    if (rig.bones.size() > 12) issues.push_back("bone count " + std::to_string(rig.bones.size()) + " exceeds shader cap of 12");
+    if (rig.bones.size() > size_t(kMicroMaxInfluences)) issues.push_back("bone count " + std::to_string(rig.bones.size()) + " exceeds shader cap of " + std::to_string(kMicroMaxInfluences));
     for (size_t i = 0; i < rig.bones.size(); ++i) {
         const auto& b = rig.bones[i];
         if (b.parent >= (int)i && b.parent != -1) issues.push_back("bone " + std::to_string(i) + " has parent >= index (must come before)");

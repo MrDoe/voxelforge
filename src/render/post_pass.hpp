@@ -27,7 +27,7 @@ public:
         glm::vec4 skyGain;
     };
     void record(VkCommandBuffer cmd, const RaymarchPush& push,
-                float skyHdrGain = 1.0f) const;
+                float skyHdrGain = 1.0f, glm::vec2 studioFloor = { 0.f, 0.f }) const;
 
     void setSelection(const glm::vec4& sel) { m_selFeed = sel; }
     void setHover(const glm::vec4& hov) { m_hovFeed = hov; }

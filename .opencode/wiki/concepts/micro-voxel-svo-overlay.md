@@ -588,7 +588,8 @@ spread along the neck and every crease is a third as deep. A rig with one
 of the rig *shape*, not a special case for the alpaca.
 
 Two things had to move with it:
-- **the shader's bone capacity, 8 → 12** (`MicroWorldRow` 1008 → 1392 B). An
+- **the shader's bone capacity, 8 → 12** (`MicroWorldRow` 1008 → 1392 B; since
+  2026-12-08 16 / 1776 B for the lower legs, see [[animal-gait]]). An
   alpaca rig is 7 bones *without* the chain; three links make 9, and a silently
   truncated list makes every parent index above the cut name the wrong bone —
   the neck would compose against a leg. The host clamps to the slot count and
@@ -793,3 +794,13 @@ signature is fixed, and the fix is pinned by the world-lattice rule above.
 - [[concepts/animation-studio-bone-editing]] — posing a rig and editing its bones in the Animate section (`--anim`), with per-bone local keys and projected-axis rings.
 - [[concepts/mesh-to-micro-authoring]] — `vf_mesh2micro`, runtime mesh-only layers and posed-mesh pick.
 - [[concepts/micro-dispatch-rect]] — why a pass's screen rect must follow the object's POSE, not its baked AABB.
+
+## glTF layers are meshes, not voxels (2026-12-08)
+
+A `.glb` micro layer (`voxel/glb_mesh.hpp`, `glb_mesh.vert/.frag`) takes a row
+of the world table only for placement and bones: `geo.y` (gridN) is 0, and
+every field lookup must return early for it. Its `MicroField` is a coarse box
+for collision, picking and the ground clamp, never drawn and never a shadow
+caster. Skinning is the file's weights, not the kernel; its fur cards are
+rigid on one bone (`shade.w <= -2`) and carry their own colour.
+

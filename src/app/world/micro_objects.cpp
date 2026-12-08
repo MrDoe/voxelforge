@@ -16,6 +16,7 @@
 #include "app/app.hpp"
 
 #include "voxel/parallel_for.hpp"
+#include "voxel/glb_mesh.hpp"
 #include "voxel/micro_mesh.hpp"
 #include "voxel/surfelize.hpp"
 
@@ -26,6 +27,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <string>
 #include <spdlog/spdlog.h>
@@ -143,6 +145,7 @@ void App::loadMicroObjects()
     m_furObjects.clear();
     m_furIndexOfMicro.clear();
     m_furSourceField.clear();
+    m_glbCoats.clear();
     // RESERVE before anything points into this vector. A push_back that
     // reallocates moves the fields, and every MicroOccluder::field pointer
     // would dangle - measured: the surfel bake's micro march read a garbage
@@ -161,9 +164,15 @@ void App::loadMicroObjects()
         vf::voxel::MicroWorld world;
         MicroMeshData mesh;
         std::vector<glm::vec4> verts;
+        std::shared_ptr<vf::voxel::GlbActor> glb; // a glTF model, not voxels
     };
+    std::vector<vf::MicroSvoPass::GlbUpload> pendingGlb;
     std::vector<Prepared> prepared;
     for (const auto& l : layers) {
+        // the studio's stage is empty but for its target (--anim-world keeps all)
+        if (m_studio.active && !m_studio.overWorld && !m_studio.layerFile.empty() &&
+            l.file != m_studio.layerFile)
+            continue;
         if (l.role == "micro" && l.enabled) {
             prepared.emplace_back();
             prepared.back().layer = &l;
@@ -173,6 +182,58 @@ void App::loadMicroObjects()
         Prepared& p = prepared[index];
         const auto& l = *p.layer;
         const std::string path = dir + "/" + l.file;
+        // A GLB layer is its MESH: no records, no field to shade from, no
+        // tree. The file brings surface, colours, weights and joints.
+        if (l.file.ends_with(".glb")) {
+            auto actor = std::make_shared<vf::voxel::GlbActor>();
+            vf::voxel::GlbModel model;
+            std::string gerr;
+            const float grow = l.scale > 0.0f ? l.scale : 1.0f;
+            if (!vf::voxel::loadGlb(path, model, gerr) ||
+                !vf::voxel::makeGlbActor(std::move(model), grow, *actor, gerr)) {
+                spdlog::error("micro: layer '{}': {}", l.file, gerr);
+                return;
+            }
+            for (const std::string& w : actor->model.warnings)
+                spdlog::warn("micro: '{}': {}", l.file, w);
+            if (l.rotDeg != 0.0f || l.rotX != 0.0f || l.rotZ != 0.0f)
+                spdlog::warn("micro: '{}': the manifest rotation is not applied to a glTF "
+                             "model", l.file);
+            const glm::vec3 size = actor->model.hi;
+            glm::vec3 offset { l.pos[0], l.pos[1], l.pos[2] };
+            if (offset == glm::vec3(0.0f))
+                offset.y = vf::voxel::sharedHeightmap().sample(0.5f * size.x, 0.5f * size.z);
+            // What the GAME needs to know of its volume - to walk into it, to
+            // pick it, to stand it on the ground and turn it about its middle:
+            // a coarse box. It is never drawn.
+            constexpr float kCell = 0.05f;
+            vf::voxel::WorldFileData box;
+            box.meta.voxelSize = kCell;
+            const glm::ivec3 n = glm::max(glm::ivec3(1), glm::ivec3(glm::round(
+                glm::vec3(size.x, 0.8f * size.y, size.z) / kCell)));
+            for (int z = 0; z < n.z; ++z)
+                for (int y = 0; y < n.y; ++y)
+                    for (int x = 0; x < n.x; ++x) {
+                        vf::voxel::VoxelRecord r;
+                        r.x = uint16_t(x);
+                        r.y = uint16_t(y);
+                        r.z = uint16_t(z);
+                        box.voxels.push_back(r);
+                    }
+            if (!vf::voxel::buildMicroField(box.voxels, box.meta, p.field, &gerr)) {
+                spdlog::error("micro: layer '{}': {}", l.file, gerr);
+                return;
+            }
+            p.world.meshOnly = true;
+            p.world.voxel = 0.015f; // the ground contact's slack, nothing else
+            p.world.worldMin = offset;
+            p.world.worldMax = offset + size;
+            p.glb = std::move(actor);
+            p.offset = offset;
+            p.scale = grow;
+            p.ok = true;
+            return;
+        }
         vf::voxel::WorldFileData data;
         if (!vf::voxel::worldfile::read(path, data)) {
             spdlog::error("micro: cannot read layer '{}'", l.file);
@@ -409,7 +470,16 @@ void App::loadMicroObjects()
         // CACHED next to the layer and read back on every later load; the
         // cache carries the layer's signature, so an edited or re-imported
         // layer invalidates it.
-        {
+        if (p.glb) {
+            // the file's own joints, placed like a derived rig
+            vf::voxel::MicroRig rig = p.glb->rig;
+            vf::voxel::placeMicroRig(rig, offset);
+            world.rig = rig;
+            microRigs.push_back(rig);
+            pendingGlb.push_back({ size_t(microWorldCount),
+                                   vf::voxel::glbGpuVertices(*p.glb, offset),
+                                   p.glb->model.indices });
+        } else {
             vf::voxel::MicroRig rig;
             vf::voxel::MicroBehaviour kindOf;
             const bool airborne = kindOf.configure(l.behaviour) &&
@@ -456,10 +526,7 @@ void App::loadMicroObjects()
             // placement. Shifting them here keeps the two in step; the cache
             // keeps the field-frame rig, so the shift is applied after it is
             // read either way.
-            for (auto& b : rig.bones) {
-                b.a += offset;
-                b.b += offset;
-            }
+            vf::voxel::placeMicroRig(rig, offset);
             world.rig = rig;
             microRigs.push_back(rig);
         }
@@ -484,6 +551,16 @@ void App::loadMicroObjects()
         size_t nCards = 0;
         double furMs = 0.0;
         int nBones = 0;
+        if (p.glb && furEnabled && !p.layer->fur.empty()) {
+            const int self = int(m_microFields.size()) - 1;
+            m_glbCoats[self] = { p.glb, p.layer->fur };
+            furIndex = growGlbFur(self, offset);
+            if (furIndex >= 0) {
+                nCards = m_furObjects[size_t(furIndex)].cards.size();
+                nBones = m_furObjects[size_t(furIndex)].boneCount;
+                spdlog::info("fur: '{}' -> {} cards, {} bones", l.file, nCards, nBones);
+            }
+        }
         if (furEnabled && !world.chunkGrid.empty()) {
             const auto t0 = std::chrono::steady_clock::now();
             furIndex = growFurCards(field, offset, microRigs.back(), nullptr);
@@ -505,7 +582,7 @@ void App::loadMicroObjects()
         // The micro pass indexes the worlds it accepted (a world with an
         // empty chunk grid is skipped), so the fur index mapping has to use
         // the SAME count or the preview would land on the wrong object.
-        if (!world.chunkGrid.empty()) {
+        if (!world.chunkGrid.empty() || world.meshOnly) {
             m_furIndexOfMicro.push_back(furIndex);
             m_furSourceField.push_back(furIndex >= 0 ? int(m_microFields.size()) - 1 : -1);
             ++microWorldCount;
@@ -573,6 +650,9 @@ void App::loadMicroObjects()
         oc.aabbMin = m_microFields[i].origin + occluderOffsets[i];
         oc.aabbMax = oc.aabbMin + m_microFields[i].extent();
         m_microOccluders.push_back(oc);
+        // a glTF model's box is for the game, not a shape that casts a shadow
+        if (oc.layerFile.ends_with(".glb"))
+            m_microOccluders.back().castsBaked = false;
         // sunlight in the sea is scattered: what lies wholly under it casts no shadow
         // (the reef's walls turned the sand between them black at a low sun)
         if (oc.aabbMax.y < -0.9f) // kWaterLevel in the shaders
@@ -746,6 +826,7 @@ void App::loadMicroObjects()
             worlds[i].rig = {};
     }
     m_microSvoPass.setMicroWorlds(worlds);
+    m_microSvoPass.setGlbMeshes(pendingGlb);
     // Static objects lit from what is baked per vertex; nothing writes their
     // row again, so once is enough. ("baked" or "baked indoors" in world.json.)
     m_microFurniture.clear();
@@ -957,6 +1038,36 @@ int App::growFurCards(const vf::voxel::MicroField& field, glm::vec3 worldOffset,
 {
     if (!m_furEnabled)
         return -1;
+    const vf::voxel::FurParams fp = furParams();
+    vf::voxel::FurObject fo;
+    std::string ferr;
+    if (!vf::voxel::buildFurCards(field, fp, fo, &ferr, &rig, worldOffset, boneFn))
+        return -1;
+    fo.worldMin = field.origin + worldOffset;
+    m_furObjects.push_back(std::move(fo));
+    return int(m_furObjects.size()) - 1;
+}
+
+int App::growGlbFur(int index, glm::vec3 offset)
+{
+    const auto it = m_glbCoats.find(index);
+    if (!m_furEnabled || it == m_glbCoats.end())
+        return -1;
+    vf::voxel::FurObject fo;
+    std::string ferr;
+    const glm::vec3 frame = m_microFields[size_t(index)].origin + offset;
+    if (!vf::voxel::buildMeshFurCards(*it->second.actor, offset, frame, it->second.material,
+                                      furParams(), fo, &ferr)) {
+        spdlog::warn("fur: {}", ferr);
+        return -1;
+    }
+    fo.worldMin = frame;
+    m_furObjects.push_back(std::move(fo));
+    return int(m_furObjects.size()) - 1;
+}
+
+vf::voxel::FurParams App::furParams() const
+{
     vf::voxel::FurParams fp;
     fp.sunDir = glm::vec3(m_sunDir);
     fp.perCell = m_furPerCell;
@@ -968,13 +1079,7 @@ int App::growFurCards(const vf::voxel::MicroField& field, glm::vec3 worldOffset,
     fp.tiltMax = m_furTilt;
     fp.tiltMin = std::min(12.0f, m_furTilt);
     fp.materials = m_furMaterials;
-    vf::voxel::FurObject fo;
-    std::string ferr;
-    if (!vf::voxel::buildFurCards(field, fp, fo, &ferr, &rig, worldOffset, boneFn))
-        return -1;
-    fo.worldMin = field.origin + worldOffset;
-    m_furObjects.push_back(std::move(fo));
-    return int(m_furObjects.size()) - 1;
+    return fp;
 }
 
 // Re-grow every coat with the current parameters and upload it.
@@ -1011,11 +1116,13 @@ void App::rebuildFurCards()
             const int fi = m_furSourceField[i];
             if (fi < 0 || fi >= int(m_microFields.size()))
                 continue;
-            const int idx = growFurCards(m_microFields[size_t(fi)],
-                                         m_microOccluders[size_t(fi)].worldOffset,
-                                         (fi >= 0 && fi < int(m_microBehaviours.size()))
-                                             ? m_microBehaviours[size_t(fi)].rig
-                                             : vf::voxel::MicroRig{});
+            const int idx = m_glbCoats.count(fi)
+                ? growGlbFur(fi, m_microOccluders[size_t(fi)].worldOffset)
+                : growFurCards(m_microFields[size_t(fi)],
+                               m_microOccluders[size_t(fi)].worldOffset,
+                               (fi >= 0 && fi < int(m_microBehaviours.size()))
+                                   ? m_microBehaviours[size_t(fi)].rig
+                                   : vf::voxel::MicroRig{});
             if (idx >= 0) {
                 m_furObjects[size_t(idx)].preview = prevOffset[size_t(fi)];
                 m_furObjects[size_t(idx)].previewActive = prevOffsetOn[size_t(fi)] != 0;
@@ -1238,23 +1345,69 @@ void App::updateMicroBehaviours(float dt)
     // staged move or a staged rotation): then the transform is the user's,
     // not the animal's.
     std::string shut; // the door group heard falling shut this frame
+
+    // THE FLOCKS: what each flock animal sees of the others, from last
+    // frame's poses (the order of the loop below must not matter).
+    {
+        std::vector<vf::voxel::MicroBehaviour::FlockView> views(m_microBehaviours.size());
+        for (size_t i = 0; i < m_microBehaviours.size(); ++i) {
+            const auto& b = m_microBehaviours[i];
+            if (!b.active || b.flock.empty() ||
+                b.kind != vf::voxel::MicroBehaviour::Kind::Grazer)
+                continue;
+            const glm::vec3 me = b.pivot + b.offset;
+            glm::vec2 sum(0.f);
+            auto& v = views[i];
+            for (size_t j = 0; j < m_microBehaviours.size(); ++j) {
+                const auto& o = m_microBehaviours[j];
+                if (j == i || !o.active || o.flock != b.flock)
+                    continue;
+                const glm::vec3 d3 = (o.pivot + o.offset) - me;
+                const glm::vec2 d(d3.x, d3.z);
+                const float dist = glm::length(d);
+                if (dist > 25.f)
+                    continue; // out of sight: a flock on the far side is another flock
+                ++v.mates;
+                sum += d;
+                if (dist < v.nearest) {
+                    v.nearest = dist;
+                    v.toNearest = d;
+                }
+                if (dist < 8.f && o.state == vf::voxel::MicroBehaviour::State::Walk &&
+                    o.legMotion > 0.5f && o.fleeLeft <= 0.f)
+                    v.mateWalking = true;
+                // only a fright that has just begun spreads, so it cannot echo
+                // back and forth between two animals
+                if (dist < 10.f && o.fleeLeft > 2.4f) {
+                    v.mateFleeing = true;
+                    v.mateFleeYaw = o.fleeYaw;
+                }
+            }
+            if (v.mates > 0)
+                v.toCentre = sum / float(v.mates);
+        }
+        for (size_t i = 0; i < m_microBehaviours.size(); ++i)
+            if (!m_microBehaviours[i].flock.empty())
+                m_microBehaviours[i].flockWith(views[i]);
+    }
+
     for (size_t i = 0; i < m_microBehaviours.size(); ++i) {
         vf::voxel::MicroBehaviour& b = m_microBehaviours[i];
         if (!b.active)
             continue;
-        // Studio mode: freeze locomotion (no walking/turning) so the animal
-        // stays put while editing. The clip still drives the bones via its
-        // own clock, so pose animation plays in place.
-        if (m_studio.active) {
+        // Studio mode: while a CLIP is being edited the animal stays put (the
+        // clip drives the bones by its own clock, in place). Without one it
+        // does what the studio's action buttons say (studioStep) and moves.
+        if (m_studio.active && b.clip && b.clipActive) {
             b.command = vf::voxel::MicroBehaviour::Command::Stop;
             b.frozen = true;
         } else {
             b.frozen = false;
         }
-        // Studio mode: freeze locomotion (no walking/turning) so the animal
-        // stays put while editing. The clip still drives the bones via its
-        // own clock, so pose animation plays in place.
-        if (m_studio.active) {
+        // Studio mode: while a CLIP is being edited the animal stays put (the
+        // clip drives the bones by its own clock, in place). Without one it
+        // does what the studio's action buttons say (studioStep) and moves.
+        if (m_studio.active && b.clip && b.clipActive) {
             b.command = vf::voxel::MicroBehaviour::Command::Stop;
             b.frozen = true;
         } else {
@@ -1975,6 +2128,131 @@ void App::updateMicroBehaviours(float dt)
 // The studio's accessors. Every studio site goes through these, so the
 // target can never drift back to "index 0" - which is the vase in the
 // shipped manifest, not the animal the user named.
+float App::studioStep(float dt)
+{
+    float stepped = dt * m_studio.rate;
+    if (m_studio.frozen) {
+        stepped = m_studio.stepFrames > 0 ? 1.f / 60.f : 0.f;
+        m_studio.stepFrames = std::max(0, m_studio.stepFrames - 1);
+    }
+    vf::voxel::MicroBehaviour* b = studioBehaviour();
+    if (b && !(b->clip && b->clipActive)) {
+        using Command = vf::voxel::MicroBehaviour::Command;
+        switch (m_studio.drive) {
+        case StudioState::Drive::Auto: b->command = Command::Auto; break;
+        case StudioState::Drive::Stand: b->command = Command::Stop; break;
+        case StudioState::Drive::Walk: b->command = Command::Walk; break;
+        case StudioState::Drive::Graze: b->command = Command::Graze; break;
+        case StudioState::Drive::Run:
+            // running is what a fright does: keep it frightened
+            b->command = Command::Auto;
+            b->fleeLeft = 3.f;
+            break;
+        }
+    }
+    // VF_TEST_STUDIO_FOLLOW: a recording's camera stays beside the animal as it
+    // walks (its direction is fixed at the start, so the floor never turns)
+    static const bool follow = getenv("VF_TEST_STUDIO_FOLLOW") != nullptr;
+    if (follow && b) {
+        const vf::voxel::MicroOccluder* oc = studioOccluder();
+        static glm::vec3 offset(0.f);
+        static float yaw = 0.f, pitch = 0.f;
+        static bool framed = false;
+        if (oc) {
+            const glm::vec3 centre = 0.5f * (oc->aabbMin + oc->aabbMax) + b->offset;
+            if (!framed) {
+                studioLookFrom(glm::vec3(1.f, 0.16f, 0.12f));
+                offset = 0.6f * (m_camera.pos - centre); // close: the hooves are the point
+                yaw = m_camera.yaw;
+                pitch = m_camera.pitch;
+                framed = true;
+            }
+            // (a shot list aims the camera anew for every picture)
+            m_camera.pos = centre + offset;
+            m_camera.yaw = yaw;
+            m_camera.pitch = pitch;
+        }
+    }
+    return stepped;
+}
+
+void App::studioRecordFootfalls(float dt)
+{
+    const vf::voxel::MicroBehaviour* b = studioBehaviour();
+    if (!b || dt <= 0.f || b->feet.size() != b->rig.bones.size())
+        return;
+    const glm::vec3 left = glm::cross(b->rig.up, b->rig.forward);
+    uint8_t down = 0;
+    bool legs = false;
+    for (size_t i = 0; i < b->rig.bones.size(); ++i) {
+        if (b->rig.bones[i].role != vf::voxel::BoneRole::Leg)
+            continue;
+        const glm::vec3 d = b->rig.bones[i].a - b->rig.center;
+        const int row = (glm::dot(d, left) > 0.f ? 0 : 2) + (glm::dot(d, b->rig.forward) > 0.f ? 1 : 0);
+        if (b->feet[i].stance)
+            down |= uint8_t(1u << row);
+        legs = true;
+    }
+    if (!legs)
+        return;
+    m_studio.footClock += dt;
+    // (read by tools/walk_gif.py)
+    static const bool logFeet = getenv("VF_TEST_STUDIO_FOLLOW") != nullptr;
+    if (logFeet)
+        spdlog::info("studio: footfall {:.4f} {}", m_studio.footClock, int(down));
+    m_studio.footfalls.push_back({ m_studio.footClock, down });
+    while (!m_studio.footfalls.empty() && m_studio.footfalls.front().t < m_studio.footClock - 8.f)
+        m_studio.footfalls.pop_front();
+}
+
+float App::studioFloorY()
+{
+    const vf::voxel::MicroOccluder* oc = studioOccluder();
+    const vf::voxel::MicroBehaviour* b = studioBehaviour();
+    if (!oc)
+        return 0.f;
+    float y = std::numeric_limits<float>::max();
+    if (b)
+        for (const vf::voxel::MicroBone& bone : b->rig.bones)
+            if (bone.role == vf::voxel::BoneRole::LowerLeg)
+                y = std::min(y, bone.b.y);
+    if (y == std::numeric_limits<float>::max())
+        y = oc->aabbMin.y;
+    // (offset.y is the ground clamp; the walk's own bob must not move the floor)
+    return y + (b ? b->offset.y : 0.f) - 0.004f;
+}
+
+void App::studioLookFrom(glm::vec3 dir)
+{
+    const vf::voxel::MicroOccluder* oc = studioOccluder();
+    const vf::voxel::MicroBehaviour* b = studioBehaviour();
+    if (!oc || !b)
+        return;
+    const glm::vec3 centre = 0.5f * (oc->aabbMin + oc->aabbMax) + b->renderOffset();
+    const glm::vec3 ext = oc->aabbMax - oc->aabbMin;
+    const float away = std::max(0.9f, 1.25f * glm::length(ext));
+    // the animal's own frame, turned with it
+    const glm::vec3 world = glm::normalize(b->renderRot() * dir);
+    m_camera.pos = centre + world * away;
+    const glm::vec3 d = glm::normalize(centre - m_camera.pos);
+    m_camera.yaw = std::atan2(d.z, d.x);
+    m_camera.pitch = std::asin(d.y);
+    m_studio.camOffsetSet = false;
+    m_taaFirstFrame = true;
+}
+
+void App::studioSetTarget(const std::string& layerFile)
+{
+    m_studio.layerFile = layerFile;
+    m_studio.clipFile.clear();
+    m_studio.selectedBone = 0;
+    m_studio.selectedClip = 0;
+    m_studio.footfalls.clear();
+    m_studio.time = 0.f;
+    loadMicroObjects();
+    studioLookFrom(glm::vec3(1.f, 0.25f, 0.35f));
+}
+
 vf::voxel::MicroBehaviour* App::studioBehaviour()
 {
     const int t = m_studio.targetIndex;

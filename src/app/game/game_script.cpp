@@ -174,7 +174,7 @@ GameKeys App::gameScriptKeys(float dt)
         is >> layer >> seconds;
         size_t animal = m_microOccluders.size();
         for (size_t i = 0; i < m_microOccluders.size(); ++i)
-            if (m_microOccluders[i].layerFile == "micro/" + layer + ".vxw")
+            if (m_microOccluders[i].layerFile.starts_with("micro/" + layer + "."))
                 animal = i;
         glm::vec3 lo, hi;
         if (!is || !microWorldBounds(animal, lo, hi)) {
@@ -200,7 +200,7 @@ GameKeys App::gameScriptKeys(float dt)
         is >> layer;
         size_t animal = m_microOccluders.size();
         for (size_t i = 0; i < m_microOccluders.size(); ++i)
-            if (m_microOccluders[i].layerFile == "micro/" + layer + ".vxw")
+            if (m_microOccluders[i].layerFile.starts_with("micro/" + layer + "."))
                 animal = i;
         glm::vec3 lo, hi;
         if (!is || !microWorldBounds(animal, lo, hi)) {

@@ -73,6 +73,10 @@ float microReach(int w)
 
 float microMapWorld(int w, vec3 p, float voxel, int gridN, uint gridBase)
 {
+    // gridN 0: a glTF mesh (glb_mesh.vert) has no field, so nothing to meet
+    if (gridN == 0)
+        return 1e9;
+
     // The field lives in the BAKED frame, so the live transform previews map
     // the world point into it first (see microShadeToBaked: the rotation,
     // then the staged Move). The distance that comes back is a distance in the
@@ -266,6 +270,12 @@ int gMicroPattern = 0; // the found cell's surface pattern, 0 = none
 bool microCellAppearance(int w, vec3 rest, vec3 restDir, float reachK, out vec3 albedo,
                          out vec2 rr, out uint matId)
 {
+    if (int(wt.uWorlds[w].geo.y) == 0) {
+        albedo = vec3(0.5);
+        rr = vec2(0.0, 1.0);
+        matId = 0u;
+        return false;
+    }
     albedo = vec3(0.5);
     rr = vec2(0.15, 0.9);
     matId = 0u;
@@ -689,6 +699,9 @@ float gMeshAo = -1.0;  // the vertex occlusion baked at load; -1 = none
 //
 // It is shared verbatim by both paths, so a rasterised animal and a traced vase
 // cannot drift apart in how they are lit.
+// a surface that brings its own occlusion (glb_mesh.frag); below 0 = march it
+float gGivenAo = -1.0;
+
 vec3 shadeMicroLit(int w, vec3 p, vec3 occlP, vec3 n, vec3 rd, vec3 alb, vec2 rr,
                    uint mId)
 {
@@ -744,7 +757,9 @@ vec3 shadeMicroLit(int w, vec3 p, vec3 occlP, vec3 n, vec3 rd, vec3 alb, vec2 rr
 
     float enclosed = 0.0;
 #else
-        if (door && gMeshAo >= 0.0)
+        if (gGivenAo >= 0.0)
+            ao = gGivenAo;
+        else if (door && gMeshAo >= 0.0)
             ao = gMeshAo;
         else
             microAO(occlP, n, ao, bent);
@@ -758,7 +773,8 @@ vec3 shadeMicroLit(int w, vec3 p, vec3 occlP, vec3 n, vec3 rd, vec3 alb, vec2 rr
     gSoftLampNormal = n;
     // A door stands in the open: its fine grain's occlusion in shade is not a
     // cave, and counting it as one took the blue sky out of the wall's shadow.
-    if (!door)
+    // (nor is a mesh's own occlusion: curls resting on curls are not a cave)
+    if (!door && gGivenAo < 0.0)
         enclosed = max(enclosed, aoShEnclosure(ao, sh));
     float skyAmb = mix(1.0, 0.16, enclosed);
     float skyIbl = mix(1.0, 0.04, enclosed);

@@ -245,6 +245,8 @@ void App::drawHotkeyBar()
     ImGuiIO& io = ImGui::GetIO();
     if (io.DisplaySize.x < 420.0f || io.DisplaySize.y < 200.0f)
         return; // too small to place legibly (headless/offscreen sizes)
+    if (m_studio.active)
+        return; // the studio's dock lies where the bar would
 
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     // This ImGui version exposes the default font as Fonts[0] / ImFontDefault -
