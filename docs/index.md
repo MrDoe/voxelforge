@@ -93,6 +93,7 @@ runtime_edits.vxw ─────────┘  (brush edits applied on top)
 |---|---|---|
 | [`getting-started.md`](getting-started.md) | users, new devs | requirements, build, asset bake, controls, headless modes, troubleshooting |
 | [`game.md`](game.md) | players, game authors | `--game`, Castaway, controls, saves, the `game.json` format, scenery lights, wind and moving objects, testing |
+| [`castaway_ideas.md`](castaway_ideas.md) | game authors | ideas for Castaway, not designed or built yet |
 | [`lighthouse_isle.md`](lighthouse_isle.md) | scenery authors | the LighthouseIsle landform, objects, animals and re-baking |
 | [`architecture.md`](architecture.md) | contributors | data flow, per-module responsibilities, synthesis pipeline, hot-reload model, frame loop |
 | [`world-format.md`](world-format.md) | contributors | VXW v1 binary spec, `VoxelRecord`, manifest schema, layer merge semantics, `worldfile` API |
