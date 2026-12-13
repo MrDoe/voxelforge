@@ -1,7 +1,7 @@
 """Sophia's working and greeting motions, posed on her rig in Blender.
 
     env PATH=/usr/bin:/bin blender -b scenery/LighthouseIsle/micro/sophia.blend \
-        --python tools/blender_sophia_anims.py -- scenery/LighthouseIsle/micro [PREVIEW_DIR]
+        --python tools/blender_sophia_anims.py -- scenery/LighthouseIsle/micro [PREVIEW_DIR [CLIP]]
 
 Writes sophia_chop.anim, sophia_gather.anim, sophia_bench.anim and sophia_wave.anim (the engine's
 vf-anim/1), and with PREVIEW_DIR a picture of each key pose. The .blend is only
@@ -26,6 +26,7 @@ out_dir, preview = args[0], (args[1] if len(args) > 1 else None)
 # engine bone -> (track id in the engine's rig, the Blender bone). Her rig's
 # "_l" bones are on her RIGHT (she faces +X in Blender and they sit at -Y).
 BONES = {
+    "hips": (1, "hips"),
     "r_thigh": (2, "thigh_l"), "l_thigh": (3, "thigh_r"), "spine": (4, "spine"),
     "chest": (5, "chest"), "neck": (6, "neck"), "head": (7, "head"),
     "r_shin": (8, "shin_l"), "l_shin": (9, "shin_r"),
@@ -85,17 +86,20 @@ CLIPS = {
     },
     "bench": {
         "length": 4.0, "speed": 1.0,
-        "about": "sitting on the log at the fire: feet on the ground, hands on the knees",
-        "keys": [(t, pose({"spine": (-23 + b_, 0, 0), "chest": (-16 + b_, 0, 0),
-                           "neck": (17, 0, 0), "head": (27, h, 0),
+        "about": "sitting on the log at the fire, leaning forward, hands on the wood beside her",
+        # at ease: leaning FORWARD with a round back, hands beside her on the
+        # log - never a hollow back
+        "keys": [(t, pose({"hips": (4, 0, 0), "spine": (12 + b_, 0, 0),
+                           # the neck comes back up: the head sits over the shoulders
+                           "chest": (14 + b_, 0, 0), "neck": (-28, 0, 0), "head": (-2, h, 0),
                            # (arms: solved below, palms on the log)
                            "r_arm": (0, 0, 0), "l_arm": (0, 0, 0),
                            "r_fore": (0, 0, 0), "l_fore": (0, 0, 0)},
                           # legs let out in front, not quite alike
-                          {"r_thigh": (-108, 0, -9), "l_thigh": (-101, 0, 8)},
+                          {"r_thigh": (-112, 0, -9), "l_thigh": (-105, 0, 8)},
                           {"r_shin": (74, 0, 0), "l_shin": (56, 0, 0)},
                           {"r_foot": (20, 0, 0), "l_foot": (30, 0, 0)}),
-                  (0, -0.63, 0), "smooth")
+                  (0, -0.749, 0), "smooth")
                  for t, b_, h in ((0.0, 0, 0), (1.3, 1.6, 4), (2.7, 0, -4), (4.0, 0, 0))],
     },
     "wave": {
@@ -115,8 +119,10 @@ arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
 body = max((o for o in bpy.data.objects if o.type == "MESH"), key=lambda o: len(o.data.vertices))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from blender_hands import bind_hands, hand_axes
+from blender_head import weight_head
 
 bind_hands(body, arm)  # as the exported model has them
+weight_head(body)  # or the preview shows a face hanging on the chest
 # engine (X left, Y up, Z ahead) -> her Blender axes (+X ahead, +Y left, +Z up)
 M = Matrix(((0, 0, 1), (1, 0, 0), (0, 1, 0)))
 
@@ -142,43 +148,74 @@ def rest_palms(clip, log_top, apart):
     """Arm angles that put both palms on the log, `apart` m from her middle,
     by a search on her own rig (mirrored for the left arm)."""
     _, first, off, _ = clip["keys"][0]
-    # the engine lays the model out at 1.15, feet at 0, then lowers the body
-    z = (log_top + 0.03 - off[1]) / 1.15 - 0.85
     hips = arm.pose.bones["hips"].bone.head_local
-    # right beside her seat, a touch behind: she leans back on them
-    target = Vector((hips.x - 0.12, -apart / 1.15, z))
+    axis_x, axis_z = hips.x, 0.13 / 1.15 - 0.85  # the log's axis, sideways
 
-    def arms(v):
-        ax, az, fx, fz = v
-        return {"r_arm": (ax, 0, az), "r_fore": (fx, 0, fz),
-                "l_arm": (ax, 0, -az), "l_fore": (fx, 0, -fz)}
+    def clearance(names):
+        """How far (m) the lowest of these bones' flesh is over the round log."""
+        evaluated = body.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        mesh = evaluated.to_mesh()
+        groups = {body.vertex_groups[n].index for n in names}
+        gap = min(
+            math.hypot(w.x - axis_x, w.z - axis_z) * 1.15 - 0.17
+            for w in (evaluated.matrix_world @ mesh.vertices[v.index].co
+                      for v in body.data.vertices
+                      if any(g.group in groups and g.weight > 0.9 for g in v.groups))
+            if w.z > axis_z)
+        evaluated.to_mesh_clear()
+        return gap
 
-    def cost(v):
-        apply({**first, **arms(v)}, off)
-        hand = arm.pose.bones["hand_l"]  # her right hand
-        palm = hand.head  # the wrist: the hand itself lies flat from there
-        # a slightly bent elbow and an untwisted forearm read as at ease
-        return (palm - target).length + 0.0006 * abs(v[2] + 14) + 0.0004 * abs(v[3])
+    # her height comes from the hip joint: measured on the mesh, the flesh of
+    # her seat ends 9 cm under it, and gives 1.5 cm on the wood
+    apply(first, off)
+    seat_top = axis_z + 0.17 / 1.15
+    hip_at = (arm.matrix_world @ arm.pose.bones["hips"].head).z
+    # cap at the authored seat height: raising to the formula seat put the
+    # palm targets out of arm reach on the seated-arm rig (2026-12-13).
+    off = (off[0], min(off[1], round(off[1] + (seat_top + (0.091 - 0.015) / 1.15 - hip_at) * 1.15, 3)), off[2])
+    print("bench body at %.3f" % off[1])
+    # the engine lays the model out at 1.15, feet at 0, then lowers the body
+    # right beside her seat, on the curve of the round log (its axis is 13 cm
+    # up and 17 cm under its top), the wrist a finger's width over the wood
+    ahead = 0.02
+    under = math.sqrt(0.17 ** 2 - ahead ** 2)
+    z = (log_top - 0.17 + under + 0.025 - off[1]) / 1.15 - 0.85
+    target = Vector((hips.x + ahead, -apart / 1.15, z))
 
-    lo, hi = (-10, -40, -45, -15), (50, 20, -2, 15)
-    best = [10.0, -5.0, -14.0, 0.0]
-    score, step = cost(best), 12.0
-    while step > 0.4:
-        moved = False
-        for k in range(4):
-            for sign in (1, -1):
-                trial = list(best)
-                trial[k] = min(hi[k], max(lo[k], trial[k] + sign * step))
-                c = cost(trial)
-                if c < score:
-                    best, score, moved = trial, c, True
-        if not moved:
-            step *= 0.5
-    apply({**first, **arms(best)}, off)
-    hand = arm.pose.bones["hand_l"]
-    miss = (hand.head - target).length
-    print("bench arms", [round(a, 1) for a in best], "wrist off by %.3f m" % miss)
-    solved = arms([round(a, 2) for a in best])
+    # each arm for itself: the two are not quite alike in the rig
+    solved = {}
+    for part, fore, bone, way in (("r_arm", "r_fore", "hand_l", 1.0),
+                                  ("l_arm", "l_fore", "hand_r", -1.0)):
+        aim = Vector((target.x, target.y * way, target.z))
+
+        def arms(v):
+            return {part: (v[0], 0, v[1] * way), fore: (v[2], 0, v[3] * way)}
+
+        def cost(v):
+            apply({**first, **arms(v)}, off)
+            palm = arm.pose.bones[bone].head  # the wrist: the hand lies flat from there
+            # a slightly bent elbow and an untwisted forearm read as at ease
+            return (palm - aim).length + 0.0006 * abs(v[2] + 14) + 0.0004 * abs(v[3])
+
+        lo, hi = (-10, -40, -45, -15), (50, 20, -2, 15)
+        best = [10.0, -5.0, -14.0, 0.0]
+        score, step = cost(best), 12.0
+        while step > 0.4:
+            moved = False
+            for k in range(4):
+                for sign in (1, -1):
+                    trial = list(best)
+                    trial[k] = min(hi[k], max(lo[k], trial[k] + sign * step))
+                    c = cost(trial)
+                    if c < score:
+                        best, score, moved = trial, c, True
+            if not moved:
+                step *= 0.5
+        apply({**first, **arms(best)}, off)
+        print("bench", part, [round(a, 1) for a in best], "wrist off by %.3f m"
+              % (arm.pose.bones[bone].head - aim).length)
+        solved.update(arms([round(a, 2) for a in best]))
+    apply({**first, **solved}, off)
     for key, side, out in (("r_hand", "l", -1.0), ("l_hand", "r", 1.0)):
         # palm down, fingers out along the log and a little back
         fingers, normal = hand_axes(body, arm, side)
@@ -195,24 +232,8 @@ def rest_palms(clip, log_top, apart):
         local = M.inverted() @ (parent.inverted() @ world) @ M
         solved[key] = tuple(round(math.degrees(a), 2) for a in local.to_euler("ZYX"))
         print("bench", key, solved[key])
-    # Set her down until the palms touch: the clearance of the lowest point of
-    # each hand over the round log (its axis along her sideways, 13 cm up).
     apply({**first, **solved}, off)
-    evaluated = body.evaluated_get(bpy.context.evaluated_depsgraph_get())
-    mesh = evaluated.to_mesh()
-    axis_x, axis_z = hips.x, 0.13 / 1.15 - 0.85
-    gaps = []
-    for side in ("l", "r"):
-        index = body.vertex_groups[f"hand_{side}"].index
-        gaps.append(min(
-            math.hypot(world.x - axis_x, world.z - axis_z) * 1.15 - 0.17
-            for world in (evaluated.matrix_world @ mesh.vertices[v.index].co
-                          for v in body.data.vertices
-                          if any(g.group == index and g.weight > 0.9 for g in v.groups))))
-    evaluated.to_mesh_clear()
-    drop = max(0.0, sum(gaps) / 2.0 + 0.008)  # pressed in a few millimetres
-    print("bench palms were", [round(g, 3) for g in gaps], "m over the log; lowered", round(drop, 3))
-    off = (off[0], round(off[1] - drop, 3), off[2])
+    print("bench palms over the log: %.3f %.3f m" % (clearance(("hand_l",)), clearance(("hand_r",))))
     clip["keys"] = [(t, {**p, **solved}, off, e) for t, p, _, e in clip["keys"]]
 
 
@@ -277,6 +298,8 @@ log = bpy.context.object
 # its axis 13 cm over the ground, so the top is at 30 cm
 log.location = (arm.pose.bones["hips"].bone.head_local.x, 0, 0.13 / 1.15 - 0.85)
 for name, clip in CLIPS.items():
+    if len(args) > 2 and name != args[2]:
+        continue
     log.hide_render = name != "bench"
     for k, (t, p, off, _) in enumerate(clip["keys"][:4]):
         # the bench from the side and from the front, the rest at three quarters
