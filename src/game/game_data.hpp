@@ -234,6 +234,13 @@ struct SophActionDef {
     std::string message;              // text at delivery
 };
 
+// What shows while something is chopped open: models parked until needed.
+struct ChoppingDef {
+    std::string round, roundHalf;
+    std::string coconut, coconutHalf;
+    float blockTop = 0.f; // world height of the chopping block's top
+};
+
 struct SophChatDef {
     std::string system; // persona prompt for the LIVE conversation (Gemma)
 };
@@ -327,6 +334,7 @@ struct GameData {
     // other things (game.json sophia.initiative.seated).
     float sophiaSeatedMin = 14.f, sophiaSeatedMax = 32.f;
     std::vector<std::string> sophiaSeatedMoods;
+    ChoppingDef chopping; // game.json chopping
     // A new game begins with the player sitting beside her (game.json opening).
     bool openingSits = false;
     glm::vec2 openingSeat { 0.f }; // x, z

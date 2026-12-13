@@ -144,6 +144,11 @@ struct GameRuntime {
     bool sitting = false;    // seated by the fire (spot 5); movement/jump stands
     glm::vec3 sitPos { 0.f }; // feet position while seated
     float sitYaw = 0.f;      // facing while seated (toward the fire)
+    float work = 0.f;       // 0 arms hanging .. 1 at work with the tool
+    float nutT = -1.f;      // seconds into breaking a coconut open; < 0 none
+    glm::vec3 nutPos { 0.f };
+    float nutPitch = 0.f;   // where the player looked before
+    float splitT = -1.f;    // seconds since a round of wood fell apart
     float openingTalkIn = -1.f; // until the first talk starts by itself; < 0 none
     bool sophiaFireSit = false; // she has taken the seat beside the player
     bool sophiaSteering = false; // fire-sit steering set her Command::Walk (reset on stand)

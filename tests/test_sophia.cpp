@@ -319,3 +319,73 @@ TEST_CASE("micro behaviour: turning back, a person does not swing wide")
     CHECK(ahead < 0.2f);
     CHECK(b.offset.z < -1.0f); // and then she is on her way
 }
+
+#include "voxel/arm_reach.hpp"
+
+TEST_CASE("arm reach: the wrists of the first-person body go where the work is")
+{
+    using namespace vf::voxel;
+    GlbModel model;
+    std::string err;
+    REQUIRE(loadGlb(std::string(VOXELFORGE_ASSET_DIR) + "/models/player_body.glb", model, err));
+    GlbActor actor;
+    REQUIRE(makeGlbActor(model, 1.0f, actor, err));
+    const MicroRig& rig = actor.rig;
+    // the arm links, by role: upper arm, forearm (child of an arm), hand
+    std::vector<int> upper, fore;
+    int chest = -1;
+    for (size_t i = 0; i < rig.bones.size(); ++i) {
+        const MicroBone& b = rig.bones[i];
+        if (b.role != BoneRole::Arm)
+            continue;
+        if (rig.bones[size_t(b.parent)].role == BoneRole::Arm)
+            fore.push_back(int(i));
+        else {
+            upper.push_back(int(i));
+            chest = b.parent;
+        }
+    }
+    REQUIRE(upper.size() == 2);
+    REQUIRE(fore.size() == 2);
+    for (size_t side = 0; side < 2; ++side) {
+        const MicroBone& u = rig.bones[size_t(upper[side])];
+        const MicroBone& f = rig.bones[size_t(fore[side])];
+        const glm::vec3 shoulder = u.a, elbow = f.a;
+        glm::vec3 wrist = f.b;
+        for (const MicroBone& h : rig.bones)
+            if (h.role == BoneRole::Hand && h.parent == fore[side])
+                wrist = h.a;
+        const float reach = glm::length(elbow - shoulder) + glm::length(wrist - elbow);
+        const float out = shoulder.x < rig.center.x ? -1.f : 1.f;
+        // chest high ahead, low ahead, down by the hip - with the chest bowed
+        for (const glm::vec3 to : { glm::vec3(-0.12f * out, -0.12f, 0.33f),
+                                    glm::vec3(-0.1f * out, -0.3f, 0.25f),
+                                    glm::vec3(0.05f * out, -0.4f, 0.1f) }) {
+            std::vector<glm::mat3> local(rig.bones.size(), glm::mat3(1.f));
+            local[size_t(chest)] = boneEulerMatrix({ 20.f, 0.f, 0.f });
+            std::vector<glm::mat3> rot;
+            std::vector<glm::vec3> xform;
+            composeBoneChain(rig, local, rot, xform);
+            const glm::mat3 R = rot[size_t(chest)];
+            const glm::vec3 t = xform[size_t(chest)];
+            const glm::vec3 target = R * shoulder + t + to; // from the bowed shoulder
+            const ArmPose arm = reachArm(shoulder, elbow, wrist,
+                                         glm::transpose(R) * (target - t),
+                                         { 0.6f * out, -1.f, -0.4f });
+            local[size_t(upper[side])] = arm.upper;
+            local[size_t(fore[side])] = arm.fore;
+            composeBoneChain(rig, local, rot, xform);
+            const glm::vec3 got = rot[size_t(fore[side])] * wrist + xform[size_t(fore[side])];
+            CAPTURE(side);
+            CAPTURE(to.z);
+            CHECK(glm::distance(got, target) < 0.01f);
+        }
+        // out of reach: a straight arm towards it, and no nonsense
+        const glm::vec3 far_ = shoulder + glm::vec3(0.f, 0.f, 3.f);
+        const ArmPose arm = reachArm(shoulder, elbow, wrist, far_, { out, -1.f, 0.f });
+        const glm::vec3 e = arm.upper * (elbow - shoulder) + shoulder;
+        const glm::vec3 w = arm.upper * (arm.fore * (wrist - elbow)) + e;
+        CHECK(glm::distance(w, shoulder) == doctest::Approx(reach).epsilon(0.01));
+        CHECK(glm::distance(glm::normalize(w - shoulder), glm::vec3(0.f, 0.f, 1.f)) < 0.05f);
+    }
+}

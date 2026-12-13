@@ -133,7 +133,7 @@ add_library(vf_core STATIC src/core/camera.cpp
                           src/voxel/live_editor.cpp
                           src/voxel/surfelize.cpp
                           src/voxel/micro_field.cpp src/voxel/micro_svo.cpp
-                          src/voxel/micro_behaviour.cpp src/voxel/micro_rig.cpp
+                          src/voxel/micro_behaviour.cpp src/voxel/micro_rig.cpp src/voxel/arm_reach.cpp
                           src/voxel/micro_clip.cpp
                           src/voxel/micro_mesh.cpp
                           src/voxel/mesh_lod.cpp
@@ -144,7 +144,7 @@ add_library(vf_core STATIC src/core/camera.cpp
                           src/voxel/scenery.cpp
                           src/voxel/picking.cpp src/voxel/editable_world.cpp
                           src/ai/ollama_client.cpp
-                          src/ai/opencode_client.cpp)
+                          src/ai/opencode_client.cpp src/ai/chat_llm.cpp)
 target_include_directories(vf_core PUBLIC src PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/external)
 target_compile_definitions(vf_core PUBLIC
     VOXELFORGE_ASSET_DIR="${VF_ASSET_PATH}")
@@ -250,7 +250,7 @@ target_include_directories(vf_micro_skin PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
 target_link_libraries(vf_micro_skin PRIVATE vf_core)
 
 # ---- MCP server -----------------------------------------------------------------
-add_executable(vf_mcp src/ai/mcp_server.cpp)
+add_executable(vf_mcp src/ai/mcp_server.cpp src/ai/mcp_core.cpp src/ai/mcp_authoring.cpp src/ai/mcp_inspection.cpp src/ai/mcp_placement.cpp src/ai/mcp_control.cpp)
 target_include_directories(vf_mcp PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(vf_mcp PRIVATE vf_core)
 
@@ -345,7 +345,9 @@ add_executable(voxelforge
     src/app/world/store_overlay.cpp
     src/app/world/surfel_stream.cpp
     src/app/frame/relight.cpp
-    src/app/world/micro_objects.cpp
+    src/app/world/micro_load.cpp src/app/world/micro_pick.cpp
+    src/app/world/micro_fur.cpp src/app/world/micro_behaviours.cpp
+    src/app/world/micro_studio.cpp
     src/app/world/lamps.cpp
     src/app/world/ui_settings.cpp
     src/app/textures/texture_bindings.cpp
@@ -383,9 +385,11 @@ add_executable(voxelforge
     src/app/frame/selftest.cpp
     src/app/frame/screenshot.cpp
     src/app/frame/profiler.cpp
-    src/app/game/game_mode.cpp
+    src/app/game/game_mode.cpp src/app/game/game_targets.cpp
+    src/app/game/game_save.cpp src/app/game/game_update.cpp
     src/app/game/sophia_ai.cpp
     src/app/game/sophia_mind.cpp
+    src/app/game/player_work.cpp
     src/app/game/game_chat.cpp
     src/app/game/game_hud.cpp
     src/app/game/game_ui.cpp

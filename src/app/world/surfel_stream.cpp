@@ -276,7 +276,7 @@ void App::describeSurfelsAt(const glm::ivec3& cell)
                  cell.x, cell.y, cell.z, atCell, floating, lone, all.size());
 }
 
-App::StickStyle App::stickStyleWanted() const
+StickStyle App::stickStyleWanted() const
 {
     if (const char* e = getenv("VF_THIN_FACES"))
         return atoi(e) != 0 ? StickStyle::Faces : StickStyle::Disks;

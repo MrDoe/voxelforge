@@ -288,37 +288,28 @@ def axe():
     return c
 
 
-def chopblock():
-    """A chopping block: a thick stump, its top worn pale, with split logs and chips."""
-    c = Cells(0.012)
-    bark, wood = (88, 60, 36), (192, 158, 104)
+# -------------------------------------------------- what gets chopped open --
+HUSK, FLESH = (96, 84, 40), (232, 228, 214)
 
-    def drum(cx, cz, r, h, base=0.0):
-        def inside(p):
-            lean = 1.0 + 0.05 * math.sin(p[1] * 18 + cx * 9)
-            return math.hypot(p[0] - cx, p[2] - cz) <= r * lean
-        c.fill([cx - r * 1.1, base, cz - r * 1.1], [cx + r * 1.1, h, cz + r * 1.1], inside,
-               PLAIN, bark, 12, 5)
-        # the pale, worn top with rings
-        c.fill([cx - r, h - 0.06, cz - r], [cx + r, h, cz + r],
-               lambda p: math.hypot(p[0] - cx, p[2] - cz) <= r * 0.94 and
-               (int(math.hypot(p[0] - cx, p[2] - cz) * 90) % 3 != 0 or p[1] < h - 0.03),
-               PLAIN, wood, 10, 6)
 
-    drum(0.0, 0.0, 0.22, 0.42)
-    # a notch where the axe bites
-    c.fill([-0.11, 0.36, -0.03], [0.11, 0.42, 0.03], lambda p: True, PLAIN, (96, 66, 40), 6, 7)
-    # split logs on the ground beside it, and a few chips
-    for k, (x, z, ang) in enumerate(((0.42, 0.10, 0.3), (0.40, -0.12, 2.9), (0.52, 0.0, 1.6))):
-        dx, dz = math.cos(ang) * 0.15, math.sin(ang) * 0.15
-        c.limb((x - dx, 0.055, z - dz), (x + dx, 0.055, z + dz), 0.055, 0.055, PLAIN,
-               (150, 112, 70) if k % 2 else (172, 130, 84), 12, 10 + k)
-        c.limb((x - dx, 0.055, z - dz), (x - dx * 0.97, 0.055, z - dz * 0.97), 0.056, 0.056,
-               PLAIN, wood, 8, 14 + k)
-    for k in range(7):
-        a = 0.9 * k + 0.4
-        c.ball((0.18 * math.cos(a) - 0.2, 0.012, 0.25 * math.sin(a) + 0.28), (0.03, 0.01, 0.015),
-               PLAIN, wood, 10, 20 + k)
+def coconut():
+    c = Cells(0.008)
+    c.ball((0.0, 0.072, 0.0), (0.068, 0.072, 0.068), PLAIN, HUSK, 14, 3, 0.04)
+    c.ball((0.0, 0.14, 0.0), (0.018, 0.012, 0.018), PLAIN, (58, 48, 26), 8, 4)
+    return c
+
+
+def coconut_half():
+    """Lying on its husk, the white meat up."""
+    c = Cells(0.008)
+    r = 0.068
+
+    def shell(p, lo, hi):
+        q = math.sqrt(p[0] ** 2 + (p[1] - r) ** 2 + p[2] ** 2)
+        return p[1] <= r and lo < q <= hi
+
+    c.fill([-r, 0.0, -r], [r, r, r], lambda p: shell(p, 0.055, r), PLAIN, HUSK, 14, 3)
+    c.fill([-r, 0.0, -r], [r, r, r], lambda p: shell(p, 0.036, 0.055), PLAIN, FLESH, 6, 8)
     return c
 
 
@@ -755,7 +746,6 @@ OBJECTS = {
     "isle_coconuts": coconuts,
     "isle_rope": rope,
     "isle_axe": axe,
-    "isle_chopblock": chopblock,
     "isle_corn": corn,
     "isle_recipebook": recipebook,
     "isle_carrots": carrots,
@@ -769,6 +759,8 @@ OBJECTS = {
     "isle_lamp": lambda: lantern(True),
     "isle_lamp_off": lambda: lantern(False),
     "isle_lamp_jetty": lambda: lantern(True, post=False),
+    "isle_coconut": coconut,
+    "isle_coconut_half": coconut_half,
     "isle_lamp_jetty_off": lambda: lantern(False, post=False),
     "isle_lamp_barn": lambda: wall_lantern(True),
     "isle_lamp_barn_off": lambda: wall_lantern(False),

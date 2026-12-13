@@ -5,6 +5,8 @@ wrist smeared the hand instead of bending it. From the wrist on, the hand now
 follows the hand bone alone, blending over the last centimetres of the arm.
 """
 
+import math
+
 
 def ramp(a, b, x):
     t = min(max((x - a) / (b - a), 0.0), 1.0)
@@ -25,7 +27,8 @@ def bind_hands(body, arm):
             if limb < 0.5:
                 continue
             s = (v.co - wrist).dot(along)
-            if (v.co - (wrist + along * max(s, 0.0))).length > 0.09:
+            # (the spread fingers of her A-pose reach 13 cm off the hand's axis)
+            if (v.co - (wrist + along * max(s, 0.0))).length > 0.14:
                 continue
             to_hand = ramp(-0.025, 0.02, s)
             if to_hand <= 0.0:
@@ -48,12 +51,45 @@ def hand_axes(body, arm, side):
     index = body.vertex_groups[f"hand_{side}"].index
     pts = np.array([v.co for v in body.data.vertices
                     if any(g.group == index and g.weight > 0.9 for g in v.groups)])
+    # where the hand really goes from the wrist: the scan's hand BONE points
+    # some 30 degrees elsewhere than the fingers do
+    fingers = (Vector(pts.mean(0).tolist()) - bone.head_local).normalized()
     pts -= pts.mean(0)
     flat = np.linalg.eigh(pts.T @ pts)[1][:, 0]  # the thinnest direction
-    fingers = (bone.tail_local - bone.head_local).normalized()
     normal = Vector(flat.tolist())
     normal = (normal - fingers * normal.dot(fingers)).normalized()
     # with the arms hanging, the palms face the body
     if normal.y * bone.head_local.y > 0:
         normal.negate()
     return fingers, normal
+
+
+def curl_fingers(body, arm):
+    """Half-close the fingers (the scan has no finger bones): relaxed when the
+    arm hangs, and round a haft when it holds one. After bind_hands."""
+    from mathutils import Matrix, Vector
+
+    # (distance from the wrist, bend) - outermost joint first, so that each
+    # nearer one carries what lies beyond it along
+    joints = ((0.146, math.radians(40)), (0.122, math.radians(55)), (0.090, math.radians(45)))
+    for side in ("l", "r"):
+        fingers, palm = hand_axes(body, arm, side)
+        wrist = arm.data.bones[f"hand_{side}"].head_local
+        index = body.vertex_groups[f"hand_{side}"].index
+        thumbward = Vector((1, 0, 0))
+        thumbward = (thumbward - fingers * thumbward.dot(fingers)).normalized()
+        axis = fingers.cross(palm).normalized()  # turning about it closes the hand
+        own = []
+        for v in body.data.vertices:
+            if not any(g.group == index and g.weight > 0.5 for g in v.groups):
+                continue
+            rel = v.co - wrist
+            s = rel.dot(fingers)
+            if not (rel.dot(thumbward) > 0.030 and s < 0.125):  # not the thumb
+                own.append((v, s))
+        for at, bend in joints:
+            pivot = wrist + fingers * at + palm * -0.004
+            for v, s in own:
+                share = ramp(at - 0.010, at + 0.010, s)
+                if share > 0.0:
+                    v.co = pivot + Matrix.Rotation(bend * share, 3, axis) @ (v.co - pivot)

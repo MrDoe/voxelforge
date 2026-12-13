@@ -441,7 +441,10 @@ Chains findChains(const GlbModel& m)
     // mid-thigh). Without legs==2 this stays empty: a quadruped's front
     // limbs are legs and are already found above.
     if (c.legs.size() == 2) {
-        const float armReach = m.lo.y + 0.55f * height;
+        // Measured from the hips too: the first-person body has head and neck
+        // cut away, which shortens the model and would leave its hands "high".
+        const float armReach = std::max(m.lo.y + 0.55f * height,
+                                        m.joints[size_t(c.root)].pos.y + 0.06f * height);
         for (size_t bi = 0; bi < body.size(); ++bi) {
             const int b = body[bi];
             const int nextBody = bi + 1 < body.size() ? body[bi + 1] : -1;

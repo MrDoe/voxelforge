@@ -12,7 +12,7 @@
 // server. Scripted runs never open the chat.
 #include "app/app.hpp"
 
-#include "ai/opencode_client.hpp"
+#include "ai/chat_llm.hpp"
 #include "ai/ollama_client.hpp"
 #include "audio/clip.hpp"
 #include "game/sophia_intent.hpp"
@@ -52,61 +52,6 @@ int ttsPort()
     return e && *e ? std::atoi(e) : 18765;
 }
 
-// The "text" string field of a raw-generate response ({"data":{"text":...}}),
-// with JSON string escapes decoded. "" when absent.
-std::string jsonTextField(const std::string& json)
-{
-    const size_t key = json.find("\"text\"");
-    if (key == std::string::npos)
-        return "";
-    size_t i = json.find(':', key);
-    if (i == std::string::npos)
-        return "";
-    i = json.find('"', i);
-    if (i == std::string::npos)
-        return "";
-    std::string out;
-    for (++i; i < json.size(); ++i) {
-        const char c = json[i];
-        if (c == '"')
-            break;
-        if (c != '\\') {
-            out += c;
-            continue;
-        }
-        if (++i >= json.size())
-            break;
-        switch (json[i]) {
-        case 'n': out += '\n'; break;
-        case 't': out += '\t'; break;
-        case 'r': out += '\r'; break;
-        case 'b': out += '\b'; break;
-        case 'f': out += '\f'; break;
-        case 'u': {
-            unsigned cp = 0;
-            for (int k = 0; k < 4 && i + 1 < json.size(); ++k) {
-                const char h = json[++i];
-                cp = cp * 16 + (h >= '0' && h <= '9' ? unsigned(h - '0')
-                                : h >= 'a' && h <= 'f' ? unsigned(h - 'a' + 10)
-                                : h >= 'A' && h <= 'F' ? unsigned(h - 'A' + 10) : 0);
-            }
-            if (cp < 0x80)
-                out += char(cp);
-            else if (cp < 0x800) {
-                out += char(0xC0 | (cp >> 6));
-                out += char(0x80 | (cp & 0x3F));
-            } else {
-                out += char(0xE0 | (cp >> 12));
-                out += char(0x80 | ((cp >> 6) & 0x3F));
-                out += char(0x80 | (cp & 0x3F));
-            }
-            break;
-        }
-        default: out += json[i]; break;
-        }
-    }
-    return out;
-}
 
 } // namespace
 
@@ -307,57 +252,18 @@ void App::gameChatWorker(std::vector<std::pair<std::string, std::string>> histor
         g.chatState = 0;
         g.chatDone = true;
     };
-    // The reply source (Options -> Chat): "openai" = the llama.cpp endpoint
-    // below; "opencode" = the local OpenCode service's RAW generate endpoint
-    // (no session/agent/tools — the prompt is entirely ours, the
-    // KonfliktCoach pattern). VF_LLM_* env still wins inside OllamaClient.
-    std::string content, llmErr;
-    bool llmOk = false;
-    if (provider == "opencode") {
-        std::string pid = "opencode-go", mid = model;
-        if (const size_t slash = model.find('/'); slash != std::string::npos &&
-            slash > 0 && slash + 1 < model.size()) {
-            pid = model.substr(0, slash);
-            mid = model.substr(slash + 1);
-        }
-        if (mid.empty())
-            mid = "beam-free";
-        std::string prompt = system + "\n\nConversation:\n";
-        for (const auto& [who, txt] : history)
-            prompt += who + ": " + txt + "\n";
-        prompt += "Sophia (reply in character only, plain text, no tool calls):";
-        vf::ai::OpenCodeClient oc([](const vf::ai::OpenCodeEvent&) {});
-        std::string err;
-        if (!oc.connect(&err)) {
-            llmErr = "OpenCode unreachable (" + err + ")";
-        } else if (stale()) {
-            return;
-        } else {
-            const std::string body =
-                "{\"prompt\":\"" + vf::ai::escapeJsonString(prompt) +
-                "\",\"model\":{\"id\":\"" + vf::ai::escapeJsonString(mid) +
-                "\",\"providerID\":\"" + vf::ai::escapeJsonString(pid) + "\"}}";
-            const std::string resp = oc.request(
-                "POST", "/api/experimental/generate/text", body, &err, 60);
-            oc.stop();
-            content = jsonTextField(resp);
-            llmOk = !content.empty();
-            if (!llmOk)
-                llmErr = "OpenCode generate failed (" + err + ")";
-        }
-    } else {
-        vf::ai::OllamaClient client(
-            url.empty() ? envOr("VF_LLM_URL", "http://127.0.0.1:8080/v1") : url,
-            model.empty() ? std::string("gemma-4-12b-uncensored") : model, 60000);
-        client.setBearer(envOr("VF_LLM_KEY", "sk-llama-local"));
-        std::vector<vf::ai::ChatMessage> msgs;
-        for (const auto& [who, txt] : history)
-            msgs.push_back({ who == "You" ? "user" : "assistant", txt });
-        const vf::ai::ChatResult res = client.chat(msgs, system, false);
-        content = res.content;
-        llmErr = res.error;
-        llmOk = res.ok;
-    }
+    // The reply source (Options -> Chat): "openai" = the llama.cpp endpoint;
+    // "opencode" = the local OpenCode service's RAW generate endpoint (no
+    // session/agent/tools — the prompt is entirely ours, the KonfliktCoach
+    // pattern). VF_LLM_* env still wins inside OllamaClient. The transport
+    // lives in src/ai/chat_llm.cpp so other surfaces can reuse it.
+    const vf::ai::ChatLlmResult llm =
+        vf::ai::chatComplete(provider, model, url, history, system, stale);
+    if (stale())
+        return;
+    const std::string content = llm.content;
+    const std::string llmErr = llm.error;
+    const bool llmOk = llm.ok;
     const std::string asked = history.empty() ? std::string() : history.back().second;
     std::vector<vf::game::SophPhrase> words;
     std::vector<std::string> known;

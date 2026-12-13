@@ -45,6 +45,9 @@ struct MicroOccluder {
     glm::vec3 aabbMax { 0.f };
     // false for objects that move: their shadow must not be baked in place
     bool castsBaked = true;
+    // "decor" in world.json: seen but not felt - what carries weight there is
+    // other geometry (the bench trunk over its voxel core).
+    bool decor = false;
 };
 
 // Does a micro object occlude this sun ray? 0 = occluded, 1 = clear.

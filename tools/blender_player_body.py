@@ -9,6 +9,7 @@ get their own colours, and the skeleton keeps the joint names the game's
 first-person poses use. Faces glTF +Z, feet at the origin.
 """
 import math
+import os
 import sys
 
 import bmesh
@@ -16,10 +17,39 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from blender_hands import bind_hands, curl_fingers  # noqa: E402
+
 out_path = sys.argv[sys.argv.index("--") + 1]
 arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
 body = max((o for o in bpy.data.objects if o.type == "MESH"), key=lambda o: len(o.data.vertices))
 CUT = 0.585          # model height of the cut (feet are at -0.85)
+bind_hands(body, arm)  # the scan carries the hands on the forearms; give them their own bone
+curl_fingers(body, arm)
+# the scan's forearms are far too short (19 cm): draw them out, hands and all,
+# so that the arms reach in front of the eyes at work
+STRETCH = 0.065
+for side in ("l", "r"):
+    fore, hand = arm.data.bones[f"forearm_{side}"], arm.data.bones[f"hand_{side}"]
+    a, along = fore.head_local.copy(), (hand.head_local - fore.head_local)
+    length, along = along.length, along.normalized()
+    gf, gh = (body.vertex_groups[f"{n}_{side}"].index for n in ("forearm", "hand"))
+    for v in body.data.vertices:
+        w = {g.group: g.weight for g in v.groups}
+        total = sum(w.values()) or 1.0
+        out = min(max((v.co - a).dot(along) / length, 0.0), 1.0)
+        share = (w.get(gh, 0.0) + w.get(gf, 0.0) * out) / total
+        if share > 0.0:
+            v.co = v.co + along * (STRETCH * share)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    eb = arm.data.edit_bones
+    step = along * STRETCH
+    eb[f"hand_{side}"].use_connect = False
+    eb[f"forearm_{side}"].tail += step
+    eb[f"hand_{side}"].head += step
+    eb[f"hand_{side}"].tail += step
+    bpy.ops.object.mode_set(mode="OBJECT")
 names = [g.name for g in body.vertex_groups]
 bones = {b.name: (b.head_local.copy(), b.tail_local.copy()) for b in arm.data.bones}
 

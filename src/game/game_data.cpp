@@ -549,6 +549,13 @@ bool parseGameData(const std::string& src, GameData& out, std::string& err)
         return false;
     }
     d.spawnYawDeg = number(*spawn, "yaw", 0.f);
+    if (const Json* c = root.find("chopping")) {
+        d.chopping.blockTop = number(*c, "blockTop", 0.f);
+        d.chopping.round = text(*c, "round");
+        d.chopping.roundHalf = text(*c, "roundHalf");
+        d.chopping.coconut = text(*c, "coconut");
+        d.chopping.coconutHalf = text(*c, "coconutHalf");
+    }
     if (const Json* open = root.find("opening")) {
         const auto& seat = list(*open, "seat");
         if (seat.size() == 2) {

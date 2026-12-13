@@ -87,7 +87,7 @@ bool App::microFieldSolidAt(size_t index, glm::vec3 p)
         return false; // a prop that has been taken
     const vf::voxel::MicroField& f = m_microFields[index];
     const vf::voxel::MicroOccluder& o = m_microOccluders[index];
-    if (f.size3() == 0)
+    if (f.size3() == 0 || o.decor)
         return false;
     glm::vec3 q = p;
     // The live Move preview shifts the RENDERED object; undo it first.

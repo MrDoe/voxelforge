@@ -32,6 +32,7 @@
 #include "core/log.hpp"
 #include "platform/window.hpp"
 #include "rhi/context.hpp"
+#include "app/app_types.hpp"
 #include "rhi/resources.hpp"
 #include "rhi/swapchain.hpp"
 #include "voxel/occluder_bits.hpp"
@@ -90,43 +91,18 @@
 namespace vf {
 namespace app {
 
-constexpr uint32_t kMaxFramesInFlight = 3;
-// per-frame descriptor sets (render/set_ring.hpp) must outlast that
-static_assert(kMaxFramesInFlight <= vf::SetRing::kSize);
-
-struct FrameSync {
-    VkSemaphore imageAvailable = VK_NULL_HANDLE;
-    VkFence inFlight = VK_NULL_HANDLE;
-    VkCommandBuffer cmd = VK_NULL_HANDLE;
-};
-
-// GPU timestamp profiling: kProfMarks timestamps per frame slot; the
-// consecutive deltas give per-pass GPU ms (geo = splat raster | SVO march,
-// post, fx = photorealism chain, taa, tail = blit+UI+transitions). Slot
-// results are read right after that slot's fence wait (its submission from
-// kMaxFramesInFlight frames ago is then complete) and reset inside the next
-// recording of the same slot.
-constexpr uint32_t kProfMarks = 6;
-
-// The studio's bone gizmo, in WORLD space. The three rings are the PROJECTED
-// CIRCLES of the bone's own axes, not fixed screen ellipses: a screen ellipse
-// claims a plane the bone does not have, so which ring "was" X depended on the
-// camera rather than on the bone - the first version's rings were misleading
-// for exactly that reason.
-struct BoneGizmo {
-    glm::vec3 centre { 0.f };   // the bone's joint, world (m)
-    glm::vec3 axis[3] { glm::vec3(1.f, 0.f, 0.f), glm::vec3(0.f, 1.f, 0.f),
-                        glm::vec3(0.f, 0.f, 1.f) }; // world dirs of LOCAL X/Y/Z
-    float radius = 0.f;         // ring radius, world (m)
-    glm::vec2 centrePx { 0.f }; // the joint in viewport (logical) pixels
-    float radiusPx = 0.f;       // the ring's screen size, for slop
-};
-
 class App {
 public:
     int run(const Args& args);
 
 private:
+    // (types extracted to app_types.hpp; members restored after the split)
+    RenderMode m_renderMode = RenderMode::Splats;
+    StickStyle stickStyleWanted() const;
+    StudioState m_studio;
+    std::vector<CardThumb> m_cardThumbs;
+    bool m_texPickerOpen = false;
+    std::vector<AiShot> m_aiShots; // screenshot thumbnails for the AI panel
     bool initWindow(const Args& args);
     bool initVulkan();
     void destroy();
@@ -289,18 +265,6 @@ private:
     // a door mesh gets its sun from the world, per vertex (micro_objects.cpp)
     void bakeMeshSun(std::vector<glm::vec4>& verts) const;
     void loadMicroObjects();
-    // Pick a MICRO object under a ray. The micro objects are separate SVO
-    // worlds, so the world's store march cannot see them; without this a
-    // micro object is invisible to the pointer and cannot be selected.
-    // Returns the file of the object hit, or an empty string.
-    struct MicroObjectPick {
-        bool hit = false;
-        float dist = 0.f;
-        glm::vec3 pos { 0.f };
-        glm::vec3 normal { 0.f, 1.f, 0.f };
-        glm::ivec3 cell { 0 };
-        std::string file;
-    };
     MicroObjectPick pickMicroObjects(const std::vector<vf::voxel::MicroOccluder>& occ,
                                      glm::vec3 ro, glm::vec3 rd) const;
     // THE pick, at a window position (logical pixels, top-left origin): the
@@ -309,18 +273,6 @@ private:
     // the VF_TEST_PICK_SCAN hook - so a test measures exactly what the
     // pointer does, not a re-implementation of half of it.
     vf::voxel::PickHit pickAtWindowPos(double mx, double my);
-    // A TEST-ONLY pointer override. The interactive input path (the gates
-    // that decide whether a pick happens at all, and the selection itself)
-    // used to be reachable ONLY with a real mouse, which meant it could not
-    // be tested without taking the user's pointer. This override injects a
-    // window position and a button state into processInput, so a headless
-    // run can drive the REAL path.
-    struct TestPointer {
-        bool valid = false;
-        double x = 0.0, y = 0.0;
-        bool ctrl = false;
-        bool lmb = false;
-    };
     TestPointer m_testPointer;
     // Is this manifest file a MICRO layer (a separate SVO world)?
     static bool isMicroLayer(const std::string& file) { return file.rfind("micro/", 0) == 0; }
@@ -414,18 +366,6 @@ private:
     std::shared_ptr<const std::unordered_set<uint64_t>> m_furnitureCells;
     // The fields the occluders point at; owning storage for the pointers.
     std::vector<vf::voxel::MicroField> m_microFields;
-    // MESH-AS-GROUND-TRUTH: when a micro layer has a meshSource, the field is
-    // derived from the mesh (deformed via LBS) instead of being pre-baked.
-    // Stored per micro world (parallel to m_microFields).
-    struct MicroMeshData {
-        std::vector<glm::vec3> restVerts;   // rest-pose vertices (metres, object frame)
-        std::vector<glm::vec3> deformedVerts; // scratch buffer
-        std::vector<int> skinBone;            // per-vertex bone index (-1 = unskinned)
-        std::vector<vf::voxel::MeshTri> tris;           // rest-pose triangles (for voxelization)
-        std::string meshPath;
-        std::string skinPath;
-        bool active = false;                  // true if meshSource is set and loaded
-    };
     std::vector<MicroMeshData> m_microMeshes;
     // One behaviour per micro world (parallel to m_microOccluders). A layer
     // with a "behaviour" in the manifest walks on its own.
@@ -450,76 +390,6 @@ private:
     // via unique_ptr so MicroBehaviour::clip can point into it.
     std::vector<std::vector<std::unique_ptr<vf::voxel::MicroClip>>> m_microClips;
 
-    // Animation studio state.
-    struct StudioState {
-        bool active = false;
-        bool overWorld = false;
-        std::string layerFile;
-        // THE STUDIO'S TARGET: the index into the micro layers (the same
-        // index m_microOccluders / m_microBehaviours / m_microClips use) of
-        // the layer the editor animates. Resolved from layerFile in
-        // loadMicroObjects().
-        //
-        // It used to be "index 0" everywhere, and index 0 in the shipped
-        // manifest is the VASE - so "--anim-layer micro/alpaca.vxw" framed,
-        // drove and displayed the vases while the panel header said
-        // "Object: micro/alpaca.vxw". -1 = no target (a typo'd name).
-        int targetIndex = -1;
-        std::string clipFile;
-        bool playing = true;
-        float time = 0.f;
-        float speed = 1.f;
-        // --anim-time: the clip clock is pinned to `time` and does not
-        // advance. A shot of the studio is reproducible only when this is
-        // on; without it the editor plays live (the behaviour owns the clock).
-        bool pinned = false;
-        int selectedBone = 0;
-        int selectedClip = 0;
-        bool showGrid = true;
-        bool showSkeleton = false;
-        // ---- the STAGE ---------------------------------------------------
-        bool showFloor = true;   // a chequered floor under the hooves
-        // what the gait is told to do while no clip plays
-        enum class Drive { Auto, Stand, Walk, Graze, Run };
-        Drive drive = Drive::Walk;
-        bool frozen = false;     // time stands still
-        int stepFrames = 0;      // ... except for this many frames
-        float rate = 1.f;        // slow motion / fast forward
-        // THE FOOTFALL RECORD: which hooves are down, over the last seconds.
-        // Bit 0 hind left, 1 front left, 2 hind right, 3 front right - a
-        // horse's walking order, so a walk draws as a staircase.
-        struct Footfall { float t; uint8_t down; };
-        std::deque<Footfall> footfalls;
-        float footClock = 0.f;
-        glm::vec3 camOffset { 0.f };
-        glm::vec3 lastCenter { 0.f };
-        bool camOffsetSet = false;
-        // ---- the BONE GIZMO ---------------------------------------------
-        // The selected bone gets three rings at its joint, and dragging one
-        // rotates that bone and STORES the result as a keyframe at the
-        // playhead. The state lives here because the frame loop owns the
-        // pointer while the panel owns the selection.
-        int gizmoDragBone = -1;            // the bone being dragged, -1 = idle
-        // The dragged bone's STABLE id. The rig can be reloaded mid-drag
-        // (Reload rig, a layer edit), and an index alone would then rotate
-        // whichever bone landed in that slot.
-        uint32_t gizmoDragBoneId = 0;
-        // Which of the bone's OWN axes (0 = X, 1 = Y, 2 = Z) the drag grabbed.
-        int gizmoDragAxis = -1;
-        // The grabbed ring's plane, frozen at the drag's start: the angle is
-        // measured in it, so the drag cannot jump when the bone turns under
-        // the pointer.
-        glm::vec3 gizmoCentre { 0.f };     // the joint, world
-        glm::vec3 gizmoPlaneN { 0.f, 1.f, 0.f };
-        glm::vec3 gizmoPlaneU { 1.f, 0.f, 0.f };
-        glm::vec3 gizmoPlaneV { 0.f, 0.f, 1.f };
-        float gizmoLastAngle = 0.f;        // radians, in that plane
-        float gizmoRadiusPx = 0.f;         // the ring's screen size (log)
-        // TRANSLATION: the joint itself is the drag handle (the centre dot),
-        // and the bone slides in the camera plane.
-        bool gizmoTranslating = false;
-        glm::vec2 gizmoLastMouse { 0.f };
-    } m_studio;
 
     // THE STUDIO'S TARGET, resolved. Every studio site (the panel, the
     // timeline, the camera, the clip clock) goes through these, so the
@@ -611,12 +481,6 @@ private:
     // The field each fur object was grown from, so the coat can be REBUILT
     // (the parameters changed) without re-reading the layers.
     std::vector<int> m_furSourceField;
-    // The glTF actors that wear a coat, by micro field index: their cards grow
-    // from the MESH, not from the field (which is only their game volume).
-    struct GlbCoat {
-        std::shared_ptr<const vf::voxel::GlbActor> actor;
-        std::string material;
-    };
     std::map<int, GlbCoat> m_glbCoats;
     // The FUR COAT's look. The sliders live in the sidebar's Rendering
     // section; the per-material switch lives in Textures, because a coat is a
@@ -929,21 +793,11 @@ private:
     vf::EnvironmentPass m_envPass;
     vf::TexAtlas m_texAtlas;   // optional PNG overrides (world.json "textures")
     std::string m_manifestPath; // world.json path (for atlas reloads)
-    // primary visibility renderer; SVO kept as the pixel reference;
-    // Dgs = opt-in 3DGS-style weighted-blended OIT transmittance composite.
-    //   Hybrid = as Dgs, with one-voxel sticks baked as solid voxel faces.
-    enum class RenderMode { Splats, Svo, Dgs, Hybrid };
-    RenderMode m_renderMode = RenderMode::Splats;
     // the modes that fade lone disks out (3DGS and hybrid)
     static bool softRimMode(RenderMode m)
     {
         return m == RenderMode::Dgs || m == RenderMode::Hybrid;
     }
-    // How one-voxel sticks are baked: voxel-face squares (surfels, hybrid),
-    // long splats along the stick (3DGS), or the old disks (VF_THIN_FACES=0;
-    // =1 forces the squares).
-    enum class StickStyle { Disks, Faces, Splats };
-    StickStyle stickStyleWanted() const;
     // Switch the backend; the surfels are re-baked when the new one needs the
     // other kind (a world reload, which keeps live edits).
     void setRenderMode(RenderMode m);
@@ -1006,13 +860,6 @@ private:
     // assets/textures/ (paths relative to the manifest dir, e.g. "textures/x.png")
     std::vector<vf::voxel::worldfile::TextureBinding> m_texBindings;
     std::vector<std::string> m_texFiles;
-    // Texture picker gallery thumbnails: one small Vulkan image + ImGui
-    // descriptor per file in m_texFiles. Rebuilt when the file list changes.
-    struct TexThumb {
-        std::string file;
-        vf::Image3D img {};
-        ImTextureID id = 0;
-    };
     std::vector<TexThumb> m_texThumbs;
     bool m_texThumbsDirty = true;
     // Foliage-card picker (world.json "foliageCards": mat -> card name, joined
@@ -1020,15 +867,8 @@ private:
     std::vector<vf::voxel::worldfile::FoliageCardBinding> m_cardBindings;
     // available cards: name -> png file (relative to assets/textures/cards/)
     std::vector<std::pair<std::string, std::string>> m_cardFiles;
-    struct CardThumb { std::string file; vf::Image3D img {}; ImTextureID id = 0; };
-    std::vector<CardThumb> m_cardThumbs;
     bool m_cardThumbsDirty = true;
     bool m_cardApplyPending = false;
-    // One modal picker serves BOTH gallery pickers (material photo textures
-    // and foliage cards). Per-material rows now show a single "Choose…"
-    // button instead of an inline wall of thumbnails.
-    enum class TexturePickerKind : uint8_t { Texture, Card };
-    bool m_texPickerOpen = false;
     TexturePickerKind m_texPickerKind = TexturePickerKind::Texture;
     int m_texPickerMaterial = 0;
     char m_texPickerFilter[128] = {};
@@ -1186,8 +1026,6 @@ private:
                                      std::string(vf::voxel::EditableWorld::kRaiseLayerName),
                                      std::string("raise") };
     vf::ai::ChatUi m_chatUi;
-    struct AiShot { std::string path; vf::Image3D img {}; ImTextureID id = 0; int w = 0, h = 0; };
-    std::vector<AiShot> m_aiShots; // screenshot thumbnails for the AI panel
     float m_uiFontScale = 2.0f;     // ImGui text/style scale from world.json "ui"
     ImGuiStyle m_uiBaseStyle {};    // captured once before any scaling
     vf::voxel::PickHit m_hoverHit;
@@ -1392,14 +1230,6 @@ private:
     // inverse edits + the height-texture rise the replay needs. A stroke too
     // large to record is dropped wholesale instead of becoming a partial undo.
     std::unordered_map<uint64_t, vf::voxel::StoreEdit> m_undoPending;
-    // per stroke: the inverse edits, the height-texture rise they need, and
-    // the refresh margin the stroke itself used. The margin must be replayed
-    // or the undo re-derives far more geometry than the stroke touched.
-    struct UndoStep {
-        std::vector<vf::voxel::StoreEdit> edits;
-        int rise = 2;
-        int margin = vf::voxel::LiveEditor::kStampMargin;
-    };
     std::vector<UndoStep> m_undo;
     int m_strokeRiseCells = 2; // forward height-texture headroom; finishStroke
                                 // derives the inverse/undo headroom separately
@@ -1533,10 +1363,6 @@ public:
     // manifest's by loadMicroObjects.
     std::vector<vf::voxel::worldfile::WorldLayer> m_extraMicroLayers;
     std::vector<std::string> m_microBehaviourKeys; // parallel to m_microBehaviours
-    // layer name -> replacement file and behaviour (broken machines in game mode)
-    struct MicroOverride {
-        std::string file, behaviour;
-    };
     std::map<std::string, MicroOverride> m_microOverrides;
     // The light set the world derived last; game mode puts the torch over it.
     vf::voxel::LightUBO m_baseLights {};
@@ -1614,6 +1440,11 @@ public:
     void sophiaMindStop();
     void sophiaMindReset();
     void sophiaHoldTool();
+    // The player's arms and tool, and what is being chopped (player_work.cpp).
+    void playerHands(float dt);
+    void playerChopProps(float dt);
+    bool playerBreakNut(); // start the coconut; false when there is none to break
+    void playerNutTick(float dt, GameKeys& keys);
     bool sophiaWalkTo(size_t micro, vf::voxel::MicroBehaviour& b, float dt, glm::vec2 to,
                       float arrive);
     void sophiaStance(vf::voxel::MicroBehaviour& b, float dt);

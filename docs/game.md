@@ -25,13 +25,13 @@ in fullscreen.
 | `C` or `Ctrl` (held) | dive: in deep water the head goes under, and forward swims where you look (down to the sea bed, up to the surface); let go and you drift up. The breath lasts 45 s (the **Air** meter with its bubbles shows below the clock while it is not full); out of air he strikes for the surface, gasps, and is fine. Nothing drowns |
 | (steps and stairs) | climbed by walking; the view glides after the body instead of jumping a step at a time |
 | `E` or `Enter` | use: pick up, operate |
-| left mouse button (held) | use the tool in your hand: the spade digs soft ground, the pickaxe also digs into rock and breaks stones loose, the axe chops logs at a chopping block. The tool is seen in your hand and swings with each blow |
+| left mouse button (held) | use the tool in your hand: the spade digs soft ground, the pickaxe also digs into rock and breaks stones loose, the axe chops logs at a chopping block. Your own arms take the tool in both hands for a blow, and a round of wood on the block splits when the blade arrives; between blows the tool hangs in your right hand, seen by looking down |
 | `1`-`9`, mouse wheel | take a tool in hand (the tools you carry, in the order you found them; the one in your hand is lit in the bar at the bottom); the same number again, or the same tool in the bag, puts it away and frees your hands |
 | `J` | the mission book: the missions you have opened, the steps done and the one to do now; **Follow this mission** puts its step first on the screen (also **Mission book** in the bag) |
 | `I` or `Tab` | the bag: your tools (click one to take it in hand), what you carry, and buttons for **Drink**, **Eat** and the torch |
 | `L` | torch, once you have one (held in your left hand while it burns) |
 | `Q` | drink from the full bottle |
-| `F` | break open a coconut with the pickaxe and eat it; at a burning fire, grill a corn cob and eat it (also **Eat** in the bag) |
+| `F` | break open a coconut with the pickaxe (held up in your left hand) and eat it; at a burning fire, grill a corn cob and eat it (also **Eat** in the bag) |
 | `W` / `S` at a coconut palm | climb up and down; `Space` lets go |
 | `Esc` | pause menu: resume, options, main menu, return to the start, new game, quit |
 | `F11` | fullscreen on or off |
@@ -234,7 +234,7 @@ These are scenery features, visible in the editor too.
   the game's props.
 
 LighthouseIsle's own micro objects are written by `tools/isle_micro.py`
-(animals, wind wheel, cog, and the rope, axe, chopping block and corn) and `tools/isle_prop_colors.py` (prop colours); the fire pit by `tools/isle_campfire.py`; its
+(animals, wind wheel, cog, and the rope, axe and corn) and `tools/isle_prop_colors.py` (prop colours); the fire pit by `tools/isle_campfire.py`; its
 lighthouse and windmill by `tools/isle_nature.py`; the rucksack by
 `tools/isle_backpack.py`; one building, its parts and its textures by
 `tools/isle_genhouse.py`.
@@ -313,7 +313,22 @@ with Blender:
 |---|---|
 | `tools/build_sophia_mouth.sh` | `micro/sophia.glb`: head and neck re-weighting (the scanned weights left the face on the chest), hands bound to their own bones (`tools/blender_hands.py`; the engine adds a hand bone per arm, so clips can lay a palm flat), jaw hinge, teeth, tongue, slit lips (run this instead of exporting by hand) |
 | `tools/blender_sophia_anims.py` | `micro/sophia_{chop,gather,wave,bench}.anim`; the bench arms are solved so her palms rest on the log |
-| `tools/blender_player_body.py` | `assets/models/player_body.glb`, the first-person body |
+| `tools/blender_player_body.py` | `assets/models/player_body.glb`, the first-person body (hand bones, half-closed fingers, forearms drawn out so the hands reach into view) |
+
+## Work and wood
+
+`src/app/game/player_work.cpp` poses the first-person arms (two-bone reach,
+`voxel/arm_reach`) and moves the parked models of what gets chopped. The
+`chopping` block of `game.json` names them (`round`, `roundHalf`, `coconut`,
+`coconutHalf`) and `blockTop`, the world height of the chopping block's top.
+
+The cut wood is photo-textured glTF, built by `python3 tools/isle_logs.py`
+(shapes: `tools/blender_logs.py`; sawn ends: ambientCG TreeEnd001-004, CC0):
+rounds, the chopping block, the woodpile behind the cottage and the trunk by
+the fire. A model carries one colour and one normal picture, so each is an
+atlas. The trunk by the fire has `"behaviour": "decor"` in `world.json` (seen,
+not felt): what you sit on is the thin voxel core inside it,
+`isle_firelog.vxw`.
 
 ## Testing
 
