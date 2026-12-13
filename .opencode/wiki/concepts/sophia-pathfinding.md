@@ -1,0 +1,165 @@
+---
+title: Sophia pathfinding
+tags: [sophia, walk-path, astar, game, locomotion]
+sourceRefs: [src/game/walk_path.cpp, src/game/walk_path.hpp, src/app/game/sophia_mind.cpp, tests/test_sophia.cpp]
+lastReviewed: 2026-12-13
+---
+
+# Sophia pathfinding
+
+Sophia walks orders (come/follow/errands/fire seat) along a searched way:
+`vf::game::findWalkPath` (A\* on a 0.5 m grid over the live `gameSolid`
+oracle, string-pulled), driven by `App::sophiaWalkTo` in
+`src/app/game/sophia_mind.cpp`. Three layers each had a "stuck" bug; all three
+are fixed and pinned.
+
+## 1. The search was plan-only — and single-layer
+
+- **Height-blind reach.** "Reached" and "nearest" measured plan distance
+  only, so the cell *under* a loft floor counted as arrived and the search
+  stopped beneath the room. Fix: `findWalkPath(..., goalY)` — the metric is
+  plan distance + |ground − goalY| (NaN = any height), the shortcut check
+  and `sophiaWalkTo`'s arrival require the height to match within 0.6 m, and
+  the A\* priority uses the same metric when height-aware (otherwise the
+  6000-cell budget is spent wandering the ground floor;
+  `kLean` interpolation unchanged).
+- **One ground per cell.** `seen` was keyed by (x, z) alone: a cell first
+  reached under a deck (ground 0.5) claimed the cell forever, so the same
+  cell on the deck (2.5) could never be generated — no stair ever reached
+  the floor above. Fix: key by (x, z, height band ≈ 2×stepUp), with a
+  footing cache keyed by (cell, parent-height band) so the solid-test count
+  stays in budget (the "asks sparingly" test: wall detour ≈184k < 200k).
+
+Pinned by `walk path: a goal on a deck is not reached under the deck` in
+`tests/test_sophia.cpp` (plan-only stops under the deck; height-aware goes
+round and up the ramp).
+
+## 2. Arrival was plan-only in the mind — the doorway freeze
+
+`come` completed on plan distance < 1.6 m (`toHim`), and `follow` idled on
+plan < 1.9/2.6 m. Passing *under* the player (loft above, doorway below)
+finished the order mid-threshold; the embedded recovery then dumped her
+outside the door and the attention/converse hold froze her there facing the
+player — measured: offset bit-frozen, heading → player plan direction, no
+"DONE" path fired. Fix: every plan-distance completion also requires
+|her feet − player feet| ≤ 0.6 m (`dyHim` in `sophiaMindSteer`: come,
+follow, job Returning). `sophiaWalkTo`'s own arrival was already
+height-gated.
+
+## 3. Path exhaustion pushed into walls
+
+When a searched path ran out far from the goal she kept heading straight at
+it forever. Fix: at the nearest reachable cell (path exhausted, < 0.45 m
+from the back) a far goal now ends the walk (stand at the barrier); an
+empty path ends it after 6 s without progress. Near the goal (< 2.5×arrive)
+the final straight push remains (seat step). Turns also slow her to
+0.7 m/s within 1.2 m of a turn point — at full stride the wide turn
+overshot string-pulled corners into the obstacles the way avoids (the
+overshoot is what put her into the door leaf in the freeze above).
+
+## What she still cannot do
+
+Her ground clamp was `terrainTopAt` (heightfield only): she sank through
+every floor above it. Fixed for Sophia only (see below); animals keep the
+terrain clamp.
+
+## Stairs (support surface, 2026-12-13)
+
+`App::supportTopAt(x, z, nearY, skipMicro)` returns the highest standable
+surface in a window about her current bottom (+0.45/−1.05 m): world store
+cells (foliage mat 8 excluded — a canopy is not a floor), every micro field
+except herself / the player body / swimmers (stair flights are micro
+meshes), with the smooth heightfield winning inside the window and as the
+out-of-window fallback. Wired into Sophia's per-hoof clamp, AABB fallback,
+slope feed and legIK `groundAt` in `micro_behaviours.cpp`; animals are
+unchanged. She now climbs the barn's lower flight to the gallery reliably
+and the upper ship-stair flight when the search phases allow (trace:
+feet ≈10.8 m in the upper room in one run, gallery stand in others).
+
+Search side: a goal floors away from her feet switches `findWalkPath` to
+fine rules (cell 0.25 m, stepUp 0.55, 16000 cells) — the upper flight rises
+0.25 m per 0.2 m tread = 0.625 m per default cell, more than the default
+stepUp, so the coarse grid can never climb it at any budget. And the
+straight push at a path's end is now height-gated: pushing across a floor
+boundary slid her down the next flight in a gallery↔ground oscillation;
+at a height miss > 1 m she re-searches from the new floor first, then
+stands (order ends) instead of pushing.
+
+## Opening doors herself, and asking him along
+
+When a searched way ends short of the goal (exhausted/empty) and a closed
+hinge door is near, she makes the doorstep a sub-goal (`SophiaMind::
+doorGoal`), walks there in the same walk machinery, toggles the door
+(`App::toggleDoor`, group-wise), and invites the player: message +
+chat line "Come with me — through here." (`sophiaUtter`), facing him
+(`converse`), standing at the step until he is within ~3 m or 10 s pass
+(`doorWait`), then through. One door per cooldown (4 s); only on an order,
+never while wandering. A 1 m doorway can fall between two 0.5 m grid
+centres (passable band narrower than the spacing — run-to-run phase luck),
+so `findWalkPath` gained a third, thread-through attempt at
+0.7×tight radius when both wider searches miss the goal.
+
+Doors evidence (closed-door legs, both leaves observed opening by her):
+barn_back in one run, barn_front in another; arrival inside 1.7–2.1 m.
+Post-order wander can still carry her out through decor window openings
+(windows are non-solid for everyone) — she then sinks to the terrain
+(foliage excluded from support) and can re-enter through a door she opens
+herself. ## Evidence
+
+Adversarial script (`/tmp/opencode/sophia_stuck.script`, 49 steps, PASS):
+beach → cottage interior (1.41 m), out of the cottage (2.20 m), through the
+opened barn doors to the ground floor (0.82 m; was frozen at the door,
+4.09 m), deep jungle east (1.64 m), volcano slope SE (1.54 m). Baseline
+`tests/game/sophia_check.sh fire|orders` green before and after.
+Door-prompt aiming trap found en route: aim at a leaf centre, not the seam
+(`aimedDoor` marches the ray; the seam gap passes). Doors/self-open legs:
+`/tmp/opencode/sophia_doors.script` (closed barn doors, self-open + invite +
+arrival inside; loft leg plan-near).
+
+## Vertical jitter — support discontinuity (measured, fixed)
+
+Walking traces (`VF_TRACE_BEHAVIOUR` + `VF_TRACE_GROUND`, behaviour 9):
+offset.y changed by exactly the clamp rate limits (−0.02/+0.03 per frame)
+on the median walking frame, with 2431 up/down sign changes — the clamp was
+saturated chasing a discontinuous support. Hoof deficit alternated
++0.027/−0.023 at stride frequency: `supportTopAt` flipped between the
+smooth heightfield and the store's voxel staircase (~0.1 m above it) foot
+by foot. Fixes in `supportTopAt`:
+- only a surface **>0.12 m above the smooth heightfield** replaces it
+  (real structure: treads, floors, thresholds; pebbles and terrain cells
+  never do);
+- world cells return their **exact top**, micro fields are **bisected** to
+  their SDF surface (was a 0.05 m scan + 0.025 fudge).
+
+After: median |dy|/frame 0.020 → 0.0011, sign changes 2431 → 282 (residual
+±0.01 corrections at stride frequency, sub-visible), hoof deficit mostly
+±0.000–0.01.
+
+## Progress monitor + sidestep (stuck in front of obstacles)
+
+On a searched way she could still stall facing an obstacle the disc
+checks missed (threshold, leaf edge, stone on a grazed segment): refused
+steps, heading fight between the obstacle scan and the path target —
+jitter in place while re-searches handed back the same way. `sophiaWalkTo`
+now measures her centre displacement over rolling 3 s windows; under
+0.35 m while meant to be walking (and >2×arrive from the goal, not in a
+door invite/sub-goal) it takes a **sidestep sub-goal** (`detourGoal`):
+candidate points 1.1–1.5 m out at ±55°/±90° (probed for support + body
+room along the way and at the point), walks there, then searches the real
+goal afresh. The path-exhausted give-up tries the same sidestep before
+ending the order. Proven at the locked generator-house door (not a hinge,
+so no self-open): "sophia sidesteps an obstacle she stalls at".
+
+## The player cannot stand on her
+
+`gameSolid`'s plain micro loop made Sophia's field solid everywhere, so
+the player landed and stood on her head/shoulders. Her field is now
+excluded from that loop; she enters solidity only through the animal
+keep-out wall (cylinder at her centre, `microAnimalAt`), and the
+inside-test gained a below-feet sample so hovering over her shrinks the
+keep-out instead of floating at the test's 2.2 m cap — the player falls
+*through* her volume to the ground (brief clip) rather than standing.
+Verified by drop test (`expect height` after falling onto her spot).
+
+See [[concepts/collision]] (the walker footprint/escape she bypasses while
+on a searched path) and [[concepts/animal-gait]].

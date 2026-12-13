@@ -94,6 +94,14 @@ void App::sophiaOrder(const std::string& id)
     m.pathGoal = glm::vec2(1e9f);
     m.best = 1e9f;
     m.lost = 0.f;
+    m.doorWait = 0.f;
+    m.doorCooldown = 0.f;
+    m.doorGoal = glm::vec2(1e9f);
+    m.doorIndex = -1;
+    m.progPos = glm::vec3(1e9f);
+    m.progClock = 0.f;
+    m.detourGoal = glm::vec2(1e9f);
+    m.detourCooldown = 0.f;
     // asked while still sitting on the beach: she gets up
     g.state.flags.insert("stood:" + m_sophiaFile);
     spdlog::info("game: sophia order '{}'", m.order);
@@ -118,10 +126,64 @@ bool App::sophiaWalkTo(size_t i, vf::voxel::MicroBehaviour& b, float dt, glm::ve
                 }
         return found;
     };
-        const glm::vec2 d = p - here;
+        // Sub-goals first: a shut door's step, or a sidestep around an
+        // obstacle she stalls at (progress monitor below).
+        const bool toDoor = m.doorGoal.x < 1e8f;
+        const bool toDetour = !toDoor && m.detourGoal.x < 1e8f;
+        const glm::vec2 wp = toDoor ? m.doorGoal : toDetour ? m.detourGoal : p;
+        const float warrive = toDoor ? 0.7f : toDetour ? 0.45f : arrive;
+        const glm::vec2 d = wp - here;
         const float len = glm::length(d);
-        if (len < arrive)
-            return true;
+        // Her feet height and the goal's: "arrived" in plan view under a loft
+        // floor is not arrived — the way up the stairs is the way there.
+        const glm::vec2 him(m_game.player.pos.x, m_game.player.pos.z);
+        float goalY = glm::distance(wp, him) < 2.f
+                          ? m_game.player.pos.y
+                          : terrainTopAt(wp.x, wp.y);
+        const float feetY = b.pivot.y + b.renderOffset().y;
+        if (toDoor || toDetour) {
+            const float s = supportTopAt(wp.x, wp.y, feetY, int(i));
+            if (s > -1e8f)
+                goalY = s;
+        }
+        if (len < warrive && std::abs(feetY - goalY) <= 0.6f) {
+            if (toDetour) {
+                // Sidestep reached: the obstacle is now beside her, not in
+                // front — search the real goal again from here.
+                m.detourGoal = glm::vec2(1e9f);
+                m.path.clear();
+                m.pathGoal = glm::vec2(1e9f);
+                m.searchWait = 0.f;
+                m.stuck = 0.f;
+                m.lost = 0.f;
+                m.progPos = glm::vec3(1e9f);
+                return false;
+            }
+            if (!toDoor)
+                return true;
+            // At the step: open it (unless he opened it first), ask him along.
+            const int door = m.doorIndex;
+            m.doorGoal = glm::vec2(1e9f);
+            m.doorIndex = -1;
+            m.path.clear();
+            m.pathGoal = glm::vec2(1e9f);
+            m.searchWait = 0.f;
+            m.lost = 0.f;
+            if (door >= 0 && size_t(door) < m_microBehaviours.size() &&
+                m_microBehaviours[size_t(door)].active &&
+                m_microBehaviours[size_t(door)].kind ==
+                    vf::voxel::MicroBehaviour::Kind::Hinge &&
+                !m_microBehaviours[size_t(door)].open) {
+                toggleDoor(door);
+                m.doorCooldown = 4.f;
+                m.doorWait = 10.f;
+                sophiaUtter("Come with me — through here.", "");
+                b.converse(him - here, 3.f);
+                spdlog::info("game: sophia opens a door herself");
+            }
+            b.command = Command::Stop;
+            return false;
+        }
         // seated: up first, the stand clip plays through
         if (b.clip && b.clipActive && b.clip->name == "sit") {
             b.startClip(clipNamed("stand"));
@@ -136,15 +198,122 @@ bool App::sophiaWalkTo(size_t i, vf::voxel::MicroBehaviour& b, float dt, glm::ve
         }
         if (b.clip && b.clipActive)
             b.startClip(nullptr);
+        // The invitation after opening a door herself: stand at the step and
+        // ask him along, but only wait so long — an order must not hang on
+        // him dawdling a lifetime away. Near enough (or timed out): through.
+        m.doorCooldown = std::max(0.f, m.doorCooldown - dt);
+        if (m.doorWait > 0.f) {
+            m.doorWait -= dt;
+            const float apart = glm::length(m_game.player.pos - centre);
+            if (apart < 3.f || m.doorWait <= 0.f) {
+                m.doorWait = 0.f;
+                m.path.clear();
+                m.pathGoal = glm::vec2(1e9f);
+                m.searchWait = 0.f;
+                m.lost = 0.f;
+                m.stuck = 0.f;
+            } else {
+                m.lost = 0.f; // waiting on purpose is not being lost
+                b.command = Command::Stop;
+                b.hasHeadingTarget = true;
+                b.headingTarget = std::atan2(him.x - here.x, him.y - here.y);
+                return false;
+            }
+        }
+        // PROGRESS MONITOR. On a searched way she can still end up facing
+        // an obstacle the disc checks missed (a threshold, a leaf edge, a
+        // stone the string-pulled segment grazes): the step is refused or
+        // withdrawn every frame and she jitters in place while the
+        // re-search (stuck > 2.5 s below) hands back the same way. Measure
+        // her actual displacement: under 0.35 m in a 3 s window while meant
+        // to be walking => sidestep sub-goal around the obstacle at a
+        // distance, then a fresh search from there. Inviting at a door and
+        // doorstep/detour sub-goals are not stalls.
+        m.detourCooldown = std::max(0.f, m.detourCooldown - dt);
+        // One sidestep search, shared by the progress monitor and the
+        // path-exhausted give-up below: candidates around her at a distance,
+        // scored by forwardness, each probed for support + body room along
+        // the way and at the point itself.
+        const auto tryDetour = [&]() -> bool {
+            const glm::vec2 fwd = len > 1e-4f ? d / len : glm::vec2(1.f, 0.f);
+            m_solidSkip = int(i);
+            const vf::voxel::SolidTest solidAt = gameSolid(centre);
+            m_solidSkip = -1;
+            glm::vec2 bestPt { 0.f };
+            float bestScore = -1e9f;
+            const float angs[4] = { -0.96f, 0.96f, -1.57f, 1.57f };
+            const float dists[2] = { 1.5f, 1.1f };
+            for (float ang : angs) {
+                const float ca = std::cos(ang), sa = std::sin(ang);
+                const glm::vec2 dir(fwd.x * ca - fwd.y * sa, fwd.x * sa + fwd.y * ca);
+                for (float dist : dists) {
+                    const glm::vec2 cand = here + dir * dist;
+                    const float sup = supportTopAt(cand.x, cand.y, feetY, int(i));
+                    if (sup <= -1e8f || std::abs(sup - feetY) > 0.75f)
+                        continue;
+                    bool freeNow = true;
+                    for (float t = 0.25f; t <= 1.f && freeNow; t += 0.25f) {
+                        const glm::vec2 q = glm::mix(here, cand, t);
+                        for (float h : { 0.25f, 0.9f, 1.5f })
+                            freeNow = freeNow && !solidAt({ q.x, sup + h, q.y });
+                    }
+                    for (float a = 0.f; a < 6.2832f && freeNow; a += 0.7854f)
+                        for (float h : { 0.9f, 1.5f })
+                            freeNow = freeNow &&
+                                      !solidAt({ cand.x + std::cos(a) * 0.26f,
+                                                 sup + h,
+                                                 cand.y + std::sin(a) * 0.26f });
+                    if (!freeNow)
+                        continue;
+                    const float score = glm::dot(dir, fwd) - 0.15f * dist;
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestPt = cand;
+                    }
+                }
+            }
+            if (bestScore <= -1e8f) {
+                m.detourCooldown = 3.f;
+                return false;
+            }
+            m.detourGoal = bestPt;
+            m.path.clear();
+            m.pathGoal = glm::vec2(1e9f);
+            m.searchWait = 0.f;
+            m.detourCooldown = 6.f;
+            spdlog::info("game: sophia sidesteps an obstacle she stalls at");
+            return true;
+        };
+        if (m.progPos.x > 1e8f) {
+            m.progPos = centre;
+            m.progClock = 0.f;
+        }
+        m.progClock += dt;
+        if (m.progClock >= 3.f) {
+            const float disp = glm::length(centre - m.progPos);
+            m.progPos = centre;
+            m.progClock = 0.f;
+            if (!toDoor && !toDetour && disp < 0.35f && len > warrive * 2.f &&
+                m.detourCooldown <= 0.f) {
+                if (!tryDetour()) { // no sidestep found: at least search afresh
+                    m.path.clear();
+                    m.pathGoal = glm::vec2(1e9f);
+                    m.searchWait = 0.f;
+                }
+                return false;
+            }
+        }
         // The way there, searched again when the goal has moved or she is held up.
         m.stuck = glm::distance(here, m.last) > 0.5f ? 0.f : m.stuck + dt;
         if (m.stuck == 0.f)
             m.last = here;
-        const bool ranOut = !m.path.empty() && m.step >= m.path.size() && m.stuck > 0.6f;
+        const bool ranOut = !m.path.empty() &&
+                            m.step >= m.path.size() &&
+                            (m.stuck > 0.6f || std::abs(feetY - m.pathFromY) > 1.f);
         m.searchWait -= dt;
         // at most one search a second: a goal she cannot reach costs the most
         if (m.searchWait <= 0.f &&
-            (glm::distance(p, m.pathGoal) > 1.2f || ranOut || m.stuck > 2.5f)) {
+            (glm::distance(wp, m.pathGoal) > 1.2f || ranOut || m.stuck > 2.5f)) {
             m.searchWait = 1.f;
             glm::vec3 feet(here.x, terrainTopAt(here.x, here.y), here.y);
             // what is solid, collected tile by tile along the way
@@ -169,24 +338,132 @@ bool App::sophiaWalkTo(size_t i, vf::voxel::MicroBehaviour& b, float dt, glm::ve
                 }
                 return it->second(q);
             };
-            // the ground she really stands on (sand lies on the terrain)
+            // The ground she really stands on (sand lies on the terrain)
             float y = std::max(feet.y, 0.4f) + 0.9f;
             while (y > -1.f && !solid({ here.x, y - 0.05f, here.y }))
                 y -= 0.05f;
             if (y > -1.f)
                 feet.y = y;
-            m.path = vf::game::findWalkPath(solid, feet, p, arrive * 0.8f);
+            // A goal floors away needs finer footing than the default grid:
+            // the barn's upper flight rises 0.25 m per 0.2 m tread, which is
+            // 0.625 m per default 0.5 m cell — more than stepUp allows, so
+            // the coarse search can never climb it no matter the budget.
+            vf::game::WalkRules rules;
+            if (std::abs(goalY - feet.y) > 1.f) {
+                rules.cell = 0.25f;
+                rules.stepUp = 0.55f;
+                rules.maxCells = 16000;
+            }
+            m.path = vf::game::findWalkPath(solid, feet, wp, warrive * 0.8f, goalY, rules);
             m.step = 0;
-            m.pathGoal = p;
+            m.pathGoal = wp;
+            m.pathFromY = feet.y;
             m.stuck = 0.f;
             spdlog::debug("game: sophia finds a way ({} steps, from height {:.2f})", m.path.size(),
                          feet.y);
         }
         m.step = vf::game::nextTurnPoint(m.path, m.step, here);
+        // No way to the goal and a shut door somewhere near: go and open it
+        // herself (sub-goal at its step, handled at the top). Only on an
+        // errand — never while merely wandering — and not in a flap of
+        // toggles: one door, swing, invite, then on.
+        const bool noWay = m.path.empty() ||
+                           (m.step >= m.path.size() && len > warrive * 2.5f);
+        if (!toDoor && noWay && m.doorCooldown <= 0.f && m.doorWait <= 0.f) {
+            int door = -1;
+            float bestD = 1e9f;
+            glm::vec2 stepPt { 0.f };
+            for (size_t k = 0; k < m_microBehaviours.size(); ++k) {
+                const auto& hb = m_microBehaviours[k];
+                if (!hb.active || hb.kind != vf::voxel::MicroBehaviour::Kind::Hinge ||
+                    hb.open)
+                    continue;
+                glm::vec3 lo, hi;
+                if (!microWorldBounds(k, lo, hi))
+                    continue;
+                if (feetY > hi.y + 0.5f || feetY + 1.8f < lo.y)
+                    continue; // a door on another floor is not hers to open here
+                const glm::vec2 c(0.5f * (lo.x + hi.x), 0.5f * (lo.z + hi.z));
+                const float dist = glm::distance(here, c);
+                if (dist < bestD) {
+                    // the step: just outside the leaf, on her side of it
+                    const float ex = 0.5f * (hi.x - lo.x) + 0.7f;
+                    const float ez = 0.5f * (hi.z - lo.z) + 0.7f;
+                    stepPt = glm::vec2(glm::clamp(here.x, c.x - ex, c.x + ex),
+                                       glm::clamp(here.y, c.y - ez, c.y + ez));
+                    bestD = dist;
+                    door = int(k);
+                }
+            }
+            if (door >= 0 && bestD < 15.f) {
+                m.detourGoal = glm::vec2(1e9f);
+                m.doorGoal = stepPt;
+                m.doorIndex = door;
+                m.path.clear();
+                m.pathGoal = glm::vec2(1e9f);
+                m.searchWait = 0.f;
+                m.lost = 0.f;
+                spdlog::info("game: sophia goes to open a door herself");
+                return false;
+            }
+        }
+        // Path exhausted: she is at the nearest reachable point. Only push
+        // straight at the goal from here when it is close on the SAME floor
+        // (the last step onto a seat); far away — or a floor away, where the
+        // straight push would slide her down the next flight — she stops.
+        if (m.step >= m.path.size() && !m.path.empty() &&
+            glm::distance(here, m.path.back()) < 0.45f &&
+            (len > warrive * 2.5f || std::abs(feetY - goalY) > 1.f)) {
+            // Before giving up at the barrier: one sidestep around whatever
+            // she is stuck at, then search again from beside it.
+            if (!toDoor && !toDetour && m.detourCooldown <= 0.f && tryDetour())
+                return false;
+            m.doorGoal = glm::vec2(1e9f);
+            m.doorIndex = -1;
+            m.detourGoal = glm::vec2(1e9f);
+            return true;
+        }
+        if (m.path.empty() && len > warrive * 2.5f && m.lost > 6.f) {
+            m.doorGoal = glm::vec2(1e9f);
+            m.doorIndex = -1;
+            m.detourGoal = glm::vec2(1e9f);
+            return true; // searched, no way at all: stop at the barrier
+        }
+        // No way at her height (searched from this floor already, or none at
+        // all): stand rather than push straight across a floor boundary —
+        // the straight line here slides down the next flight instead.
+        if ((m.path.empty() || m.step >= m.path.size()) &&
+            std::abs(feetY - goalY) > 1.f && std::abs(feetY - m.pathFromY) <= 1.f) {
+            b.command = Command::Stop;
+            return false;
+        }
         // straight for the next turning point: the way there has been checked
-        const glm::vec2 to = (m.step < m.path.size() ? m.path[m.step] : p) - here;
+        const glm::vec2 to = (m.step < m.path.size() ? m.path[m.step] : wp) - here;
         b.command = Command::Walk;
-        b.speed = len > 6.f ? 1.8f : 1.2f;
+        // Pace, smoothed: an instant 1.8<->1.2 switch pops the stride, and
+        // arriving at full stride reads as gliding into him. Ease in on
+        // approach, ease around turns and on steep support (stairs).
+        float want = len > 6.f ? 1.8f : 1.2f;
+        if (len < 3.f) {
+            const float t = len / 3.f;
+            want *= 0.45f + 0.55f * t * t;
+        }
+        if (m.step < m.path.size() &&
+            glm::distance(here, m.path[m.step]) < 1.2f)
+            want = std::min(want, 0.7f);
+        {
+            const glm::vec2 fwd = glm::length(to) > 1e-4f
+                                      ? glm::normalize(to)
+                                      : glm::vec2(1.f, 0.f);
+            const float sAhead = supportTopAt(here.x + fwd.x * 0.5f,
+                                              here.y + fwd.y * 0.5f, feetY, int(i));
+            const float sHere = supportTopAt(here.x, here.y, feetY, int(i));
+            if (sAhead > -1e8f && sHere > -1e8f && std::abs(sAhead - sHere) > 0.18f)
+                want = std::min(want, 0.85f);
+        }
+        const float dv = want - b.speed;
+        const float rate = (dv > 0.f ? 2.2f : 4.0f) * dt;
+        b.speed += glm::clamp(dv, -rate, rate);
         b.hasHeadingTarget = true;
         b.headingTarget = std::atan2(to.x, to.y);
         if (len < m.best - 0.5f) {
@@ -210,6 +487,10 @@ bool App::sophiaMindSteer(size_t i, vf::voxel::MicroBehaviour& b, float dt, bool
     const glm::vec2 here(centre.x, centre.z);
     const glm::vec2 him(g.player.pos.x, g.player.pos.z);
     const float toHim = glm::length(him - here);
+    // Plan distance alone lies across floors: under his loft she is "next to
+    // him" in plan while a floor away in fact — finishing the order there
+    // (and the attention freeze after it) left her parked in the doorway.
+    const float dyHim = std::abs((b.pivot.y + b.renderOffset().y) - g.player.pos.y);
     const auto clipNamed = [&](const std::string& name) {
         const vf::voxel::MicroClip* found = nullptr;
         if (i < m_microClips.size())
@@ -284,7 +565,7 @@ bool App::sophiaMindSteer(size_t i, vf::voxel::MicroBehaviour& b, float dt, bool
         const glm::vec2 ahead =
             glm::length(glm::vec2(f.x, f.z)) > 1e-3f ? glm::normalize(glm::vec2(f.x, f.z))
                                                      : glm::vec2(1.f, 0.f);
-        if (walk(him + ahead * 1.4f, 0.8f) || toHim < 1.6f) {
+        if (walk(him + ahead * 1.4f, 0.8f) || (toHim < 1.6f && dyHim <= 0.6f)) {
             rest(true);
             m.attention = 12.f;
         } else if (m.lost > 40.f)
@@ -293,7 +574,7 @@ bool App::sophiaMindSteer(size_t i, vf::voxel::MicroBehaviour& b, float dt, bool
         rest(false);
         return false; // he sat down: the seat by the fire takes over
     } else if (m.order == "follow") {
-        if (toHim > 2.6f || (b.command == Command::Walk && toHim > 1.9f))
+        if (toHim > 2.6f || dyHim > 0.6f || (b.command == Command::Walk && toHim > 1.9f))
             walk(him, 1.9f);
         else {
             rest(false);
@@ -365,7 +646,7 @@ bool App::sophiaMindSteer(size_t i, vf::voxel::MicroBehaviour& b, float dt, bool
             }
         } else { // Returning: sophiaWorkTick hands it over when she is near
             walk(him, 2.2f);
-            if (toHim < 2.4f) {
+            if (toHim < 2.4f && dyHim <= 0.6f) {
                 rest(false);
                 face(him);
             }
@@ -412,7 +693,7 @@ void App::sophiaStance(vf::voxel::MicroBehaviour& b, float dt)
         const float side = b.rig.bones[k].a.x < b.rig.center.x ? -1.f : 1.f; // -1: her right
         glm::vec3 deg(0.f);
         if (n.rfind("upperarm", 0) == 0)
-            deg = { 1.2f * std::sin(m.breath * 1.7f), 0.f, -13.f * side };
+            deg = { 1.2f * std::sin(m.breath * 1.7f), 0.f, -17.f * side };
         else if (n.rfind("forearm", 0) == 0)
             deg = { -7.f, 0.f, -3.f * side };
         else if (n == "chest")

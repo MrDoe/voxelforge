@@ -244,8 +244,10 @@ void App::sophiaFace(vf::voxel::MicroBehaviour& b, float dt)
     }
     // test hook: the dry model from the start, for captures
     static const bool dryHook = getenv("VF_TEST_SOPHIA_DRY") != nullptr;
-    m_microSvoPass.setGlbVariant(size_t(m_sophiaMicro),
-                                 dryHook || (m_game.active && m_game.state.has("sophia:dry")));
+    const bool dry = dryHook || (m_game.active && m_game.state.has("sophia:dry"));
+    m_microSvoPass.setGlbVariant(size_t(m_sophiaMicro), dry);
+    if (size_t(m_sophiaMicro) < m_furIndexOfMicro.size() && m_furIndexOfMicro[size_t(m_sophiaMicro)] >= 0)
+        m_furPass.setWorldHidden(size_t(m_furIndexOfMicro[size_t(m_sophiaMicro)]), !dry);
     m_microSvoPass.setFaceAnim(size_t(m_sophiaMicro),
                                glm::vec4(m_jawAngle, m_gazeYaw, m_gazePitch, lid));
     // Hair wind: scenery wind direction into rest space (her behaviour
@@ -384,9 +386,21 @@ void App::updateMicroBehaviours(float dt)
                 const auto fit = poses.find(stem);
                 if (fit != poses.end()) {
                     // The clip's clock is pinned BEFORE pinPose, because
-                    // pinPose poses the bones from it.
-                    if (fit->second.hasClipTime)
+                    // pinPose poses the bones from it. A clock pinned past
+                    // the clip's end finishes it — including a LOOPING clip
+                    // (the beach sit): pinPose only releases one-shots, so
+                    // without this the frozen pose is the clip's loop pose
+                    // at every gait value (identical shots for gait
+                    // 0/pi/2/pi — measured). An explicit pin past the end
+                    // means "pose by gait", so release here too.
+                    if (fit->second.hasClipTime) {
                         b.clipTime = fit->second.clipTime;
+                        if (b.clip && b.clipActive &&
+                            fit->second.clipTime >= b.clip->length - 1e-4f) {
+                            b.startClip(nullptr);
+                            b.clipReleased = true;
+                        }
+                    }
                     b.pinPose(fit->second.offset, fit->second.headingDeg,
                               fit->second.gait, fit->second.graze);
                     frozen = true;
@@ -980,11 +994,19 @@ void App::updateMicroBehaviours(float dt)
         // is real and the feed is correct there too.)
         {
             const bool slopeWanted = b.followGround && !frozen;
+            // Sophia walks indoors: her ground is whatever she stands ON
+            // (stairs, gallery floors), not only the heightfield — the
+            // terrain-only feed sank her through every floor above it.
+            const bool isSophia = int(i) == m_sophiaMicro;
+            const float supportNearY = b.pivot.y + b.offset.y;
+            const int sophiaIdx = int(i);
+            const auto topAt = [this, isSophia, supportNearY, sophiaIdx](float x, float z) {
+                return isSophia ? supportTopAt(x, z, supportNearY, sophiaIdx)
+                                : terrainTopAt(x, z);
+            };
             b.groundAt =
-                slopeWanted
-                    ? std::function<float(float, float)>(
-                          [this](float x, float z) { return terrainTopAt(x, z); })
-                    : std::function<float(float, float)>();
+                slopeWanted ? std::function<float(float, float)>(topAt)
+                            : std::function<float(float, float)>();
             b.slopePitchTarget = 0.f;
             b.slopeRollTarget = 0.f;
             if (slopeWanted && !b.rig.bones.empty()) {
@@ -1011,14 +1033,14 @@ void App::updateMicroBehaviours(float dt)
                             const glm::vec3 sideW(std::cos(yaw), 0.f, -std::sin(yaw));
                             const float cx = b.pivot.x + b.offset.x;
                             const float cz = b.pivot.z + b.offset.z;
-                            const float gF = terrainTopAt(cx + fwdW.x * halfL,
-                                                          cz + fwdW.z * halfL);
-                            const float gB = terrainTopAt(cx - fwdW.x * halfL,
-                                                          cz - fwdW.z * halfL);
-                            const float gS = terrainTopAt(cx + sideW.x * halfW,
-                                                          cz + sideW.z * halfW);
-                            const float gO = terrainTopAt(cx - sideW.x * halfW,
-                                                          cz - sideW.z * halfW);
+                            const float gF = topAt(cx + fwdW.x * halfL,
+                                                   cz + fwdW.z * halfL);
+                            const float gB = topAt(cx - fwdW.x * halfL,
+                                                   cz - fwdW.z * halfL);
+                            const float gS = topAt(cx + sideW.x * halfW,
+                                                   cz + sideW.z * halfW);
+                            const float gO = topAt(cx - sideW.x * halfW,
+                                                   cz - sideW.z * halfW);
                             if (gF > -1e8f && gB > -1e8f && gS > -1e8f && gO > -1e8f) {
                                 b.slopePitchTarget =
                                     std::clamp(-std::atan2(gF - gB, 2.f * halfL),
@@ -1089,7 +1111,10 @@ void App::updateMicroBehaviours(float dt)
                         const glm::vec3 w =
                             b.rot * (posedTips[size_t(k)] - b.pivot) + b.pivot;
                         const float g =
-                            terrainTopAt(w.x + b.offset.x, w.z + b.offset.z);
+                            int(i) == m_sophiaMicro
+                                ? supportTopAt(w.x + b.offset.x, w.z + b.offset.z,
+                                               w.y - skirt + b.renderOffset().y, int(i))
+                                : terrainTopAt(w.x + b.offset.x, w.z + b.offset.z);
                         if (g <= -1e8f)
                             continue;
                         const float clear =
@@ -1123,14 +1148,20 @@ void App::updateMicroBehaviours(float dt)
                     }
                 }
                 if (!hoofClamped) {
+                const bool isSophiaClamp = int(i) == m_sophiaMicro;
+                const float clampNearY = b.renderOffset().y + lo.y;
+                const auto groundXZ = [&](float x, float z) {
+                    return isSophiaClamp ? supportTopAt(x, z, clampNearY, int(i))
+                                         : terrainTopAt(x, z);
+                };
                 float ground =
-                    terrainTopAt(0.5f * (lo.x + hi.x) + b.offset.x,
-                                    0.5f * (lo.z + hi.z) + b.offset.z);
+                    groundXZ(0.5f * (lo.x + hi.x) + b.offset.x,
+                             0.5f * (lo.z + hi.z) + b.offset.z);
                 const float xs[2] = { lo.x + b.offset.x, hi.x + b.offset.x };
                 const float zs[2] = { lo.z + b.offset.z, hi.z + b.offset.z };
                 for (float x : xs)
                     for (float z : zs)
-                        ground = std::max(ground, terrainTopAt(x, z));
+                        ground = std::max(ground, groundXZ(x, z));
                 if (ground > -1e8f) {
                     // Pose-aware bottom: transform the 8 corners of the rest
                     // solid AABB by their nearest bone + the behaviour

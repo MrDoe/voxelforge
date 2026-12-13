@@ -161,6 +161,42 @@ TEST_CASE("walk path: no corner of a trunk is clipped")
     CHECK(bodyHits(grove, { 0.f, 0.f }, path) == 0);
 }
 
+TEST_CASE("walk path: a goal on a deck is not reached under the deck")
+{
+    // Deck slab top at 2.5 over open ground (1.8 m clear beneath it), with a
+    // ramp up its east side. The goal is ON the deck; the ground beneath it is
+    // plan-identical. In plan view only, the search used to stop under the
+    // deck ("arrived") and she then pushed at the wall/floor from there.
+    const Solid deck = [](const glm::vec3& p) {
+        if (ground(p))
+            return true;
+        if (p.x > -3.f && p.x < 3.f && p.z > -3.f && p.z < 3.f && p.y > 2.3f &&
+            p.y < 2.5f)
+            return true; // the deck slab
+        if (p.z > -0.5f && p.z < 0.5f && p.x >= 3.f && p.x <= 7.f) {
+            const float top = 2.5f - (p.x - 3.f) * 0.4f; // ramp down eastward
+            if (p.y < top)
+                return true;
+        }
+        return false;
+    };
+    const auto under = findWalkPath(deck, { -6.f, 0.5f, 0.f }, { 0.f, 0.f }, 0.4f);
+    REQUIRE(!under.empty());
+    float eastPlan = 0.f;
+    for (const glm::vec2 p : under)
+        eastPlan = std::max(eastPlan, p.x);
+    CHECK(eastPlan < 1.f); // plan-only: straight under the deck
+
+    const auto path =
+        findWalkPath(deck, { -6.f, 0.5f, 0.f }, { 0.f, 0.f }, 0.4f, 2.5f);
+    REQUIRE(!path.empty());
+    CHECK(glm::distance(path.back(), glm::vec2(0.f, 0.f)) <= 0.4f);
+    float east = 0.f;
+    for (const glm::vec2 p : path)
+        east = std::max(east, p.x);
+    CHECK(east > 4.f); // height-aware: round and up the ramp, back on the deck
+}
+
 TEST_CASE("micro behaviour: a person turns round briskly, but not on a pin")
 {
     using namespace vf::voxel;

@@ -49,6 +49,8 @@ bool App::initGame()
     g.settingsFile = g.saveBase + "/settings.json";
     vf::game::Settings chosen = g.settings;
     vf::game::loadSettings(g.settingsFile, chosen);
+    // free the persistent embedding group before any GPU/world work
+    gameUnloadEmbeddingModels();
     g.slot = chosen.saveSlot;
     g.saveDir = gameSlotDir(g.slot);
 
@@ -289,7 +291,10 @@ vf::voxel::SolidTest App::gameSolid(glm::vec3 feet)
             continue;
         const glm::vec2 centre(0.5f * (a.x + b.x), 0.5f * (a.z + b.z));
         bool inside = false;
-        for (const float dy : { 0.1f, 0.9f, 1.6f })
+        // (the -0.4 sample: feet hovering just above her top still count as
+        // over her, so the keep-out shrinks instead of floating the player
+        // at the animal test's height cap)
+        for (const float dy : { -0.4f, 0.1f, 0.9f, 1.6f })
             for (const float dx : { -r, 0.f, r })
                 for (const float dz : { -r, 0.f, r })
                     inside = inside || microAnimalAt(i, feet + glm::vec3(dx, dy, dz));
@@ -301,9 +306,16 @@ vf::voxel::SolidTest App::gameSolid(glm::vec3 feet)
     return [this, near, animals](const glm::vec3& p) {
         if (worldSolidAt(p))
             return true;
-        for (const size_t i : near)
+        for (const size_t i : near) {
+            // Sophia is wall, never floor: her plain field solidity made the
+            // player land and stand on her head/shoulders. She enters
+            // through the animal wall below instead (keep-out cylinder at
+            // her centre), so he can neither climb nor stand on her.
+            if (int(i) == m_sophiaMicro)
+                continue;
             if (microFieldSolidAt(i, p))
                 return true;
+        }
         for (const Animal& a : animals)
             if (glm::distance(glm::vec2(p.x, p.z), a.centre) < a.keep &&
                 microAnimalAt(a.index, p))

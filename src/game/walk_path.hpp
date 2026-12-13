@@ -4,6 +4,7 @@
 // grid's staircase pulled straight wherever a body fits past.
 #include <functional>
 #include <glm/glm.hpp>
+#include <limits>
 #include <vector>
 
 namespace vf::game {
@@ -23,8 +24,12 @@ struct WalkRules {
 // Turning points (x, z) from `start` (feet) to within `reach` metres of `goal`,
 // excluding the start; a body can walk straight from each to the next. If the goal cannot be reached, the way to the nearest
 // cell that can; empty when there is none better than standing still.
+// `goalY` (feet height at the goal) makes the reach three-dimensional: a cell
+// under a loft floor is NOT at the goal, so the search keeps looking for the
+// stairs instead of stopping beneath the room (NaN = any height counts).
 std::vector<glm::vec2> findWalkPath(const std::function<bool(const glm::vec3&)>& solid,
                                     glm::vec3 start, glm::vec2 goal, float reach,
+                                    float goalY = std::numeric_limits<float>::quiet_NaN(),
                                     const WalkRules& rules = {});
 
 // The turning point to make for next: path[step] until she is at it or has gone

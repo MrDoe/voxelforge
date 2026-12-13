@@ -55,6 +55,15 @@ struct SophiaMind {
     size_t step = 0;
     glm::vec2 pathGoal { 1e9f };
     float searchWait = 0.f;      // until the route may be searched again
+    float pathFromY = -1e9f;     // her feet height when the way was searched
+    float doorWait = 0.f;        // inviting him through a door she opened herself
+    float doorCooldown = 0.f;    // until she may open another door herself
+    glm::vec2 doorGoal { 1e9f }; // doorstep sub-goal while she goes to open a door
+    int doorIndex = -1;          // the hinge behaviour of that door
+    glm::vec3 progPos { 1e9f };  // centre at the last progress-window sample
+    float progClock = 0.f;       // seconds in the current progress window
+    glm::vec2 detourGoal { 1e9f }; // sidestep sub-goal around a stalling obstacle
+    float detourCooldown = 0.f;
     float best = 1e9f, lost = 0.f; // nearest yet to the goal; time without gain
     float baseSpeed = -1.f;     // her own walking speed
     float attention = 0.f;      // seconds she still turns to him
@@ -172,6 +181,15 @@ struct GameRuntime {
     std::thread chatThread;
     std::mutex chatMtx;
     int chatTtsPid = -1;          // TTS server child pid (-1 = not spawned)
+    // Embedding-model guard (game_chat.cpp): while the game runs, embedding
+    // models reloaded by other clients are unloaded again; on exit the ones
+    // loaded at start are restored. Empty/zero = guard not running.
+    std::thread embedGuardThread;
+    std::atomic<bool> embedGuardStop { false };
+    std::vector<std::string> embedModels;    // every embedding id (guard set)
+    std::vector<std::string> embedWasLoaded; // loaded at start (restore set)
+    std::string embedSupervisorUrl, embedSupervisorKey;
+    bool embedGuardOn = false;
     SophiaMind mind;         // her orders and her own initiative (sophia_mind.cpp)
     std::mutex ttsMtx;       // one TTS server, however many threads ask
     std::string chatAction = "none"; // what the last chat reply said she does (chatMtx)

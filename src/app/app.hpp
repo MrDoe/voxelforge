@@ -93,6 +93,7 @@ namespace app {
 
 class App {
 public:
+    ~App();
     int run(const Args& args);
 
 private:
@@ -355,6 +356,14 @@ private:
     // texture (kept in sync after every live stamp, so an added mound is
     // ground a walker climbs). Returns -1e9 outside the landscape.
     float terrainTopAt(float x, float z);
+    // The highest surface a walker can stand on at (x, z) within a window
+    // about `nearY` (current bottom): world store cells + every micro field
+    // except `skipMicro` (-1 = none), so stairs, gallery floors and benches
+    // count — terrainTopAt alone is the heightfield and sinks a walker
+    // through every floor above it. The smooth heightfield wins when it is
+    // the topmost surface in the window; outside the window the terrain is
+    // the fallback. -1e9 when nothing answers.
+    float supportTopAt(float x, float z, float nearY, int skipMicro);
     // The micro objects as SUN-SHADOW OCCLUDERS for the world's baked surfel
     // shadow. Filled by loadMicroObjects and consumed by rebuildSurfels, which
     // is why a world reload loads the micro objects FIRST.
@@ -1428,6 +1437,8 @@ public:
                         std::string url);
     bool gameChatEnsureTtsServer(const std::function<bool()>& stale);
     void gameChatStopTtsServer();
+    void gameUnloadEmbeddingModels(); // game_chat.cpp: free VRAM at game start
+    void gameRestoreEmbeddingModels(); // game_chat.cpp: stop guard, reload on exit
     void gameChatPreloadTts(); // game_chat.cpp: eager TTS load (detached thread)
     // Sophia affinity: latch love:warm/close/inlove from milestone flags.
     void sophiaLoveTick();

@@ -122,22 +122,58 @@ struct Route {
 };
 
 Route search(const std::function<bool(const glm::vec3&)>& solid, Room& room, glm::vec3 start,
-             glm::vec2 goal, float reach, float radius, const WalkRules& r)
+             glm::vec2 goal, float reach, float radius, const WalkRules& r, float goalY)
 {
+    const bool heightAware = goalY == goalY; // not NaN
+    // Distance that counts for "nearest" and for reaching: flat distance plus
+    // the height miss — a cell under the goal's floor is far, not arrived.
+    const auto metric = [&](glm::vec2 at, float ground) {
+        float m = glm::distance(at, goal);
+        if (heightAware)
+            m += std::abs(ground - goalY);
+        return m;
+    };
+    const auto reached = [&](glm::vec2 at, float ground) {
+        return glm::distance(at, goal) <= reach &&
+               (!heightAware || std::abs(ground - goalY) <= 0.6f);
+    };
     const glm::vec2 origin(start.x, start.z);
     const auto world = [&](glm::ivec2 c) { return origin + glm::vec2(c) * r.cell; };
-    const auto key = [](glm::ivec2 c) { return std::make_pair(c.x, c.y); };
+    // A cell is not one place: under a deck and on it share (x, z) but not the
+    // ground. Keying by cell alone let the low visit claim the cell forever,
+    // so no way up a stair ever reached the floor above (the loft bug).
+    const auto keyAt = [&](glm::ivec2 c, float ground) {
+        return std::make_tuple(c.x, c.y, int(std::floor(ground / (2.f * r.stepUp))));
+    };
+    // footing from a given height, remembered: multi-level cells are asked
+    // about from several parents, and the solid test is the expensive part.
+    std::map<std::tuple<int, int, int>, float> footingCache;
+    const auto footingAt = [&](glm::ivec2 c, float from) {
+        const auto k = std::make_tuple(c.x, c.y, int(std::lround(from / 0.2f)));
+        const auto it = footingCache.find(k);
+        if (it != footingCache.end())
+            return it->second;
+        float ground = 0.f;
+        const bool ok = footing(solid, world(c).x, world(c).y, from, r, ground);
+        return footingCache.emplace(k, ok ? ground : -1e9f).first->second;
+    };
     // close by the start she may brush what she is already standing against
     const auto fits = [&](glm::vec2 p, float ground) {
         return room.at(p, ground, glm::distance(p, origin) < 0.6f ? r.fine : radius);
     };
     std::vector<Node> nodes { { start.y, 0.f, -1, glm::ivec2(0), false } };
-    std::map<std::pair<int, int>, int> seen { { key(glm::ivec2(0)), 0 } };
+    std::map<std::tuple<int, int, int>, int> seen { { keyAt(glm::ivec2(0), start.y), 0 } };
     using Entry = std::pair<float, int>;
     std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
-    open.push({ glm::distance(origin, goal), 0 });
+    // The priority is the same measure as "nearest": with a goal height, a
+    // cell on the way UP is closer than one loitering below it, and the
+    // budget is spent climbing instead of wandering the ground floor.
+    const auto heur = [&](glm::vec2 at, float ground) {
+        return heightAware ? metric(at, ground) : glm::distance(at, goal);
+    };
+    open.push({ heur(origin, start.y), 0 });
     int best = 0;
-    float nearest = glm::distance(origin, goal);
+    float nearest = metric(origin, start.y);
     int looked = 0;
     while (!open.empty() && looked < r.maxCells) {
         const int i = open.top().second;
@@ -147,12 +183,12 @@ Route search(const std::function<bool(const glm::vec3&)>& solid, Room& room, glm
         nodes[size_t(i)].done = true;
         ++looked;
         const Node n = nodes[size_t(i)];
-        const float left = glm::distance(world(n.at), goal);
+        const float left = metric(world(n.at), n.ground);
         if (left < nearest) {
             nearest = left;
             best = i;
         }
-        if (left <= reach) {
+        if (reached(world(n.at), n.ground)) {
             best = i;
             break;
         }
@@ -162,25 +198,27 @@ Route search(const std::function<bool(const glm::vec3&)>& solid, Room& room, glm
                     continue;
                 const glm::ivec2 c = n.at + glm::ivec2(dx, dz);
                 const float cost = n.cost + r.cell * (dx && dz ? 1.414f : 1.f);
-                const auto it = seen.find(key(c));
                 const glm::vec2 mid = 0.5f * (world(n.at) + world(c));
+                const float ground = footingAt(c, n.ground);
+                if (ground < -1e8f)
+                    continue;
+                const auto k = keyAt(c, ground);
+                const auto it = seen.find(k);
                 if (it != seen.end()) {
                     Node& o = nodes[size_t(it->second)];
                     if (!o.done && cost < o.cost && std::abs(o.ground - n.ground) <= r.stepUp &&
                         fits(mid, std::max(o.ground, n.ground))) {
                         o.cost = cost;
                         o.from = i;
-                        open.push({ cost + kLean * glm::distance(world(c), goal), it->second });
+                        open.push({ cost + kLean * heur(world(c), o.ground), it->second });
                     }
                     continue;
                 }
-                float ground = 0.f;
-                if (!footing(solid, world(c).x, world(c).y, n.ground, r, ground) ||
-                    !fits(world(c), ground) || !fits(mid, std::max(ground, n.ground)))
+                if (!fits(world(c), ground) || !fits(mid, std::max(ground, n.ground)))
                     continue;
-                seen.emplace(key(c), int(nodes.size()));
+                seen.emplace(k, int(nodes.size()));
                 nodes.push_back({ ground, cost, i, c, false });
-                open.push({ cost + kLean * glm::distance(world(c), goal), int(nodes.size()) - 1 });
+                open.push({ cost + kLean * heur(world(c), ground), int(nodes.size()) - 1 });
             }
     }
     Route out;
@@ -197,7 +235,7 @@ Route search(const std::function<bool(const glm::vec3&)>& solid, Room& room, glm
 } // namespace
 
 std::vector<glm::vec2> findWalkPath(const std::function<bool(const glm::vec3&)>& solid,
-                                    glm::vec3 start, glm::vec2 goal, float reach,
+                                    glm::vec3 start, glm::vec2 goal, float reach, float goalY,
                                     const WalkRules& rules)
 {
     // someone already standing in the surf may wade out of it
@@ -208,18 +246,34 @@ std::vector<glm::vec2> findWalkPath(const std::function<bool(const glm::vec3&)>&
     // the goal (which may be a thing, or him).
     const glm::vec2 here(start.x, start.z);
     const float away = glm::distance(here, goal);
-    if (away <= reach)
+    const bool heightAware = goalY == goalY;
+    if (away <= reach && (!heightAware || std::abs(start.y - goalY) <= 0.6f))
         return {};
     const glm::vec2 short_ = goal - (goal - here) / away * (0.8f * reach);
-    if (room.along(here, start.y, short_, r.radius))
+    float endGround = start.y;
+    if (room.along(here, start.y, short_, r.radius, &endGround) &&
+        (!heightAware || std::abs(endGround - goalY) <= 0.6f))
         return { short_ };
     float radius = r.radius;
-    Route route = search(solid, room, start, goal, reach, radius, r);
+    Route route = search(solid, room, start, goal, reach, radius, r, goalY);
     if (route.left > reach) { // a narrower gap may still lead there
-        Route narrow = search(solid, room, start, goal, reach, r.tight, r);
+        Route narrow = search(solid, room, start, goal, reach, r.tight, r, goalY);
         if (narrow.left < route.left - 0.1f) {
             route = std::move(narrow);
             radius = r.tight;
+        }
+    }
+    if (route.left > reach) {
+        // A door-sized hole can fall between two grid centres: the passable
+        // band for a 0.52 m body in a 1 m opening is narrower than the cell
+        // spacing, so no centre lands in it (phase luck, run to run). One
+        // more attempt at a thread-through disc finds the gap; she may
+        // brush the jambs, but she gets through.
+        const float thread = r.tight * 0.7f;
+        Route threaded = search(solid, room, start, goal, reach, thread, r, goalY);
+        if (threaded.left < route.left - 0.1f) {
+            route = std::move(threaded);
+            radius = thread;
         }
     }
     // Pull the string tight: go as far down the grid route as can be walked in

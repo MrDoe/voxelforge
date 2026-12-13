@@ -69,6 +69,84 @@ float App::terrainTopAt(float x, float z)
     return -1e9f;
 }
 
+float App::supportTopAt(float x, float z, float nearY, int skipMicro)
+{
+    const float hi = nearY + 0.45f, lo = nearY - 1.05f;
+    const float terr = terrainTopAt(x, z);
+    float best = (terr > lo && terr < hi) ? terr : -1e9f;
+    // Micro fields that can reach this column inside the window. The first
+    // person body (pinned to the player) and swimmers are never ground.
+    size_t cand[128];
+    int ncand = 0;
+    for (size_t i = 0; i < m_microFields.size() && ncand < 128; ++i) {
+        if (int(i) == skipMicro)
+            continue;
+        if (i < m_microOccluders.size() &&
+            m_microOccluders[i].layerFile == "../../assets/models/player_body.glb")
+            continue;
+        if (i < m_microBehaviours.size() && m_microBehaviours[i].active &&
+            m_microBehaviours[i].kind == vf::voxel::MicroBehaviour::Kind::Swim)
+            continue;
+        glm::vec3 a, b;
+        if (microWorldBounds(i, a, b) && x >= a.x && x <= b.x && z >= a.z &&
+            z <= b.z && b.y > lo && a.y < hi)
+            cand[ncand++] = i;
+    }
+    // First solid from the top of the window down: a stair tread, a gallery
+    // floor, a threshold. Two discontinuities lived here and sawtoothed her
+    // offset.y at stride frequency (measured: hoof deficit alternating
+    // +0.027/−0.023, dy saturating the clamp rate both ways):
+    //  - the store's own voxel staircase sits up to ~0.1 m above the smooth
+    //    heightfield, alternating with it step by step. Only a surface
+    //    meaningfully ABOVE the heightfield (>0.12 m: real structure) may
+    //    replace it; pebbles and terrain cells never do.
+    //  - the 0.05 m scan quantised micro surfaces. World cells return their
+    //    exact top; micro fields are bisected to their SDF surface.
+    if (terr >= hi)
+        return terr; // heightfield above the window (or invalid): settle to it
+    const bool terrIn = terr > lo;
+    const float scanLo = terrIn ? terr + 0.12f : lo;
+    const auto worldCellAt = [this](const glm::vec3& p) {
+        // Foliage (mat 8) is not ground: a walker must never come to rest on
+        // a canopy the support scan mistook for a floor.
+        if (!m_layers.loaded())
+            return glm::ivec3(-1);
+        const glm::ivec3 c = worldCell(p);
+        if (c.x < 0)
+            return c;
+        const auto cell = m_layers.store().cellAt(c.x, c.y, c.z);
+        return (cell.solid && cell.mat != 8) ? c : glm::ivec3(-1);
+    };
+    float prevAir = hi + 0.05f;
+    for (float y = hi; y >= scanLo; y -= 0.05f) {
+        const glm::vec3 p(x, y, z);
+        const glm::ivec3 wc = worldCellAt(p);
+        if (wc.x >= 0)
+            return (float(wc.y + 1) * vf::voxel::VOXEL - 0.5f * vf::voxel::WORLD);
+        int micro = -1;
+        for (int c = 0; c < ncand; ++c)
+            if (microFieldSolidAt(cand[c], p)) {
+                micro = int(cand[c]);
+                break;
+            }
+        if (micro >= 0) {
+            if (prevAir > hi)
+                return hi; // solid already at the window top: cap there
+            float airY = prevAir, solidY = y;
+            for (int it = 0; it < 4; ++it) {
+                const float mid = 0.5f * (airY + solidY);
+                if (microFieldSolidAt(size_t(micro), { x, mid, z }))
+                    solidY = mid;
+                else
+                    airY = mid;
+            }
+            return std::max(solidY, best);
+        }
+        prevAir = y;
+    }
+    return best > -1e8f ? best : terr;
+}
+
 bool App::worldSolidAt(glm::vec3 p)
 {
     if (!m_layers.loaded())
