@@ -1059,6 +1059,7 @@ void MicroBehaviour::animateBones()
         float angle = 0.f;
         glm::vec3 axis = side;
         bool isNeckHead = false;
+        float extraRoll = 0.f, extraYaw = 0.f; // biped spine sway (fwd/up axes)
         switch (b.role) {
         case BoneRole::Leg: {
             // A two-part leg is posed after this loop, by reaching its hoof
@@ -1103,6 +1104,11 @@ void MicroBehaviour::animateBones()
             // as bending over the stride (user call, 2026-12-12).
             if (rig.legCount == 2)
                 angle += 0.015f * stepping;
+            // NOTE: no pelvis roll/yaw sway at this base bone — measured
+            // 2026-12-13, sway here breaks the planted-foot slip budget
+            // (mean 7.3 -> 16.1 mm) through legIK's spine-frame target
+            // transform. The visible sway lives at the chest instead
+            // (the Neck case below), which costs no slip.
             axis = side;
             break;
         }
@@ -1115,6 +1121,17 @@ void MicroBehaviour::animateBones()
             // where the animal is going - shared across the links like the
             // pitch, so the neck curves rather than kinking.
             angle = headTotal / float(std::max(1, neckLinks));
+            // Shoulder sway (reference front sheet): a biped's chest counter-
+            // rolls twice per cycle and counter-yaws once against the (here
+            // unswayed, see the Spine case) pelvis, so the shoulders stay
+            // alive over level hips. On the FIRST neck link only — the GLB
+            // rig hangs the arms off it, so arms and chest sway together.
+            if (rig.legCount == 2 && b.role == BoneRole::Neck && b.parent >= 0 &&
+                rig.bones[size_t(b.parent)].role == BoneRole::Spine) {
+                extraRoll =
+                    -0.030f * std::sin(2.f * gaitPhase - 2.33f) * stepping;
+                extraYaw = -0.045f * std::cos(gaitPhase) * stepping;
+            }
             // A biped carries its head a touch forward of vertical so the
             // gaze sits slightly down against the torso lean (net of the
             // two pitches, the head stays near level, chin just down).
@@ -1166,7 +1183,7 @@ void MicroBehaviour::animateBones()
                 // The old +0.22 base bent the elbow backwards.
                 angle = fore ? (-0.30f * (0.35f + 0.65f * stepping) +
                                 0.35f * foreOpp * stepping)
-                             : opp * 0.60f * stepping;
+                             : opp * 0.90f * stepping;
                 axis = side;
             }
             break;
@@ -1201,6 +1218,18 @@ void MicroBehaviour::animateBones()
             axis = side;
             break;
         }
+        case BoneRole::Hand: {
+            // Wrist: the hand trails the forearm's lagged swing with a soft
+            // extension instead of continuing the forearm line rigidly (the
+            // reference hands hang loose, lagging the swing).
+            if (rig.legCount == 2) {
+                const bool ls = glm::dot(b.a - rig.center, side) >= 0.f;
+                const float foreOpp = armForeSweepSide[ls ? 0 : 1];
+                angle = (-0.30f * foreOpp - 0.04f) * stepping;
+                axis = side;
+            }
+            break;
+        }
         default:
             angle = 0.f;
             break;
@@ -1208,10 +1237,12 @@ void MicroBehaviour::animateBones()
         boneJoint[i] = b.a;
         // The LOCAL transform: a rotation about the bone's own joint, in the
         // rest frame.
-        const glm::mat3 R = isNeckHead
+        glm::mat3 R = isNeckHead
             ? axisRotation(side, angle) *
               axisRotation(up, headTurnCur / float(std::max(1, neckLinks)))
             : axisRotation(axis, angle);
+        if (extraRoll != 0.f || extraYaw != 0.f)
+            R = axisRotation(up, extraYaw) * axisRotation(fwd, extraRoll) * R;
         localRot[i] = R;
     }
     legIK(localRot, lowerOf, stepping, up, fwd, side, [&](const MicroBone& hip) {
@@ -1477,7 +1508,7 @@ void MicroBehaviour::legIK(std::vector<glm::mat3>& localRot, const std::vector<i
         // reach behind the hip. Pinned (no history) it is the analytic stride.
         const float cyc = footLock && f.valid ? f.cycle : sNow;
         const float half = 0.5f * duty * cyc;
-        const float liftH = ((rig.legCount == 2 ? 0.055f : 0.16f) + 0.06f * trot) * (L1 + L2) * stepping;
+        const float liftH = ((rig.legCount == 2 ? 0.105f : 0.16f) + 0.06f * trot) * (L1 + L2) * stepping;
         const bool stance = u < duty;
         const float sw = stance ? 0.f : (u - duty) / (1.f - duty);
 
@@ -1544,7 +1575,7 @@ void MicroBehaviour::legIK(std::vector<glm::mat3>& localRot, const std::vector<i
                 // when it has stopped does a raised foot come down at its spot.
                 const float going = 1.f - clockIdle;
                 const glm::vec3 w = glm::mix(homeW, glm::mix(f.liftAt, landW, smoothstep01(sw)), going);
-                const float lift = std::sin(3.14159265f * sw) * ((rig.legCount == 2 ? 0.055f : 0.16f) + 0.06f * trot) * (L1 + L2) * going;
+                const float lift = std::sin(3.14159265f * sw) * ((rig.legCount == 2 ? 0.105f : 0.16f) + 0.06f * trot) * (L1 + L2) * going;
                 target = toLocal(glm::vec3(w.x, groundY(F, w.x, w.z) + lift, w.z));
                 f.at = w;
             }
