@@ -561,6 +561,11 @@ void MicroBehaviour::update(float dt)
                     state == State::Walk && command != Command::Stop &&
                     command != Command::Graze)
                  : (state == State::Walk);
+    // A seated performance clip (bench/sit at the fire): she sits still.
+    // The heading wander + home pull below must not swing her body while
+    // the clip owns the pose; the head stays free via converse/look.
+    const bool seatedClip = clipMode && clip->clock == ClipClock::Time &&
+                            (clip->name == "bench" || clip->name == "sit");
 
     // The heading: a slow wander, plus a pull back toward the HOME when the
     // animal has strayed too far. The home starts at the authored placement
@@ -633,6 +638,8 @@ void MicroBehaviour::update(float dt)
         // and its legs stepping, the whole time it ate.
         if (state == State::Graze)
             wantRate *= 0.2f;
+        if (seatedClip)
+            wantRate = 0.f;
     }
     // no faster than the body can turn: the wander and the pulls asked up to
     // 1.8 rad/s, a spin no sheep makes and no planted foot can follow
