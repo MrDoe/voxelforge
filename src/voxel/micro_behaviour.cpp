@@ -1192,6 +1192,12 @@ void MicroBehaviour::animateBones()
                                 0.35f * foreOpp * stepping)
                              : opp * 0.90f * stepping;
                 axis = side;
+                // Hang close to the torso (reference standing pose): the
+                // rest pose abducts the arms ~25 deg, so roll the upper arm
+                // in by ~17 deg; the forearm inherits it through the chain.
+                // Fades by half as the gait swing takes over.
+                if (!fore)
+                    extraRoll = (ls ? -0.30f : 0.30f) * (1.f - 0.5f * stepping);
             }
             break;
         }
