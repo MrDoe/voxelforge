@@ -29,6 +29,7 @@
   // one laying burns six minutes; corn is grilled at it (F).
   // (the log bench lies `radius` + 0.45 m out, on the side towards the beach)
   "fire": { "pos": [-6.5, 0.95, -16.0], "radius": 1.0, "seatDir": [0.58, -0.82], "seatY": 0.30, "seatTop": 0.93, "logs": 3, "burnMinutes": 6,
+            "drySeconds": 1.5, "dryMessage": "By the fire, Sophia's hair has dried.",
             "needs": ["item:torch"],
             "missing": "You have nothing to light it with. The torch from the barn would do.",
             "region": "campfire" },

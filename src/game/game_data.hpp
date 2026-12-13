@@ -110,6 +110,11 @@ struct FireDef {
     glm::vec2 seatDir { 0.f };
     float seatY = 0.f;
     float seatTop = 0.f; // world height of the bench top: the seated are placed from it
+    // The companion's wet hair dries once she has sat this long at the fire
+    // (the first time she sits there; 0 = never); she then wears the second
+    // look of her model.
+    float drySeconds = 0.f;
+    std::string dryMessage; // said once, when it has
 };
 
 // A place that can be used again and again (the kitchen's table and barrel).

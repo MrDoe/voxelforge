@@ -13,7 +13,7 @@ import os
 import random
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageEnhance
+from PIL import Image, ImageFilter, ImageDraw, ImageEnhance
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CARDS = os.path.join(ROOT, "assets", "textures", "cards")
@@ -118,27 +118,31 @@ def noise(rng, size, sx, sy):
     return out / out.std()
 
 
+def photo(path, size=512):
+    return np.array(Image.open(os.path.join(ROOT, "assets", "textures", path)).convert("RGB")
+                    .resize((size, size), Image.LANCZOS)).astype(float)
+
+
+def spread(a):
+    """Stretched to 0..1 between its darkest and brightest per cent."""
+    lo, hi = np.percentile(a, (1, 99))
+    return np.clip((a - lo) / max(hi - lo, 1e-6), 0, 1)
+
+
 def bark(name):
-    """Old furrowed bark, grey-brown, repeating up and around the trunk."""
-    rng = np.random.default_rng(65)
-    size = 512
-    warp = noise(rng, size, 40, 40)
-    ridges = noise(rng, size, 26, 150)
-    x = (np.arange(size)[None, :] + warp * 9).astype(int) % size
-    ridges = np.take_along_axis(ridges, np.broadcast_to(x, (size, size)), axis=1)
-    furrow = np.clip(1.0 - np.abs(ridges) * 1.5, 0, 1)[..., None]
-    plates, grain = noise(rng, size, 20, 40), noise(rng, size, 3, 6)
-    out = np.array((128.0, 108, 88)) * (1 + 0.14 * plates + 0.12 * grain)[..., None]
-    out *= 1 - 0.68 * furrow
-    pale = np.clip(noise(rng, size, 34, 34) - 0.7, 0, 1)[..., None]      # lichen
-    out = out * (1 - 0.6 * pale) + np.array((156.0, 150, 126)) * 0.6 * pale
-    save_opaque(out, name)
+    """Furrowed oak bark, photographed; its height (furrows dark and deep) is
+    carried in the alpha channel for the relief in leaf.frag."""
+    rgb = photo("bark_light.png")
+    height = spread(rgb @ np.array([0.30, 0.59, 0.11]))
+    height = np.array(Image.fromarray((height * 255).astype(np.uint8))
+                      .filter(ImageFilter.GaussianBlur(1.2))).astype(float)
+    save_opaque(rgb * 0.92, name, height)
 
 
 def palm_trunk(name):
     """The lattice of old leaf bases on a date palm: pointed scales, each lit
-    along its upper lip and dark underneath."""
-    rng = np.random.default_rng(66)
+    along its upper lip and dark underneath, grained with photographed fibres.
+    Alpha: the height of the scales."""
     size = 512
     across, up = 5, 7
     y, x = np.mgrid[0:size, 0:size] / size
@@ -148,15 +152,17 @@ def palm_trunk(name):
     edge = np.minimum(np.minimum(fa, 1 - fa), np.minimum(fb, 1 - fb))
     inside = np.clip(edge * 6, 0, 1)
     lip = np.clip(1 - ((fa - fb) % 1.0), 0, 1)
-    grain, patch = noise(rng, size, 3, 14), noise(rng, size, 30, 30)
+    fibre = spread(photo("brown_tree_bark_rough_vertical_ridges_1_seamless.png")
+                   @ np.array([0.30, 0.59, 0.11]))
     out = np.array((136.0, 100, 66)) * (0.55 + 0.75 * lip ** 1.5)[..., None]
-    out *= (0.3 + 0.7 * inside)[..., None]
-    out *= (1 + 0.16 * grain + 0.1 * patch)[..., None]
-    save_opaque(out, name)
+    out *= (0.4 + 0.6 * inside)[..., None]
+    out *= (0.45 + 1.1 * fibre)[..., None]
+    height = inside * (0.45 + 0.4 * lip) + 0.15 * fibre
+    save_opaque(out, name, np.clip(height, 0, 1) * 255)
 
 
-def save_opaque(rgb, name):
-    a = np.dstack([np.clip(rgb, 0, 255), np.full(rgb.shape[:2], 255.0)])
+def save_opaque(rgb, name, height):
+    a = np.dstack([np.clip(rgb, 0, 255), np.clip(height, 0, 255)])
     Image.fromarray(a.astype(np.uint8), "RGBA").save(os.path.join(CARDS, name), optimize=True)
     print(name)
 

@@ -183,9 +183,9 @@ elif name == "isle_chopblock":
             v.z -= low_
 
 if name == "isle_benchlog":
-    # the trunk by the fire, along the slope it lies on (engine axis
-    # 0.819, 0.115, 0.574), its middle at the origin
-    d = Vector((0.819, -0.574, 0.115)).normalized()
+    # the trunk by the fire, lying level (engine axis 0.819, 0, 0.574): one
+    # height to sit on wherever along it. Its middle at the origin.
+    d = Vector((0.819, -0.574, 0.0)).normalized()
     place = (Vector((0, 0, 1)).rotation_difference(d).to_matrix().to_4x4()
              @ Matrix.Translation((0, 0, -2.35 / 2)))
     log(place, 0.2, 2.35, 1, 0, spin=0.6, seed=9, sides=64)

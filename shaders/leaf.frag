@@ -111,8 +111,29 @@ void barkMain(vec3 rd)
     const float u = atan(dot(n, cross(axis, e1)), dot(n, e1)) / 3.14159265;
     const float texels = float(textureSize(uTexAtlas, 0).x) / (3.14159265 * max(radius, 0.02));
     const float lod = log2(max(t * 2.0 * pc.a.x / pc.a.w * texels, 1.0)) - 0.5;
-    const vec3 tex = textureLod(uTexAtlas,
-                                vec3(u + vCard.z, vRun.x + vRun.y * along, vCard.x), lod).rgb;
+    // relief: the picture's alpha is the bark's height. A step of parallax
+    // shifts what is seen into the furrows, the slope of the height tilts the
+    // normal, and the furrows themselves lie in shade.
+    const vec3 around = normalize(cross(axis, n));
+    const float perU = 3.14159265 * max(radius, 0.02);       // metres per u
+    const float perV = max(length(ba), 1e-3) / max(abs(vRun.y), 1e-3) * sign(vRun.y);
+    const float relief = min(0.035, 0.35 * radius);          // metres
+    vec2 uv = vec2(u + vCard.z, vRun.x + vRun.y * along);
+    const float facing = max(dot(n, -rd), 0.35);
+    const float h0 = textureLod(uTexAtlas, vec3(uv, vCard.x), lod).a;
+    uv -= vec2(dot(-rd, around) / perU, dot(-rd, axis) / perV) * ((1.0 - h0) * relief / facing);
+    const float step_ = exp2(max(lod, 0.0)) / float(textureSize(uTexAtlas, 0).x);
+    const vec4 here = textureLod(uTexAtlas, vec3(uv, vCard.x), lod);
+    const float hu = textureLod(uTexAtlas, vec3(uv + vec2(step_, 0.0), vCard.x), lod).a -
+                     textureLod(uTexAtlas, vec3(uv - vec2(step_, 0.0), vCard.x), lod).a;
+    const float hv = textureLod(uTexAtlas, vec3(uv + vec2(0.0, step_), vCard.x), lod).a -
+                     textureLod(uTexAtlas, vec3(uv - vec2(0.0, step_), vCard.x), lod).a;
+    vec2 slope = vec2(hu / (2.0 * step_ * perU), hv / (2.0 * step_ * perV)) * relief;
+    const float steep = length(slope);
+    if (steep > 1.6)
+        slope *= 1.6 / steep;
+    n = normalize(n - around * slope.x - axis * slope.y);
+    const vec3 tex = here.rgb * (0.55 + 0.6 * here.a);
     const vec3 sun = normalize(pc.sunDir.xyz);
     const float lit = 0.5 * max(dot(n, sun), 0.0) * vCard.y;
     const vec3 alb = tex * vTint * 0.8;

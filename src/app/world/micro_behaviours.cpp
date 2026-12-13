@@ -244,7 +244,8 @@ void App::sophiaFace(vf::voxel::MicroBehaviour& b, float dt)
     }
     // test hook: the dry model from the start, for captures
     static const bool dryHook = getenv("VF_TEST_SOPHIA_DRY") != nullptr;
-    m_microSvoPass.setGlbVariant(size_t(m_sophiaMicro), m_sophiaDry || dryHook);
+    m_microSvoPass.setGlbVariant(size_t(m_sophiaMicro),
+                                 dryHook || (m_game.active && m_game.state.has("sophia:dry")));
     m_microSvoPass.setFaceAnim(size_t(m_sophiaMicro),
                                glm::vec4(m_jawAngle, m_gazeYaw, m_gazePitch, lid));
     // Hair wind: scenery wind direction into rest space (her behaviour
@@ -542,6 +543,17 @@ void App::updateMicroBehaviours(float dt)
                         return found;
                     };
                     if (seatedHere) {
+                        // the first time she sits at the fire her hair dries;
+                        // the flag goes into the save
+                        const auto& fire = m_game.data.fire;
+                        if (fire.drySeconds > 0.f &&
+                            !m_game.state.has("sophia:dry") &&
+                            (m_game.sophiaDrying += dt) >= fire.drySeconds) {
+                            m_game.state.flags.insert("sophia:dry");
+                            if (!fire.dryMessage.empty())
+                                gameMessage(fire.dryMessage);
+                            spdlog::info("game: sophia's hair has dried");
+                        }
                         b.converse(glm::vec2(firePos.x, firePos.z) -
                                    glm::vec2(cur.x, cur.z));
                         // the last of the way onto the seat, eased

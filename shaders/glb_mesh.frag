@@ -108,18 +108,19 @@ void main()
     // against each other and broken up from strand to strand.
     if (hair) {
         const vec3 V = -rd;
-        const float jitter = fract(sin(floor(vUV.x * 8192.0) * 12.9898) * 43758.5453) - 0.5;
+        const float jitter = fract(sin(floor(vUV.x * 8192.0) * 12.9898) * 43758.5453) * 0.55 - 0.275;
         const vec3 H = normalize(kSunDir + V);
         const float a = dot(normalize(strand + n * (-0.06 + 0.16 * jitter)), H);
         const float b = dot(normalize(strand + n * (0.14 + 0.16 * jitter)), H);
-        const float glint = pow(max(1.0 - a * a, 0.0), 70.0);
-        const float sheen = pow(max(1.0 - b * b, 0.0), 14.0);
-        const float side = smoothstep(-0.25, 0.55, dot(n, kSunDir));
+        const float glint = pow(max(1.0 - a * a, 0.0), 55.0);
+        const float sheen = pow(max(1.0 - b * b, 0.0), 11.0);
+        // (the dark shell under the strands does not gleam: it is baked shut)
+        const float side = smoothstep(-0.25, 0.55, dot(n, kSunDir)) * smoothstep(0.58, 0.64, vAo);
         col += sunCol() * gLitSun * side * vAo * (vec3(0.14) * glint + albedo * 0.95 * sheen);
         const vec3 Hs = normalize(vec3(0.0, 1.0, 0.0) + V);
         const float c = dot(normalize(strand + n * (0.10 * jitter)), Hs);
         // the sky's own gloss: in the shade the hair still gleams
-        col += fill * (0.35 + 0.65 * open) * vAo *
+        col += fill * (0.35 + 0.65 * open) * vAo * smoothstep(0.58, 0.64, vAo) *
                (0.11 * pow(max(1.0 - c * c, 0.0), 45.0) + albedo * 0.45 * pow(max(1.0 - c * c, 0.0), 10.0));
     }
 

@@ -38,8 +38,9 @@ bpy.ops.object.mode_set(mode="OBJECT")
 
 # --- rig: wrists that bend
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from blender_hands import bind_hands, stretch_forearms
+from blender_hands import bind_hands, narrow_shoulders, stretch_forearms
 from blender_head import weight_head
+import blender_eyes
 from blender_eyes import add_eyes, eye_picture
 import blender_drystyle
 
@@ -145,7 +146,14 @@ if DRY:
         nmap.pixels.foreach_set(npix.ravel())
         nmap.pack()
         del npix
+if DRY:  # her irises as the pictures have them: larger, very dark
+    blender_eyes.IRIS_R = 0.0070
 eye_uv, eye_half = eye_picture(pix)
+if DRY:  # her whites as the pictures have them: in the lids' shade
+    x0, y0 = int((eye_uv[0] - eye_half) * W) - 4, int((eye_uv[1] - eye_half) * H) - 4
+    n = int(2 * eye_half * W) + 8
+    patch = pix[y0: y0 + n, x0: x0 + n, :3]
+    pix[y0: y0 + n, x0: x0 + n, :3] = np.where(patch.mean(2, keepdims=True) > 0.45, patch * 0.62, patch * 0.60)
 image.pixels.foreach_set(pix.ravel())
 image.pack()
 
@@ -164,18 +172,20 @@ def refine(body):
         return r > 90 and r - b > 20 and 10 < r - g < 95
 
     chosen = [f for f in bm.faces if skin(f)]
-    for f in chosen:
-        f.tag = True
     bmesh.ops.subdivide_edges(bm, edges=list({e for f in chosen for e in f.edges}), cuts=1, use_grid_fill=True)
     bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+    skinned = {f for f in bm.faces if skin(f)}  # the new ones too
     inner = [v for v in bm.verts
-             if v.link_faces and all(f.tag for f in v.link_faces) and not any(e.is_boundary for e in v.link_edges)]
-    keep = {v: 0.3 if v.co.x > 0.055 and 0.60 < v.co.z < 0.745 and abs(v.co.y) < 0.065 else 1.0 for v in inner}
+             if v.link_faces and all(f in skinned for f in v.link_faces) and not any(e.is_boundary for e in v.link_edges)]
+    keep = {v: min(max((abs(v.co.y) - 0.045) / 0.020, 0.0), 1.0) if DRY and v.co.z > 0.585 else
+            0.3 if v.co.x > 0.055 and 0.60 < v.co.z < 0.745 and abs(v.co.y) < 0.065 else 1.0 for v in inner}
     for step in (0.52, -0.54) * 6:
         moved = {v: sum((e.other_vert(v).co for e in v.link_edges), Vector()) / len(v.link_edges) - v.co for v in inner}
         for v, d in moved.items():
             v.co += d * step * keep[v]
     bm.to_mesh(me)
+    if me.validate(verbose=True):
+        print("surface: the refined mesh was not clean - repaired")
     print("surface: refined", len(chosen), "skin triangles, relaxed", len(inner), "vertices")
     bm.free()
 
@@ -190,7 +200,7 @@ lip_z = 0.5 * (eyes[0].z + eyes[1].z) - 0.1474
 front = max(v.co.x for v in body.data.vertices
             if abs(v.co.z - lip_z) < 0.012 and abs(v.co.y) < 0.012)
 moved = 0
-for v in body.data.vertices:
+for v in ([] if DRY else body.data.vertices):
     dz, dy = v.co.z - lip_z, v.co.y
     if abs(dz) >= 0.019 or abs(dy) >= 0.036 or v.co.x < front - 0.035:
         continue
@@ -330,7 +340,10 @@ bpy.context.scene.collection.objects.link(parts)
 parts.vertex_groups.new(name="head").add(range(len(verts)), 1.0, "REPLACE")
 
 # the eyes (blender_eyes.py): lids opened, eyeballs behind them
-eyeballs, sockets = add_eyes(body, arm, eye_uv, eye_half, uvs_of["dark"])
+from blender_eyes import CAM_DIST, CAM_DROP, CAM_F, CAM_H, CAM_W
+
+drawn = dry_hair.eyes(arm, CAM_DIST, CAM_DROP, CAM_F, CAM_W, CAM_H) if DRY else (None, None)
+eyeballs, sockets = add_eyes(body, arm, eye_uv, eye_half, uvs_of["dark"], *drawn)
 # how much of each vertex is skin (by its colour): the engine shades skin apart
 # from cloth and hair
 sum_, hits = np.zeros(len(body.data.vertices)), np.zeros(len(body.data.vertices))
@@ -351,9 +364,11 @@ print("skin:", int(sum(v > 0.5 for v in skin)), "vertices of", len(skin))
 body_count = len(body.data.vertices)
 extra = []
 if DRY:  # grown last, so it is in none of the measures above
-    hair = dry_hair.build(body)
-    for o, skinny, part in [(hair, [0.0] * len(hair.data.vertices), 1.0)] + [
-            (o, k, 0.0) for o, k in dry_hair.torso(body)]:
+    grown = []
+    if os.environ.get("VF_BARE") != "1":  # without her hair: to match her face
+        hair = dry_hair.build(body)
+        grown = [(hair, [0.0] * len(hair.data.vertices), 1.0)]
+    for o, skinny, part in grown + [(o, k, 0.0) for o, k in dry_hair.torso(body)]:
         n = len(o.data.vertices)
         for name, value in (("_SKIN", skinny), ("_EYE", [0.0] * n), ("_JAW", [0.0] * n), ("_PART", [part] * n)):
             a = o.data.attributes.new(name, "FLOAT", "POINT")
@@ -385,8 +400,11 @@ parts.select_set(True)
 body.select_set(True)
 bpy.context.view_layer.objects.active = body
 bpy.ops.object.join()
+if body.data.validate(verbose=True):
+    print("joined: the mesh was not clean - repaired")
 print("joined: body", body_count, "+ mouth parts", len(verts), "=", len(body.data.vertices))
 
+narrow_shoulders([body], arm)  # last: everything on her is in place by now
 bpy.ops.object.select_all(action="DESELECT")
 body.select_set(True)
 arm.select_set(True)

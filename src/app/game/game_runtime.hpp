@@ -151,6 +151,7 @@ struct GameRuntime {
     float splitT = -1.f;    // seconds since a round of wood fell apart
     float openingTalkIn = -1.f; // until the first talk starts by itself; < 0 none
     bool sophiaFireSit = false; // she has taken the seat beside the player
+    float sophiaDrying = 0.f;   // seconds she has sat by the burning fire, wet
     bool sophiaSteering = false; // fire-sit steering set her Command::Walk (reset on stand)
     // Live conversation with Sophia (game_chat.cpp): Gemma4 brain off-thread,
     // Chatterbox voice from the local GPU server. Text shows at once; the

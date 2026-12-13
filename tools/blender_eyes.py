@@ -82,8 +82,10 @@ def eye_picture(pix):
     return ((x0 + PATCH / 2) / W, (y0 + PATCH / 2) / H), (PATCH / 2) / W
 
 
-def add_eyes(body, arm, centre_uv, half_uv, dark_uv):
-    """Cuts the lids open and returns the two eyeball objects."""
+def add_eyes(body, arm, centre_uv, half_uv, dark_uv, drawn_lids=None, drawn_iris=None):
+    """Cuts the lids open and returns the two eyeball objects. `drawn_lids` and
+    `drawn_iris` (pixels of the camera below) replace those of the first
+    picture, taken as drawn."""
     bones = [arm.data.bones[n] for n in ("eye_l", "eye_r")]
     mid = 0.5 * (bones[0].head_local + bones[1].head_local)
     cam = Vector((mid.x + CAM_DIST, mid.y, mid.z - CAM_DROP))
@@ -97,9 +99,9 @@ def add_eyes(body, arm, centre_uv, half_uv, dark_uv):
         return Vector((x, cam.y + (u - CAM_W / 2) * d / CAM_F, cam.z - (v - CAM_H / 2) * d / CAM_F))
 
     balls, centres, sockets = [], {}, []
-    for key, drawn in LIDS.items():
+    for key, drawn in (drawn_lids or LIDS).items():
         middle = sum(p[1] for p in drawn) / len(drawn)
-        lids = [(u, w + LID_DROP if w < middle else w) for u, w in drawn]
+        lids = [(u, w + LID_DROP if w < middle and not drawn_lids else w) for u, w in drawn]
         cx = sum(p[0] for p in lids) / len(lids)
         cy = sum(p[1] for p in lids) / len(lids)
         bm = bmesh.new()
@@ -145,7 +147,7 @@ def add_eyes(body, arm, centre_uv, half_uv, dark_uv):
         bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
         bm.to_mesh(body.data)
         bm.free()
-        iu, iv = IRIS[key]
+        iu, iv = (drawn_iris or IRIS)[key]
         iris = back(iu, iv, lid_x - 0.0008)
         centre = Vector((lid_x - 0.0008 - RADIUS, iris.y, iris.z))
         centres[key] = centre

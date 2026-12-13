@@ -7,6 +7,8 @@ follows the hand bone alone, blending over the last centimetres of the arm.
 
 import math
 
+import bpy
+
 
 def ramp(a, b, x):
     t = min(max((x - a) / (b - a), 0.0), 1.0)
@@ -96,6 +98,47 @@ def curl_fingers(body, arm):
 
 
 FOREARM_EXTRA = 0.085  # m, in the game (she is laid out at 1.15)
+
+
+SHOULDERS_IN = 0.012  # model units each side: her width as the pictures have it
+
+
+def narrow_shoulders(meshes, arm):
+    """Move her arms, their joints and the sides of her shoulders inwards. What
+    hangs on the arm bones moves as a whole; the trunk next to it in part."""
+    bones = arm.data.bones
+    whole = {b.name for side in ("l", "r") if "upperarm_" + side in bones
+             for b in [bones["upperarm_" + side], *bones["upperarm_" + side].children_recursive]}
+    half = {n for n in ("clavicle_l", "clavicle_r") if n in bones}
+
+    def ramp(a, b, x):
+        t = min(max((x - a) / (b - a), 0.0), 1.0)
+        return t * t * (3 - 2 * t)
+
+    moved = 0
+    for o in meshes:
+        names = [g.name for g in o.vertex_groups]
+        for v in o.data.vertices:
+            total = sum(g.weight for g in v.groups) or 1.0
+            on_arm = sum(g.weight for g in v.groups if names[g.group] in whole) / total
+            on_arm += 0.5 * sum(g.weight for g in v.groups if names[g.group] in half) / total
+            beside = ramp(0.075, 0.150, abs(v.co.y)) * ramp(0.26, 0.40, v.co.z) * ramp(0.66, 0.58, v.co.z)
+            share = min(on_arm + (1.0 - min(on_arm, 1.0)) * beside, 1.0)
+            if share > 0 and abs(v.co.y) > 0.02:
+                v.co.y -= math.copysign(SHOULDERS_IN * share, v.co.y)
+                moved += 1
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    edit = arm.data.edit_bones
+    for b in edit:
+        share = 1.0 if b.name in whole else 0.0
+        for end in ("head", "tail"):
+            p = getattr(b, end)
+            s = share if share else (1.0 if b.name in half and end == "tail" else 0.0)
+            if s and abs(p.y) > 0.02:
+                p.y -= math.copysign(SHOULDERS_IN * s, p.y)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    print("shoulders: drawn in by", SHOULDERS_IN, "-", moved, "vertices")
 
 
 def stretch_forearms(body, arm):
