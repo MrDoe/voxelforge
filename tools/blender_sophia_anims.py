@@ -89,14 +89,14 @@ CLIPS = {
         "about": "sitting on the log at the fire, leaning forward, hands on the wood beside her",
         # at ease: leaning FORWARD with a round back, hands beside her on the
         # log - never a hollow back
-        "keys": [(t, pose({"hips": (4, 0, 0), "spine": (12 + b_, 0, 0),
+        "keys": [(t, pose({"hips": (-2, 0, 0), "spine": (10 + b_, 0, 0),
                            # the neck comes back up: the head sits over the shoulders
-                           "chest": (14 + b_, 0, 0), "neck": (-28, 0, 0), "head": (-2, h, 0),
+                           "chest": (8 + b_, 0, 0), "neck": (-34, 0, 0), "head": (18, h, 0),
                            # (arms: solved below, palms on the log)
                            "r_arm": (0, 0, 0), "l_arm": (0, 0, 0),
                            "r_fore": (0, 0, 0), "l_fore": (0, 0, 0)},
                           # legs let out in front, not quite alike
-                          {"r_thigh": (-112, 0, -9), "l_thigh": (-105, 0, 8)},
+                          {"r_thigh": (-106, 0, -9), "l_thigh": (-99, 0, 8)},
                           {"r_shin": (74, 0, 0), "l_shin": (56, 0, 0)},
                           {"r_foot": (20, 0, 0), "l_foot": (30, 0, 0)}),
                   (0, -0.749, 0), "smooth")
@@ -118,11 +118,12 @@ CLIPS = {
 arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
 body = max((o for o in bpy.data.objects if o.type == "MESH"), key=lambda o: len(o.data.vertices))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from blender_hands import bind_hands, hand_axes
+from blender_hands import bind_hands, hand_axes, stretch_forearms
 from blender_head import weight_head
 
 bind_hands(body, arm)  # as the exported model has them
 weight_head(body)  # or the preview shows a face hanging on the chest
+stretch_forearms(body, arm)
 # engine (X left, Y up, Z ahead) -> her Blender axes (+X ahead, +Y left, +Z up)
 M = Matrix(((0, 0, 1), (1, 0, 0), (0, 1, 0)))
 
@@ -166,20 +167,18 @@ def rest_palms(clip, log_top, apart):
         return gap
 
     # her height comes from the hip joint: measured on the mesh, the flesh of
-    # her seat ends 9 cm under it, and gives 1.5 cm on the wood
+    # her seat ends 9 cm under it, and gives 3 cm on the wood
     apply(first, off)
     seat_top = axis_z + 0.17 / 1.15
     hip_at = (arm.matrix_world @ arm.pose.bones["hips"].head).z
-    # cap at the authored seat height: raising to the formula seat put the
-    # palm targets out of arm reach on the seated-arm rig (2026-12-13).
-    off = (off[0], min(off[1], round(off[1] + (seat_top + (0.091 - 0.015) / 1.15 - hip_at) * 1.15, 3)), off[2])
+    off = (off[0], round(off[1] + (seat_top + (0.091 - 0.03) / 1.15 - hip_at) * 1.15, 3), off[2])
     print("bench body at %.3f" % off[1])
     # the engine lays the model out at 1.15, feet at 0, then lowers the body
     # right beside her seat, on the curve of the round log (its axis is 13 cm
     # up and 17 cm under its top), the wrist a finger's width over the wood
     ahead = 0.02
     under = math.sqrt(0.17 ** 2 - ahead ** 2)
-    z = (log_top - 0.17 + under + 0.025 - off[1]) / 1.15 - 0.85
+    z = (log_top - 0.17 + under + 0.015 - off[1]) / 1.15 - 0.85
     target = Vector((hips.x + ahead, -apart / 1.15, z))
 
     # each arm for itself: the two are not quite alike in the rig
@@ -197,7 +196,7 @@ def rest_palms(clip, log_top, apart):
             # a slightly bent elbow and an untwisted forearm read as at ease
             return (palm - aim).length + 0.0006 * abs(v[2] + 14) + 0.0004 * abs(v[3])
 
-        lo, hi = (-10, -40, -45, -15), (50, 20, -2, 15)
+        lo, hi = (-60, -20, -60, -20), (60, 30, -2, 20)
         best = [10.0, -5.0, -14.0, 0.0]
         score, step = cost(best), 12.0
         while step > 0.4:
@@ -237,7 +236,7 @@ def rest_palms(clip, log_top, apart):
     clip["keys"] = [(t, {**p, **solved}, off, e) for t, p, _, e in clip["keys"]]
 
 
-rest_palms(CLIPS["bench"], 0.30, 0.28)
+rest_palms(CLIPS["bench"], 0.30, 0.23)
 
 # --- the .anim files
 for name, clip in CLIPS.items():

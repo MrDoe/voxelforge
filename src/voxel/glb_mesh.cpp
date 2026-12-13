@@ -184,9 +184,22 @@ bool loadGlb(const std::string& path, GlbModel& out, std::string& err)
             const cgltf_accessor* uvAcc = attribute(prim, cgltf_attribute_type_texcoord, 0);
             const cgltf_accessor* tan = attribute(prim, cgltf_attribute_type_tangent);
             const cgltf_accessor* jawAcc = nullptr;
+            const cgltf_accessor* skinAcc = nullptr;
+            const cgltf_accessor* eyeAcc = nullptr;
+            const cgltf_accessor* hairAcc = nullptr;
+            for (cgltf_size a = 0; a < prim.attributes_count; ++a)
+                if (prim.attributes[a].name && std::strcmp(prim.attributes[a].name, "_HAIR") == 0)
+                    hairAcc = prim.attributes[a].data;
             for (cgltf_size a = 0; a < prim.attributes_count; ++a)
                 if (prim.attributes[a].name && std::strcmp(prim.attributes[a].name, "_JAW") == 0)
                     jawAcc = prim.attributes[a].data;
+            for (cgltf_size a = 0; a < prim.attributes_count; ++a)
+                if (prim.attributes[a].name && std::strcmp(prim.attributes[a].name, "_SKIN") == 0)
+                    skinAcc = prim.attributes[a].data;
+            for (cgltf_size a = 0; a < prim.attributes_count; ++a)
+                if (prim.attributes[a].name && std::strcmp(prim.attributes[a].name, "_EYE") == 0)
+                    eyeAcc = prim.attributes[a].data;
+            out.hasEyeballs = out.hasEyeballs || eyeAcc != nullptr;
             out.jawPainted = out.jawPainted || jawAcc != nullptr;
             const cgltf_accessor* joints = attribute(prim, cgltf_attribute_type_joints);
             const cgltf_accessor* weights = attribute(prim, cgltf_attribute_type_weights);
@@ -240,6 +253,21 @@ bool loadGlb(const std::string& path, GlbModel& out, std::string& err)
                     cgltf_accessor_read_float(jawAcc, v, &jw, 1);
                     vert.jaw = std::clamp(jw, 0.f, 1.f);
                 }
+                if (skinAcc) {
+                    float sk = 0.f;
+                    cgltf_accessor_read_float(skinAcc, v, &sk, 1);
+                    vert.skin = std::clamp(sk, 0.f, 1.f);
+                }
+                if (eyeAcc) {
+                    float e = 0.f;
+                    cgltf_accessor_read_float(eyeAcc, v, &e, 1);
+                    vert.eye = e > 0.5f ? 1.f : 0.f;
+                }
+                if (hairAcc) {
+                    float h = 0.f;
+                    cgltf_accessor_read_float(hairAcc, v, &h, 1);
+                    vert.hair = std::clamp(h, 0.f, 1.f);
+                }
                 if (tan && std::abs(det) > 1e-12f) {
                     float t4[4] = { 0.f, 0.f, 0.f, 1.f };
                     cgltf_accessor_read_float(tan, v, t4, cgltf_num_components(tan->type));
@@ -291,6 +319,11 @@ bool loadGlb(const std::string& path, GlbModel& out, std::string& err)
                         out.verts[first + v].nrm = glm::normalize(sum[v]);
             }
         }
+    }
+    for (size_t t = 0, n = out.indices.size(); t + 2 < n; t += 3) {
+        const uint32_t a = out.indices[t], b = out.indices[t + 1], c = out.indices[t + 2];
+        if (out.verts[a].hair > 0.f && out.verts[b].hair > 0.f && out.verts[c].hair > 0.f)
+            out.indices.insert(out.indices.end(), { a, c, b });
     }
     if (out.indices.empty()) {
         err = path + " has no triangles";
@@ -602,6 +635,13 @@ int32_t buildBvh(std::vector<BvhNode>& nodes, const std::vector<TriSoup>& soup,
 
 void bakeOcclusion(GlbModel& m)
 {
+    // Grown hair neither shadows nor is measured: hundreds of thousands of
+    // thin ribbons would take minutes, and they say how open they lie.
+    std::vector<uint32_t> solid;
+    solid.reserve(m.indices.size());
+    for (size_t t = 0; t + 2 < m.indices.size(); t += 3)
+        if (m.verts[m.indices[t]].hair <= 0.f)
+            solid.insert(solid.end(), { m.indices[t], m.indices[t + 1], m.indices[t + 2] });
     constexpr float kReach = 0.12f, kBucket = 0.04f;
     constexpr int kRays = 24;
     const glm::ivec3 dim = glm::ivec3(glm::floor((m.hi - m.lo) / kBucket)) + 1;
@@ -612,9 +652,9 @@ void bakeOcclusion(GlbModel& m)
         return glm::clamp(glm::ivec3(glm::floor((p - m.lo) / kBucket)), glm::ivec3(0), dim - 1);
     };
     auto at = [&](glm::ivec3 c) { return size_t(c.x) + size_t(dim.x) * (c.y + size_t(dim.y) * c.z); };
-    for (uint32_t t = 0; t + 2 < m.indices.size(); t += 3) {
-        const glm::vec3 a = m.verts[m.indices[t]].pos, b = m.verts[m.indices[t + 1]].pos,
-                        c = m.verts[m.indices[t + 2]].pos;
+    for (uint32_t t = 0; t + 2 < solid.size(); t += 3) {
+        const glm::vec3 a = m.verts[solid[t]].pos, b = m.verts[solid[t + 1]].pos,
+                        c = m.verts[solid[t + 2]].pos;
         const glm::ivec3 lo = cellOf(glm::min(a, glm::min(b, c))),
                          hi = cellOf(glm::max(a, glm::max(b, c)));
         for (int z = lo.z; z <= hi.z; ++z)
@@ -624,22 +664,22 @@ void bakeOcclusion(GlbModel& m)
     }
     // Bucket entries are offsets into the index array (step 3), so the
     // stamp array is sized by indices, not by triangles.
-    const size_t triCount = m.indices.size();
+    const size_t triCount = solid.size();
     // BVH over the triangle soup for the AO rays: the bucket union near a
     // dense region (face, hands) holds thousands of triangles and every one
     // of 24 rays tested all of them (105k verts x 24 x ~10^3 tests = the
     // 27 s Sophia load). Traversal prunes by the running nearest hit, so
     // the minima - and therefore the AO bytes - are unchanged. The bucket
     // grid stays for the buried test's vertical column only.
-    const size_t soupCount = m.indices.size() / 3;
+    const size_t soupCount = solid.size() / 3;
     std::vector<TriSoup> soup(soupCount);
     std::vector<uint32_t> order(soupCount);
     for (size_t ti = 0; ti < soupCount; ++ti) {
         const uint32_t t = uint32_t(ti) * 3;
         TriSoup& s = soup[ti];
-        const glm::vec3 b = m.verts[m.indices[t + 1]].pos,
-                        c = m.verts[m.indices[t + 2]].pos;
-        s.a = m.verts[m.indices[t]].pos;
+        const glm::vec3 b = m.verts[solid[t + 1]].pos,
+                        c = m.verts[solid[t + 2]].pos;
+        s.a = m.verts[solid[t]].pos;
         s.e1 = b - s.a;
         s.e2 = c - s.a;
         s.c = (s.a + b + c) * (1.f / 3.f);
@@ -686,6 +726,10 @@ void bakeOcclusion(GlbModel& m)
         }
         above.clear();
         GlbModel::Vertex& v = m.verts[vi];
+        if (v.hair > 0.f) {
+            v.ao = v.hair;
+            return;
+        }
         const glm::vec3 n = v.nrm;
         const glm::vec3 side = std::abs(n.y) < 0.99f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
         const glm::vec3 t1 = glm::normalize(glm::cross(n, side)), t2 = glm::cross(n, t1);
@@ -706,9 +750,9 @@ void bakeOcclusion(GlbModel& m)
                 }
             int inside = 0;
             for (uint32_t t : above) {
-                const glm::vec3 a = m.verts[m.indices[t]].pos;
-                const glm::vec3 e1 = m.verts[m.indices[t + 1]].pos - a,
-                                e2 = m.verts[m.indices[t + 2]].pos - a;
+                const glm::vec3 a = m.verts[solid[t]].pos;
+                const glm::vec3 e1 = m.verts[solid[t + 1]].pos - a,
+                                e2 = m.verts[solid[t + 2]].pos - a;
                 const float det = e1.z * e2.x - e1.x * e2.z; // also the face normal's y
                 if (std::abs(det) < 1e-12f)
                     continue;
@@ -776,7 +820,8 @@ void bakeOcclusion(GlbModel& m)
 
 } // namespace
 
-bool makeGlbActor(GlbModel model, float scale, GlbActor& out, std::string& err)
+bool makeGlbActor(GlbModel model, float scale, GlbActor& out, std::string& err,
+                  const glm::vec3* origin)
 {
     out = GlbActor {};
     const Chains chains = model.joints.empty() ? Chains {} : findChains(model);
@@ -787,12 +832,16 @@ bool makeGlbActor(GlbModel model, float scale, GlbActor& out, std::string& err)
         lo = glm::min(lo, v.pos);
         hi = glm::max(hi, v.pos);
     }
+    // the model's low corner goes to the origin - or the corner another look of
+    // the same figure was put down by, so the two lie on each other
+    const glm::vec3 corner = origin ? *origin : lo;
+    out.origin = corner;
     for (auto& v : model.verts)
-        v.pos = (v.pos - lo) * scale;
+        v.pos = (v.pos - corner) * scale;
     for (auto& j : model.joints)
-        j.pos = (j.pos - lo) * scale;
-    model.lo = glm::vec3(0.f);
-    model.hi = (hi - lo) * scale;
+        j.pos = (j.pos - corner) * scale;
+    model.lo = (lo - corner) * scale;
+    model.hi = (hi - corner) * scale;
     bakeOcclusion(model);
     out.model = std::move(model);
     const GlbModel& m = out.model;
@@ -1013,7 +1062,7 @@ std::vector<GlbGpuVertex> glbGpuVertices(const GlbActor& actor, glm::vec3 offset
         g.pos = v.pos + offset;
         glm::vec3 cf = v.color;
         float rf = v.rough;
-        if (weathered > 0.f)
+        if (weathered > 0.f && v.hair <= 0.f)
             weatherGlbVertex(cf, rf, v.pos.y, v.nrm, weathered);
         // never fully closed: a seam between two parts must not turn black
         g.normal = { snorm(v.nrm.x), snorm(v.nrm.y), snorm(v.nrm.z),
@@ -1022,7 +1071,8 @@ std::vector<GlbGpuVertex> glbGpuVertices(const GlbActor& actor, glm::vec3 offset
                   (unorm(std::sqrt(std::max(cf.g, 0.f))) << 8) |
                   (unorm(std::sqrt(std::max(cf.b, 0.f))) << 16) | (unorm(rf) << 24);
         g.uv = v.uv;
-        g.face = { uint8_t(std::lround(v.jaw * 255.f)), 0, 0, 0 };
+        g.face = { uint8_t(std::lround(v.jaw * 255.f)), uint8_t(std::lround(v.skin * 255.f)), uint8_t(std::lround(v.eye * 255.f)),
+                   uint8_t(v.hair > 0.f ? 255 : 0) };
         {
             const glm::vec3 t(v.tangent);
             const float tl = glm::length(t);

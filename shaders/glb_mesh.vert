@@ -47,6 +47,7 @@ layout(location = 2) out vec4 vColor;
 layout(location = 3) out float vAo;
 layout(location = 4) out vec2 vUV;
 layout(location = 5) out vec4 vTangent;
+layout(location = 6) out float vSkin;
 
 // micro_mesh.vert's near clip distance: both write one depth attachment
 const float kMeshNear = 0.02;
@@ -55,6 +56,7 @@ void main()
 {
     const int w = int(pc.b.z + 0.5);
     vec3 restPos = aPos;
+    mat3 eyeTurn = mat3(1.0);
     // Face deformation in rest space: her file weights no verts to the jaw
     // or eye joints (every facial vert rides the head bone), so the jaw
     // hinge and eyeballs are posed here about their joint centres with
@@ -67,9 +69,12 @@ void main()
         const vec3 jawC = uFace[w * 6 + 1].xyz;
         const float jawR = uFace[w * 6 + 1].w;
         const vec3 eyeL = uFace[w * 6 + 2].xyz;
-        const float eyeLR = uFace[w * 6 + 2].w;
+        const float eyeLR = abs(uFace[w * 6 + 2].w);
         const vec3 eyeR = uFace[w * 6 + 3].xyz;
-        const float eyeRR = uFace[w * 6 + 3].w;
+        const float eyeRR = abs(uFace[w * 6 + 3].w);
+        // A negative radius: eyeballs of their own behind cut lids. The ball
+        // turns as a whole and the skin round it hardly follows the gaze.
+        const bool balls = uFace[w * 6 + 2].w < 0.0;
         const vec4 windV = uFace[w * 6 + 4];
         const vec4 headV = uFace[w * 6 + 5];
         if (eyeLR > 0.0 && eyeRR > 0.0) {
@@ -84,10 +89,17 @@ void main()
                     restPos = mix(restPos, jawC + rotAxis(lat, f0.x) * (restPos - jawC), wt);
             }
             if (abs(f0.y) > 1e-4 || abs(f0.z) > 1e-4 || f0.w < 0.999) {
-                const mat3 Rg = rotAxis(vec3(0.0, 1.0, 0.0), f0.y) *
-                                rotAxis(lat, -f0.z);
-                restPos = faceEye(restPos, eyeL, eyeLR, Rg, f0.w);
-                restPos = faceEye(restPos, eyeR, eyeRR, Rg, f0.w);
+                const float follow = balls ? 0.15 : 1.0;
+                const mat3 Rg = rotAxis(vec3(0.0, 1.0, 0.0), f0.y * follow) *
+                                rotAxis(lat, -f0.z * follow);
+                if (aFace.z < 0.5) {
+                    restPos = faceEye(restPos, eyeL, eyeLR, Rg, f0.w);
+                    restPos = faceEye(restPos, eyeR, eyeRR, Rg, f0.w);
+                } else {
+                    const vec3 C = distance(aPos, eyeL) < distance(aPos, eyeR) ? eyeL : eyeR;
+                    eyeTurn = rotAxis(vec3(0.0, 1.0, 0.0), f0.y) * rotAxis(lat, -f0.z);
+                    restPos = C + eyeTurn * (aPos - C);
+                }
             }
         }
         // Hair wind: verts in the head shell (below/behind the crown, face
@@ -110,7 +122,7 @@ void main()
         }
     }
     vec3 p = restPos;
-    vec3 n = aNormal.xyz;
+    vec3 n = eyeTurn * aNormal.xyz;
     const float sum = dot(aWeight, vec4(1.0));
     // bones.x is 0 until a pose moves one
     vec3 tan3 = aTangent.xyz;
@@ -123,7 +135,7 @@ void main()
                 continue;
             const float k = aWeight[i] / sum;
             p += microRebone(w, restPos, int(aBone[i])) * k;
-            n += microDirRebone(w, aNormal.xyz, int(aBone[i])) * k;
+            n += microDirRebone(w, eyeTurn * aNormal.xyz, int(aBone[i])) * k;
             tan3 += microDirRebone(w, aTangent.xyz, int(aBone[i])) * k;
         }
         if (dot(tan3, tan3) < 1e-8)
@@ -134,6 +146,7 @@ void main()
     vNormal = microDirFromBaked(w, n);
     vColor = aColor;
     vAo = aNormal.w;
+    vSkin = aFace.z > 0.5 ? -1.0 : aFace.w > 0.5 ? -2.0 : aFace.y; // -1: an eyeball, -2: hair
     vUV = aUV;
     vTangent = vec4(dot(tan3, tan3) > 1e-8 ? normalize(tan3) : tan3, aTangent.w);
 

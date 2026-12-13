@@ -5,8 +5,13 @@ set -eu
 cd "$(dirname "$0")/.."
 M=scenery/LighthouseIsle/micro
 T=$(mktemp -d)
-env PATH=/usr/bin:/bin blender -b "$M/sophia.blend" --python tools/blender_sophia_mouth.py -- "$T/rigged.glb"
-python3 tools/mouth_cut.py "$T/rigged.glb" "$T/cut.glb"
-cp "$M/sophia.glb" "$M/sophia.glb.bak-prev"
-cp "$T/cut.glb" "$M/sophia.glb.tmp" && mv "$M/sophia.glb.tmp" "$M/sophia.glb"
-echo "built $M/sophia.glb"
+# twice: her wet self (sophia.glb) and the same with dry hair (sophia_dry.glb)
+for kind in "sophia:0" "sophia_dry:1"; do
+    name=${kind%:*}
+    VF_DRY=${kind#*:} PATH=/usr/bin:/bin blender -b "$M/sophia.blend" --python-exit-code 1 \
+        --python tools/blender_sophia_mouth.py -- "$T/$name.rigged.glb"
+    python3 tools/mouth_cut.py "$T/$name.rigged.glb" "$T/$name.cut.glb"
+    [ -f "$M/$name.glb" ] && cp "$M/$name.glb" "$M/$name.glb.bak-prev"
+    cp "$T/$name.cut.glb" "$M/$name.glb.tmp" && mv "$M/$name.glb.tmp" "$M/$name.glb"
+    echo "built $M/$name.glb"
+done

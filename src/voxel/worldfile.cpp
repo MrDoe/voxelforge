@@ -523,6 +523,8 @@ bool loadManifest(const std::string& path, std::vector<WorldLayer>& out)
                         j.str(layer.meshUp);
                     else if (k == "fur")
                         j.str(layer.fur);
+                    else if (k == "dry")
+                        j.str(layer.dryFile);
                     else if (k == "weathered") {
                         if (!j.num(layer.weathered))
                             return false;
@@ -1545,6 +1547,8 @@ bool writeManifest(const std::string& path, const std::vector<WorldLayer>& layer
         // here too, or one app rewrite silently cleans the survivor back up.
         if (l.weathered > 0.f)
             std::fprintf(f, ", \"weathered\": %.2f", l.weathered);
+        if (!l.dryFile.empty())
+            std::fprintf(f, ", \"dry\": \"%s\"", l.dryFile.c_str());
         std::fprintf(f, " }%s\n", i + 1 < layers.size() ? "," : "");
     }
     std::fprintf(f, "  ]");

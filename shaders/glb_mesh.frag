@@ -28,6 +28,7 @@ layout(location = 2) in vec4 vColor;
 layout(location = 3) in float vAo;
 layout(location = 4) in vec2 vUV;
 layout(location = 5) in vec4 vTangent; // xyz tangent, w = handedness sign
+layout(location = 6) in float vSkin;    // 0..1: skin, shaded as skin
 
 void main()
 {
@@ -62,9 +63,18 @@ void main()
     // frame per-pixel from screen derivatives and turned close-up skin
     // into camouflage blotches - the frame flipped per texel where the
     // surface curves. Models without tangents keep the vertex normal.
-    {
+    const bool eyeball = vSkin < 0.0 && vSkin > -1.5;
+    const bool hair = vSkin <= -1.5;
+    // a strand runs across its own tangent (u goes over the ribbon)
+    const vec3 strand = hair && dot(vTangent.xyz, vTangent.xyz) > 1e-6
+                            ? normalize(cross(n, normalize(vTangent.xyz)))
+                            : vec3(0.0, 1.0, 0.0);
+    if (!hair) {
         vec3 mapN = normalize(texture(uNormal, vUV).rgb * 2.0 - 1.0);
-        mapN = normalize(vec3(mapN.xy * 0.5, mapN.z));
+        // (on skin barely at all: the file's relief was made for the face its
+        // scan came with, and showed as blotches under the one painted now)
+        mapN = eyeball ? vec3(0.0, 0.0, 1.0)
+                           : normalize(vec3(mapN.xy * mix(0.5, 0.08, vSkin), mapN.z));
         vec3 T = vTangent.xyz;
         if (dot(T, T) > 1e-6) {
             T = normalize(T - n * dot(n, T));
@@ -72,7 +82,8 @@ void main()
             n = normalize(T * mapN.x + B * mapN.y + n * mapN.z);
         }
     }
-    const vec2 rr = vec2(0.0, vColor.a);
+    // skin is not as matt as cloth: a little sheen, as of damp skin
+    const vec2 rr = vec2(0.0, eyeball ? 0.14 : hair ? 0.85 : mix(vColor.a, 0.52, vSkin));
 
     gMeshSun = -1.0;
     gSkipOwnShadow = 1.0; // our field is a coarse collision box, not geometry
@@ -86,7 +97,31 @@ void main()
     // (greyed: the clear sky's own blue turned cream wool slate)
     const vec3 sky = skyIrradiance(n);
     const vec3 fill = mix(sky, vec3(dot(sky, vec3(0.30, 0.55, 0.15))) * vec3(1.08, 1.0, 0.88), 0.8);
-    col += albedo * fill * (0.20 + 0.20 * vAo) * skyVisibilitySvo(p, n);
+    const float open = skyVisibilitySvo(p, n);
+    col += albedo * fill * (0.20 + 0.20 * vAo) * open;
+    // light that has gone into skin and come out again: shadows on a face are
+    // softer and a shade redder than on cloth
+    col += max(vSkin, 0.0) * albedo * fill * vec3(0.30, 0.24, 0.22) * (0.35 + 0.65 * open);
+
+    // Hair shines along the strand, not as a surface (Kajiya and Kay): a
+    // narrow pale glint and a wider one in the hair's own colour, shifted
+    // against each other and broken up from strand to strand.
+    if (hair) {
+        const vec3 V = -rd;
+        const float jitter = fract(sin(floor(vUV.x * 8192.0) * 12.9898) * 43758.5453) - 0.5;
+        const vec3 H = normalize(kSunDir + V);
+        const float a = dot(normalize(strand + n * (-0.06 + 0.16 * jitter)), H);
+        const float b = dot(normalize(strand + n * (0.14 + 0.16 * jitter)), H);
+        const float glint = pow(max(1.0 - a * a, 0.0), 70.0);
+        const float sheen = pow(max(1.0 - b * b, 0.0), 14.0);
+        const float side = smoothstep(-0.25, 0.55, dot(n, kSunDir));
+        col += sunCol() * gLitSun * side * vAo * (vec3(0.14) * glint + albedo * 0.95 * sheen);
+        const vec3 Hs = normalize(vec3(0.0, 1.0, 0.0) + V);
+        const float c = dot(normalize(strand + n * (0.10 * jitter)), Hs);
+        // the sky's own gloss: in the shade the hair still gleams
+        col += fill * (0.35 + 0.65 * open) * vAo *
+               (0.11 * pow(max(1.0 - c * c, 0.0), 45.0) + albedo * 0.45 * pow(max(1.0 - c * c, 0.0), 10.0));
+    }
 
     imageStore(uOutHdr, pix, vec4(col, 1.0));
     imageStore(uOutGPos, pix, vec4(p, 2.0));

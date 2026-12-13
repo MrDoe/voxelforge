@@ -183,6 +183,7 @@ void App::loadMicroObjects()
         MicroMeshData mesh;
         std::vector<glm::vec4> verts;
         std::shared_ptr<vf::voxel::GlbActor> glb; // a glTF model, not voxels
+        std::shared_ptr<vf::voxel::GlbActor> dry; // and its second look, if any
     };
     std::vector<vf::MicroSvoPass::GlbUpload> pendingGlb;
     std::vector<Prepared> prepared;
@@ -214,6 +215,18 @@ void App::loadMicroObjects()
             }
             for (const std::string& w : actor->model.warnings)
                 spdlog::warn("micro: '{}': {}", l.file, w);
+            if (!l.dryFile.empty()) {
+                auto second = std::make_shared<vf::voxel::GlbActor>();
+                vf::voxel::GlbModel m2;
+                if (!vf::voxel::loadGlb(dir + "/" + l.dryFile, m2, gerr) ||
+                    !vf::voxel::makeGlbActor(std::move(m2), grow, *second, gerr, &actor->origin))
+                    spdlog::error("micro: layer '{}': {}", l.file, gerr);
+                else if (second->boneOfJoint != actor->boneOfJoint)
+                    spdlog::error("micro: '{}' has other joints than '{}' - not used",
+                                  l.dryFile, l.file);
+                else
+                    p.dry = std::move(second);
+            }
             if (l.rotDeg != 0.0f || l.rotX != 0.0f || l.rotZ != 0.0f)
                 spdlog::warn("micro: '{}': the manifest rotation is not applied to a glTF "
                              "model", l.file);
@@ -508,8 +521,16 @@ void App::loadMicroObjects()
                                    vf::voxel::glbAlbedoTexture(p.glb->model),
                                    vf::voxel::glbNormalTexture(p.glb->model),
                                    faceJoint("jaw", p.glb->model.jawPainted ? -0.11f : 0.11f),
-                                   faceJoint("eye_l", 0.045f),
-                                   faceJoint("eye_r", 0.045f), faceJoint("head", 0.14f) });
+                                   faceJoint("eye_l", p.glb->model.hasEyeballs ? -0.045f : 0.045f),
+                                   faceJoint("eye_r", p.glb->model.hasEyeballs ? -0.045f : 0.045f), faceJoint("head", 0.14f) });
+            if (p.dry) {
+                auto& u = pendingGlb.back();
+                // dry: hardly any of the wet shine and grime
+                u.altVerts = vf::voxel::glbGpuVertices(*p.dry, offset, l.weathered * 0.2f);
+                u.altIndices = p.dry->model.indices;
+                u.altAlbedo = vf::voxel::glbAlbedoTexture(p.dry->model);
+                u.altNormal = vf::voxel::glbNormalTexture(p.dry->model);
+            }
         } else {
             vf::voxel::MicroRig rig;
             vf::voxel::MicroBehaviour kindOf;
@@ -688,6 +709,9 @@ void App::loadMicroObjects()
         oc.field = &m_microFields[i];
         oc.worldOffset = occluderOffsets[i];
         oc.layerFile = occluderFiles[i];
+        oc.decor = i < behaviourFiles.size() && behaviourFiles[i] == "decor";
+        if (oc.decor)
+            oc.castsBaked = false;
         oc.aabbMin = m_microFields[i].origin + occluderOffsets[i];
         oc.aabbMax = oc.aabbMin + m_microFields[i].extent();
         m_microOccluders.push_back(oc);

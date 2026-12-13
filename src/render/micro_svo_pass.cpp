@@ -589,31 +589,46 @@ void MicroSvoPass::setGlbMeshes(const std::vector<GlbUpload>& meshes)
     for (const GlbUpload& g : meshes) {
         if (g.world >= size_t(m_worldCount) || g.verts.empty() || g.indices.empty())
             continue;
-        GlbTexRes res;
-        VkImageView albView = m_glbDummyAlbedo.view, nrmView = m_glbDummyNormal.view;
-        if (g.albedo) {
-            if (uploadGlbTexture(*g.albedo, true, res.albedo))
-                albView = res.albedo.view;
-            else
-                spdlog::warn("micro: glTF albedo texture of world {} failed to upload",
-                             g.world);
-        }
-        if (g.normal) {
-            if (uploadGlbTexture(*g.normal, false, res.normal))
-                nrmView = res.normal.view;
-            else
-                spdlog::warn("micro: glTF normal texture of world {} failed to upload",
-                             g.world);
-        }
-        res.set = makeGlbTexSet(albView, nrmView);
-        if (res.set == VK_NULL_HANDLE)
-            res.set = m_glbDummySet;
-        m_glbTexRes.push_back(std::move(res));
-        m_glbWorlds.push_back({ uint32_t(g.world), uint32_t(verts.size()),
-                                uint32_t(indices.size()), uint32_t(g.indices.size()),
-                                m_glbTexRes.back().set });
-        verts.insert(verts.end(), g.verts.begin(), g.verts.end());
-        indices.insert(indices.end(), g.indices.begin(), g.indices.end());
+        // one model's textures and geometry, appended to the shared buffers
+        auto add = [&](const std::vector<voxel::GlbGpuVertex>& v,
+                       const std::vector<uint32_t>& ix, const voxel::GlbTexture* albedo,
+                       const voxel::GlbTexture* normal, uint32_t& vertexBase,
+                       uint32_t& indexBase, uint32_t& indexCount, VkDescriptorSet& set) {
+            GlbTexRes res;
+            VkImageView albView = m_glbDummyAlbedo.view, nrmView = m_glbDummyNormal.view;
+            if (albedo) {
+                if (uploadGlbTexture(*albedo, true, res.albedo))
+                    albView = res.albedo.view;
+                else
+                    spdlog::warn("micro: glTF albedo texture of world {} failed to upload",
+                                 g.world);
+            }
+            if (normal) {
+                if (uploadGlbTexture(*normal, false, res.normal))
+                    nrmView = res.normal.view;
+                else
+                    spdlog::warn("micro: glTF normal texture of world {} failed to upload",
+                                 g.world);
+            }
+            res.set = makeGlbTexSet(albView, nrmView);
+            if (res.set == VK_NULL_HANDLE)
+                res.set = m_glbDummySet;
+            set = res.set;
+            m_glbTexRes.push_back(std::move(res));
+            vertexBase = uint32_t(verts.size());
+            indexBase = uint32_t(indices.size());
+            indexCount = uint32_t(ix.size());
+            verts.insert(verts.end(), v.begin(), v.end());
+            indices.insert(indices.end(), ix.begin(), ix.end());
+        };
+        GlbWorld w {};
+        w.world = uint32_t(g.world);
+        add(g.verts, g.indices, g.albedo.get(), g.normal.get(), w.vertexBase, w.indexBase,
+            w.indexCount, w.texSet);
+        if (!g.altVerts.empty() && !g.altIndices.empty())
+            add(g.altVerts, g.altIndices, g.altAlbedo.get(), g.altNormal.get(),
+                w.altVertexBase, w.altIndexBase, w.altCount, w.altTexSet);
+        m_glbWorlds.push_back(w);
     }
     if (m_glbWorlds.empty())
         return;
@@ -644,6 +659,13 @@ void MicroSvoPass::setGlbMeshes(const std::vector<GlbUpload>& meshes)
         }
         vmaFlushAllocation(m_ctx->allocator(), m_faceTable.alloc, 0, VK_WHOLE_SIZE);
     }
+}
+
+void MicroSvoPass::setGlbVariant(size_t world, bool alt)
+{
+    for (GlbWorld& g : m_glbWorlds)
+        if (g.world == uint32_t(world))
+            g.alt = alt && g.altCount > 0;
 }
 
 void MicroSvoPass::setFaceAnim(size_t world, glm::vec4 anim)
@@ -1482,6 +1504,13 @@ void MicroSvoPass::record(VkCommandBuffer cmd, const RaymarchPush& push,
                     if (x - sx * zc <= radius * std::sqrt(1.0f + sx * sx) &&
                         y - sy * zc <= radius * std::sqrt(1.0f + sy * sy))
                         glbDraws.push_back(g);
+                    if (g.alt && !glbDraws.empty() && glbDraws.back().world == g.world) {
+                        GlbWorld& d2 = glbDraws.back();
+                        d2.vertexBase = d2.altVertexBase;
+                        d2.indexBase = d2.altIndexBase;
+                        d2.indexCount = d2.altCount;
+                        d2.texSet = d2.altTexSet;
+                    }
                 }
             if (size_t(i) < m_meshWorlds.size() &&
                 !m_meshWorlds[size_t(i)].lods.levels.empty()) {

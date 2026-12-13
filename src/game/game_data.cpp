@@ -695,6 +695,7 @@ bool parseGameData(const std::string& src, GameData& out, std::string& err)
         }
         d.fire.radius = number(*f, "radius", d.fire.radius);
         d.fire.seatY = number(*f, "seatY", 0.f);
+        d.fire.seatTop = number(*f, "seatTop", 0.f);
         if (const auto& dir = list(*f, "seatDir"); dir.size() == 2) {
             const glm::vec2 v(float(dir[0].n), float(dir[1].n));
             if (glm::length(v) > 1e-3f)

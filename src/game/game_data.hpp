@@ -109,6 +109,7 @@ struct FireDef {
     // height of its top. Without one (zero) people sit on the ground.
     glm::vec2 seatDir { 0.f };
     float seatY = 0.f;
+    float seatTop = 0.f; // world height of the bench top: the seated are placed from it
 };
 
 // A place that can be used again and again (the kitchen's table and barrel).

@@ -93,3 +93,37 @@ def curl_fingers(body, arm):
                 share = ramp(at - 0.010, at + 0.010, s)
                 if share > 0.0:
                     v.co = pivot + Matrix.Rotation(bend * share, 3, axis) @ (v.co - pivot)
+
+
+FOREARM_EXTRA = 0.085  # m, in the game (she is laid out at 1.15)
+
+
+def stretch_forearms(body, arm):
+    """Draw her forearms out, hands and all: the scan's arms are about 8 cm
+    short, so that her palms never reached the wood beside her. Applied by
+    every script that uses her rig, after bind_hands; the .blend keeps the
+    scan's own proportions."""
+    import bpy
+
+    extra = FOREARM_EXTRA / 1.15
+    for side in ("l", "r"):
+        fore, hand = arm.data.bones[f"forearm_{side}"], arm.data.bones[f"hand_{side}"]
+        a, along = fore.head_local.copy(), (hand.head_local - fore.head_local)
+        length, along = along.length, along.normalized()
+        gf, gh = (body.vertex_groups[f"{n}_{side}"].index for n in ("forearm", "hand"))
+        for v in body.data.vertices:
+            w = {g.group: g.weight for g in v.groups}
+            total = sum(w.values()) or 1.0
+            out = min(max((v.co - a).dot(along) / length, 0.0), 1.0)
+            share = (w.get(gh, 0.0) + w.get(gf, 0.0) * out) / total
+            if share > 0.0:
+                v.co = v.co + along * (extra * share)
+        bpy.context.view_layer.objects.active = arm
+        bpy.ops.object.mode_set(mode="EDIT")
+        bones, step = arm.data.edit_bones, along * extra
+        bones[f"hand_{side}"].use_connect = False
+        bones[f"forearm_{side}"].tail += step
+        bones[f"hand_{side}"].head += step
+        bones[f"hand_{side}"].tail += step
+        bpy.ops.object.mode_set(mode="OBJECT")
+

@@ -232,6 +232,19 @@ void App::sophiaFace(vf::voxel::MicroBehaviour& b, float dt)
     const float sm = std::min(1.f, dt * 9.f);
     m_gazeYaw += (yawT - m_gazeYaw) * sm;
     m_gazePitch += (pitchT - m_gazePitch) * sm;
+    // test hook: "yaw,pitch[,lid]" holds the eyes there for headless captures
+    static const char* const look = getenv("VF_TEST_SOPHIA_GAZE");
+    if (look) {
+        float y = 0.f, p = 0.f, open = 1.f;
+        if (std::sscanf(look, "%f,%f,%f", &y, &p, &open) >= 2) {
+            m_gazeYaw = y;
+            m_gazePitch = p;
+            lid = open;
+        }
+    }
+    // test hook: the dry model from the start, for captures
+    static const bool dryHook = getenv("VF_TEST_SOPHIA_DRY") != nullptr;
+    m_microSvoPass.setGlbVariant(size_t(m_sophiaMicro), m_sophiaDry || dryHook);
     m_microSvoPass.setFaceAnim(size_t(m_sophiaMicro),
                                glm::vec4(m_jawAngle, m_gazeYaw, m_gazePitch, lid));
     // Hair wind: scenery wind direction into rest space (her behaviour
@@ -1019,7 +1032,19 @@ void App::updateMicroBehaviours(float dt)
         // across frames. A rig with no legs (a rigid scuttler) keeps the
         // older AABB rule: lowest posed AABB corner to the highest corner
         // ground, which is exact for a single rigid box.
-        if (i < m_microFields.size() && i < m_microOccluders.size()) {
+        // On the log her height comes from the log, not from her feet or from
+        // what the footprint's corners happen to touch.
+        const vf::game::FireDef& fire = m_game.data.fire;
+        const bool onBench = int(i) == m_sophiaMicro && m_game.sophiaFireSit &&
+                             fire.seatTop > 0.f && b.clip && b.clipActive &&
+                             b.clip->name == "bench";
+        if (onBench) {
+            // the clip is made for feet `seatY` under the top (its body key
+            // lowers her from there; a last step's pelvis sink is taken out)
+            const float seat = fire.seatTop - fire.seatY - b.pivot.y - b.gaitBob;
+            b.offset.y += (seat - b.offset.y) * std::min(1.f, dt * 4.f);
+        }
+        if (!onBench && i < m_microFields.size() && i < m_microOccluders.size()) {
             const vf::voxel::MicroField& f = m_microFields[i];
             const vf::voxel::MicroOccluder& o = m_microOccluders[i];
             if (f.size3() > 0 && f.solidMax.x >= f.solidMin.x) {

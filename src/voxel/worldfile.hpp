@@ -153,6 +153,10 @@ struct WorldLayer {
     // everywhere (wet), plus a matte dirt band low on upward faces (sand
     // contact). Applied at upload, so the file on disk stays clean.
     float weathered = 0.f;
+    // A SECOND glTF model of the same figure (relative to the manifest dir,
+    // same joints), shown instead while the game says so: Sophia once her
+    // hair has dried. Empty = none.
+    std::string dryFile;
 };
 
 bool loadManifest(const std::string& path, std::vector<WorldLayer>& out);

@@ -52,12 +52,16 @@ struct GlbModel {
         glm::vec2 uv { 0.f }; // TEXCOORD_0, for the material textures
         glm::vec4 tangent { 0.f, 0.f, 0.f, 1.f }; // xyz + handedness sign (0 length = none)
         float jaw = 0.f; // the file's _JAW attribute: share of the jaw swing
+        float skin = 0.f; // _SKIN: how much of the vertex is skin (shaded as skin)
+        float eye = 0.f;  // _EYE: 1 on an eyeball, which turns as a whole
+        float hair = 0.f; // _HAIR: above 0 on a grown strand (a flat ribbon), how open it lies
     };
     std::vector<Vertex> verts;
     std::vector<uint32_t> indices; // triangles, counter-clockwise from outside
     std::vector<GlbJoint> joints;
     std::vector<std::string> materials;
     bool jawPainted = false; // some primitive carries _JAW (a cut, openable mouth)
+    bool hasEyeballs = false; // some primitive carries _EYE (lids cut, eyes of their own)
     // Decoded textures, deduplicated by source image; materialAlbedo[i] /
     // materialNormal[i] index them (or -1). Parallel to `materials`.
     std::vector<std::shared_ptr<const GlbTexture>> textures;
@@ -81,7 +85,7 @@ struct GlbGpuVertex {
     std::array<uint8_t, 4> weight {}; // unorm; all zero = rigid
     glm::vec2 uv {};               // TEXCOORD_0, into the material textures
     std::array<int8_t, 4> tangent {}; // snorm xyz + handedness sign in w (zero = none)
-    std::array<uint8_t, 4> face {};   // x = unorm jaw weight (_JAW); yzw unused
+    std::array<uint8_t, 4> face {};   // x = jaw weight (_JAW), y = skin (_SKIN), z = eyeball (_EYE)
 };
 static_assert(sizeof(GlbGpuVertex) == 44);
 
@@ -97,13 +101,17 @@ struct GlbActor {
     GlbModel model;
     MicroRig rig;                 // empty for a model without joints
     std::vector<int> boneOfJoint; // per model joint, the rig bone it moves with
+    glm::vec3 origin { 0.f };     // the file's point that became the origin
 };
 
 // Read the joints as an animal's skeleton BY WHERE THEY ARE, not by what they
 // are called: chains that reach the ground are legs, the longest other chain
 // off the root is neck and head (and says which way is forward), the one
 // behind is the tail. Joints beyond that move with the bone they hang off.
-bool makeGlbActor(GlbModel model, float scale, GlbActor& out, std::string& err);
+// `origin`: put down by this point of the file instead of its own min corner
+// (a second look of the same figure, which must lie on the first).
+bool makeGlbActor(GlbModel model, float scale, GlbActor& out, std::string& err,
+                  const glm::vec3* origin = nullptr);
 
 // The actor's vertices at `offset` (the layer's min corner in the world).
 // `weathered` (0..1, default 0 = byte-identical to the unweathered call)

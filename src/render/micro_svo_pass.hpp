@@ -111,7 +111,13 @@ public:
         // Face deformation anchors in the verts' rest frame (centre + patch
         // radius in w; zero when the model has no such named joint).
         glm::vec4 faceJaw { 0.f }, faceEyeL { 0.f }, faceEyeR { 0.f }, faceHead { 0.f };
+        // A second look of the same figure (same bones), drawn instead while
+        // setGlbVariant says so; empty = none.
+        std::vector<voxel::GlbGpuVertex> altVerts;
+        std::vector<uint32_t> altIndices;
+        std::shared_ptr<const voxel::GlbTexture> altAlbedo, altNormal;
     };
+    void setGlbVariant(size_t world, bool alt);
     void setGlbMeshes(const std::vector<GlbUpload>& meshes);
     // Per-frame face params for one GLB world: (jaw angle, gaze yaw, gaze
     // pitch, lid). Consumed by glb_mesh.vert's rest-space deformation.
@@ -203,6 +209,10 @@ private:
     struct GlbWorld {
         uint32_t world, vertexBase, indexBase, indexCount;
         VkDescriptorSet texSet = VK_NULL_HANDLE; // set 1: this world's textures
+        // the second look (altCount 0 = none)
+        uint32_t altVertexBase = 0, altIndexBase = 0, altCount = 0;
+        VkDescriptorSet altTexSet = VK_NULL_HANDLE;
+        bool alt = false;
     };
     std::vector<GlbWorld> m_glbWorlds;
     // Set 1 of the shaded GLB pipeline: the per-world material textures.

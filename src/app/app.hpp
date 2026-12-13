@@ -376,6 +376,7 @@ private:
     int m_sophiaMicro = -1;
     int m_solidSkip = -1; // micro object gameSolid leaves out (its own path search)
     std::string m_sophiaFile;
+    bool m_sophiaDry = false; // her hair has dried: the layer's second model
     std::string m_sophiaLine;
     float m_sophiaLineT = 0.f;
     float m_jawAngle = 0.f;

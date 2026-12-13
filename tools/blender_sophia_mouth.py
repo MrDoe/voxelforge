@@ -38,13 +38,50 @@ bpy.ops.object.mode_set(mode="OBJECT")
 
 # --- rig: wrists that bend
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from blender_hands import bind_hands
+from blender_hands import bind_hands, stretch_forearms
 from blender_head import weight_head
+from blender_eyes import add_eyes, eye_picture
+import blender_drystyle
 
 bind_hands(body, arm)
 
 # --- rig: the head moves with the head (blender_head.py)
 weight_head(body)
+stretch_forearms(body, arm)
+
+# --- VF_DRY=1: the second model, her hair dry and combed back (blender_drystyle.py)
+DRY = os.environ.get("VF_DRY") == "1"
+if DRY:
+    import numpy as np
+
+    colour = max((i for i in bpy.data.images if i.size[0] >= 1024 and "Color" in i.name),
+                 key=lambda i: i.size[0])
+    dry_pix = np.empty(colour.size[0] * colour.size[1] * 4, dtype=np.float32)
+    colour.pixels.foreach_get(dry_pix)
+    dry_pix = dry_pix.reshape(colour.size[1], colour.size[0], 4)
+    dry_hair = blender_drystyle.DryHair(body, dry_pix)
+    del dry_pix
+
+# --- surface: the scan is a loose soup of triangles with faceted normals of its
+# own, which showed as flat patches on her skin and pin-prick cracks between
+# them. Weld what lies together (UVs live on the corners and stay) and shade
+# smoothly.
+import bmesh
+
+bm = bmesh.new()
+bm.from_mesh(body.data)
+before = len(bm.verts)
+bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=7e-4)
+for f in bm.faces:
+    f.smooth = True
+for e in bm.edges:
+    e.smooth = True
+bm.to_mesh(body.data)
+print("surface: welded", before, "->", len(bm.verts), "vertices")
+bm.free()
+bpy.context.view_layer.objects.active = body
+if body.data.has_custom_normals:
+    bpy.ops.mesh.customdata_custom_splitnormals_clear()
 
 # --- texels of the albedo for enamel, gum and tongue
 image = max((i for i in bpy.data.images if i.size[0] >= 1024 and "Color" in i.name),
@@ -53,7 +90,16 @@ W, H = image.size
 import numpy as np
 
 pix = np.empty(W * H * 4, dtype=np.float32)
-image.pixels.foreach_get(pix)
+# her face from the reference picture, where one has been made (same atlas)
+skin = os.path.join(os.path.dirname(bpy.data.filepath), "sophia_skin.jpg")
+if os.path.exists(skin):
+    photo = bpy.data.images.load(skin)
+    assert tuple(photo.size) == (W, H), "sophia_skin.jpg does not match the atlas"
+    photo.pixels.foreach_get(pix)
+    bpy.data.images.remove(photo)
+    print("skin: taken from", os.path.basename(skin))
+else:
+    image.pixels.foreach_get(pix)
 pix = pix.reshape(H, W, 4)
 # Flat patches painted where no triangle of the atlas lives, so teeth, gum,
 # tongue and the dark of the mouth have their own colours.
@@ -86,8 +132,111 @@ for (name, rgb), (gx, gy) in zip(colours.items(), free):
     pix[gy * CELL: (gy + 2) * CELL, gx * CELL: (gx + 2) * CELL, :3] = np.array(rgb) / 255.0
     uvs_of[name] = ((gx + 1) * CELL / W, (gy + 1) * CELL / H)
     print("patch", name, "at cell", gx, gy)
+if DRY:
+    nmap = max((i for i in bpy.data.images if i.size[0] >= 1024 and "Normal" in i.name),
+               key=lambda i: i.size[0], default=None)
+    npix = None
+    if nmap:
+        npix = np.empty(nmap.size[0] * nmap.size[1] * 4, dtype=np.float32)
+        nmap.pixels.foreach_get(npix)
+        npix = npix.reshape(nmap.size[1], nmap.size[0], 4)
+    dry_hair.paint(pix, npix, used, CELL)
+    if nmap:
+        nmap.pixels.foreach_set(npix.ravel())
+        nmap.pack()
+        del npix
+eye_uv, eye_half = eye_picture(pix)
 image.pixels.foreach_set(pix.ravel())
 image.pack()
+
+# --- finer skin: the scan's triangles show as facets on arms, shoulders and
+# face. Each skin triangle is cut in four and the surface relaxed (Taubin: it
+# does not shrink), less on the face's features.
+def refine(body):
+    me = body.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    uv = bm.loops.layers.uv.active
+
+    def skin(f):
+        u, v = sum((loop[uv].uv for loop in f.loops), Vector((0.0, 0.0))) / len(f.loops)
+        r, g, b = pix[int((v % 1.0) * (H - 1)), int((u % 1.0) * (W - 1)), :3] * 255.0
+        return r > 90 and r - b > 20 and 10 < r - g < 95
+
+    chosen = [f for f in bm.faces if skin(f)]
+    for f in chosen:
+        f.tag = True
+    bmesh.ops.subdivide_edges(bm, edges=list({e for f in chosen for e in f.edges}), cuts=1, use_grid_fill=True)
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+    inner = [v for v in bm.verts
+             if v.link_faces and all(f.tag for f in v.link_faces) and not any(e.is_boundary for e in v.link_edges)]
+    keep = {v: 0.3 if v.co.x > 0.055 and 0.60 < v.co.z < 0.745 and abs(v.co.y) < 0.065 else 1.0 for v in inner}
+    for step in (0.52, -0.54) * 6:
+        moved = {v: sum((e.other_vert(v).co for e in v.link_edges), Vector()) / len(v.link_edges) - v.co for v in inner}
+        for v, d in moved.items():
+            v.co += d * step * keep[v]
+    bm.to_mesh(me)
+    print("surface: refined", len(chosen), "skin triangles, relaxed", len(inner), "vertices")
+    bm.free()
+
+
+from mathutils import Vector
+
+refine(body)
+
+# --- lips a touch narrower than the scan's, as full as in the picture
+eyes = [arm.data.bones[n].head_local for n in ("eye_l", "eye_r")]
+lip_z = 0.5 * (eyes[0].z + eyes[1].z) - 0.1474
+front = max(v.co.x for v in body.data.vertices
+            if abs(v.co.z - lip_z) < 0.012 and abs(v.co.y) < 0.012)
+moved = 0
+for v in body.data.vertices:
+    dz, dy = v.co.z - lip_z, v.co.y
+    if abs(dz) >= 0.019 or abs(dy) >= 0.036 or v.co.x < front - 0.035:
+        continue
+    k = (1.0 - (dz / 0.019) ** 2) * (1.0 - (dy / 0.036) ** 2)
+    v.co.z -= dz * 0.10 * k
+    v.co.x -= 0.0005 * k
+    moved += 1
+print("lips: narrowed", moved, "vertices around z %.3f" % lip_z)
+
+# --- smooth skin: the scan's loose and doubled triangles leave hard creases in
+# the shading even when welded. Each skin vertex takes the mean direction of
+# the surface within a few millimetres of it.
+from mathutils import kdtree
+
+me_ = body.data
+uvs_ = np.empty(len(me_.loops) * 2, np.float32)
+me_.uv_layers.active.data.foreach_get("uv", uvs_)
+uvs_ = uvs_.reshape(-1, 2) % 1.0
+lv_ = np.empty(len(me_.loops), np.int32)
+me_.loops.foreach_get("vertex_index", lv_)
+rgb_ = pix[np.clip((uvs_[:, 1] * H).astype(int), 0, H - 1),
+           np.clip((uvs_[:, 0] * W).astype(int), 0, W - 1), :3] * 255.0
+ok_ = ((rgb_[:, 0] > 90) & (rgb_[:, 0] - rgb_[:, 2] > 20) & (rgb_[:, 0] - rgb_[:, 1] > 10)
+       & (rgb_[:, 0] - rgb_[:, 1] < 95))
+votes, n_ = np.zeros(len(me_.vertices)), np.zeros(len(me_.vertices))
+np.add.at(votes, lv_, ok_.astype(float))
+np.add.at(n_, lv_, 1.0)
+soft = np.nonzero(votes / np.maximum(n_, 1.0) > 0.5)[0]
+me_.update()
+normals = [v.normal.copy() for v in me_.vertices]
+centres = [p.center for p in me_.polygons]
+weighted = [p.normal * p.area for p in me_.polygons]
+tree = kdtree.KDTree(len(centres))
+for i, c in enumerate(centres):
+    tree.insert(c, i)
+tree.balance()
+RADIUS = 0.0065
+for i in soft:
+    co, own = me_.vertices[int(i)].co, normals[int(i)]
+    total = own * 1e-6
+    for c, j, d in tree.find_range(co, RADIUS):
+        if weighted[j].dot(own) > 0.0:
+            total += weighted[j] * (1.0 - (d / RADIUS) ** 2)
+    normals[int(i)] = total.normalized()
+me_.normals_split_custom_set_from_vertices(normals)
+print("skin: smoothed the shading of", len(soft), "vertices")
 uv_tooth, uv_gum, uv_tongue = uvs_of["tooth"], uvs_of["gum"], uvs_of["tongue"]
 
 
@@ -180,8 +329,42 @@ parts = bpy.data.objects.new("mouth_parts", mesh)
 bpy.context.scene.collection.objects.link(parts)
 parts.vertex_groups.new(name="head").add(range(len(verts)), 1.0, "REPLACE")
 
+# the eyes (blender_eyes.py): lids opened, eyeballs behind them
+eyeballs, sockets = add_eyes(body, arm, eye_uv, eye_half, uvs_of["dark"])
+# how much of each vertex is skin (by its colour): the engine shades skin apart
+# from cloth and hair
+sum_, hits = np.zeros(len(body.data.vertices)), np.zeros(len(body.data.vertices))
+uvs_now = np.empty(len(body.data.loops) * 2, np.float32)
+body.data.uv_layers.active.data.foreach_get("uv", uvs_now)
+uvs_now = uvs_now.reshape(-1, 2) % 1.0
+rgb = pix[np.clip((uvs_now[:, 1] * H).astype(int), 0, H - 1),
+          np.clip((uvs_now[:, 0] * W).astype(int), 0, W - 1), :3] * 255.0
+is_skin = ((rgb[:, 0] > 95) & (rgb[:, 0] - rgb[:, 2] > 22) & (rgb[:, 0] - rgb[:, 1] > 12)
+           & (rgb[:, 0] - rgb[:, 1] < 75) & (rgb[:, 1] > 60))
+loop_vert = np.empty(len(body.data.loops), np.int32)
+body.data.loops.foreach_get("vertex_index", loop_vert)
+np.add.at(sum_, loop_vert, is_skin.astype(float))
+np.add.at(hits, loop_vert, 1.0)
+skin = list(sum_ / np.maximum(hits, 1.0))
+print("skin:", int(sum(v > 0.5 for v in skin)), "vertices of", len(skin))
+
 body_count = len(body.data.vertices)
+extra = []
+if DRY:  # grown last, so it is in none of the measures above
+    hair = dry_hair.build(body)
+    for o, skinny, part in [(hair, [0.0] * len(hair.data.vertices), 1.0)] + [
+            (o, k, 0.0) for o, k in dry_hair.torso(body)]:
+        n = len(o.data.vertices)
+        for name, value in (("_SKIN", skinny), ("_EYE", [0.0] * n), ("_JAW", [0.0] * n), ("_PART", [part] * n)):
+            a = o.data.attributes.new(name, "FLOAT", "POINT")
+            a.data.foreach_set("value", value)
+        extra.append(o)
 for o, jw, part in ((body, None, 0.0), (parts, jaws, 1.0)):
+    name = "_SKIN"
+    a = o.data.attributes.new(name, "FLOAT", "POINT")
+    a.data.foreach_set("value", skin if o is body else [0.0] * len(o.data.vertices))
+    a = o.data.attributes.new("_EYE", "FLOAT", "POINT")
+    a.data.foreach_set("value", [0.0] * len(o.data.vertices))
     for name in ("_JAW", "_PART"):
         if name in o.data.attributes:
             o.data.attributes.remove(o.data.attributes[name])
@@ -189,7 +372,15 @@ for o, jw, part in ((body, None, 0.0), (parts, jaws, 1.0)):
         values = [part] * len(o.data.vertices) if name == "_PART" else (jw or [0.0] * len(o.data.vertices))
         a.data.foreach_set("value", values)
 
+for ball in eyeballs + sockets:
+    n = len(ball.data.vertices)
+    for name, value in (("_SKIN", 0.0), ("_EYE", 1.0 if ball in eyeballs else 0.0), ("_JAW", 0.0),
+                        ("_PART", 1.0)):
+        a = ball.data.attributes.new(name, "FLOAT", "POINT")
+        a.data.foreach_set("value", [value] * n)
 bpy.ops.object.select_all(action="DESELECT")
+for ball in eyeballs + sockets + extra:
+    ball.select_set(True)
 parts.select_set(True)
 body.select_set(True)
 bpy.context.view_layer.objects.active = body

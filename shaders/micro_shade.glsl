@@ -689,6 +689,7 @@ void microAO(vec3 p, vec3 n, out float ao, out vec3 bent)
 }
 
 float gMeshSun = -1.0; // set by micro_mesh.frag; -1 = march the coarse world
+float gLitSun = 1.0;   // the sun that shadeMicroLit last found reaching its point
 float gMeshAo = -1.0;  // the vertex occlusion baked at load; -1 = none
 
 // The LIGHTING of a micro surface, from what the path already resolved: the
@@ -752,6 +753,7 @@ vec3 shadeMicroLit(int w, vec3 p, vec3 occlP, vec3 n, vec3 rd, vec3 alb, vec2 rr
         }
     }
 #endif
+    gLitSun = sh;
 
     float ao = 1.0;
     vec3 bent = n;
