@@ -306,6 +306,27 @@ bool App::sophiaMindSteer(size_t i, vf::voxel::MicroBehaviour& b, float dt, bool
     } else if (m.order == "sit_by_fire") {
         m.order = "none"; // the fire-side seat takes over
         return false;
+    } else if (m.order == "kiss") {
+        // No kiss interactable any more: the chat (or her own initiative)
+        // asks, and sophiaOrder already gated on the needs
+        // (done:sophia_hint + love:inlove). Re-check anyway: an order must
+        // never outlive the trust it was given under.
+        if (!g.state.has("done:sophia_hint") || !g.state.has("love:inlove")) {
+            rest(true);
+        } else {
+            face(him, true);
+            if (!g.staging) {
+                g.staging = true;
+                g.stagingT = g.stagingLen;
+                g.stagingFromPos = m_camera.pos;
+                g.stagingFromYaw = m_camera.yaw;
+                g.stagingFromPitch = m_camera.pitch;
+                g.stagingLayerFile = m_sophiaFile;
+                g.stagingBehaviour = int(i);
+                spdlog::info("game: kiss staging {} s via chat", g.stagingLen);
+            }
+            rest(true);
+        }
     } else if (const vf::game::SophActionDef* a = actionDef(g.data, m.order); isJob(a)) {
         if (m.phase == Phase::Going) {
             if (walk(a->spot, 0.9f)) {

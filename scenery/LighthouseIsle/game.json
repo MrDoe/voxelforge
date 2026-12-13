@@ -28,7 +28,7 @@
   // The fire pit beside it (tools/isle_campfire.py): three logs and the torch light it,
   // one laying burns six minutes; corn is grilled at it (F).
   // (the log bench lies `radius` + 0.45 m out, on the side towards the beach)
-  "fire": { "pos": [-6.5, 0.95, -16.0], "radius": 1.0, "seatDir": [0.58, -0.82], "seatY": 0.30, "logs": 3, "burnMinutes": 6,
+  "fire": { "pos": [-6.5, 0.95, -16.0], "radius": 1.0, "seatDir": [0.58, -0.82], "seatY": 0.30, "seatTop": 0.93, "logs": 3, "burnMinutes": 6,
             "needs": ["item:torch"],
             "missing": "You have nothing to light it with. The torch from the barn would do.",
             "region": "campfire" },
@@ -266,27 +266,6 @@
       ]
     },
     {
-      "id": "sophia_kiss", "layer": "sophia", "pos": [-1.5, 0.7, -27.0], "radius": 0.7,
-      "prompt": "Kiss her",
-      "needs": ["done:sophia_talk", "love:inlove"],
-      "missing": "She smiles, but steps back. 'Not yet. Earn the island with me first.'",
-      "effects": [
-        { "voice": "sophia_kiss" },
-        { "stage": "kiss" },
-        { "message": "You lean in. She laughs, surprised, and meets you halfway — salt, sand and sudden relief." }
-      ]
-    },
-    {
-      "id": "sophia_kiss2", "layer": "sophia", "pos": [-1.5, 0.7, -27.0], "radius": 0.7,
-      "prompt": "Kiss her again",
-      "needs": ["done:sophia_kiss", "love:inlove"],
-      "effects": [
-        { "voice": "sophia_kiss2" },
-        { "stage": "kiss" },
-        { "message": "This time she kisses you first, and holds on a moment longer than either of you expected." }
-      ]
-    },
-    {
       "id": "sophia_hint", "layer": "sophia", "pos": [-1.5, 0.7, -27.0], "radius": 0.7,
       "prompt": "Ask her about the island",
       "needs": ["done:sophia_talk"],
@@ -383,17 +362,6 @@
         { "voice": "player_evening" },
         { "voice": "sophia_evening" },
         { "message": "'Then stay. The island's not done with us, but tonight we're a crew of two with a roof. Tomorrow we light that lamp.'" }
-      ]
-    },
-    {
-      "id": "sophia_kiss_loop", "layer": "sophia", "pos": [-1.5, 0.7, -27.0], "radius": 0.7,
-      "prompt": "Kiss her",
-      "needs": ["done:sophia_hint", "love:inlove"],
-      "repeat": true,
-      "effects": [
-        { "voice": "sophia_kiss_loop" },
-        { "stage": "kiss" },
-        { "message": "She smiles against your lips, sand and all, and kisses you back like someone thanking the sea." }
       ]
     },
     {
@@ -546,7 +514,8 @@
         "line": "sophia_gather", "message": "Sophia presses a just-pulled carrot into your hand." },
       { "id": "tend_fire", "hint": "feed the camp fire", "phrases": ["fire", "warm"], "needs": ["done:sophia_talk", "fire:lit"],
         "spot": [-6.5, -14.55], "face": [-6.5, -16.0], "seconds": 5, "clip": "gather", "fuel": 1,
-        "line": "sophia_firework", "message": "Sophia feeds the fire until it burns bright again." }
+        "line": "sophia_firework", "message": "Sophia feeds the fire until it burns bright again." },
+      { "id": "kiss", "hint": "kiss him, only when you truly love him and the moment is right", "phrases": ["kiss"], "needs": ["done:sophia_hint", "love:inlove"] }
     ]
   },
   "audio": {
@@ -650,10 +619,7 @@
       "torch": "audio/voice/torch.mp3",
       "win": "audio/voice/win.mp3",
       "sophia_hello": "audio/voice/sophia_hello.mp3",
-      "sophia_kiss": "audio/voice/sophia_kiss.mp3",
-      "sophia_kiss2": "audio/voice/sophia_kiss2.mp3",
       "sophia_hint": "audio/voice/sophia_hint.mp3",
-      "sophia_kiss_loop": "audio/voice/sophia_kiss_loop.mp3",
       "player_plan": "audio/voice/player_plan.mp3",
       "sophia_plan_a": "audio/voice/sophia_plan_a.mp3",
       "sophia_plan_b": "audio/voice/sophia_plan_b.mp3",
