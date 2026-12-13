@@ -1428,6 +1428,7 @@ public:
                         std::string url);
     bool gameChatEnsureTtsServer(const std::function<bool()>& stale);
     void gameChatStopTtsServer();
+    void gameChatPreloadTts(); // game_chat.cpp: eager TTS load (detached thread)
     // Sophia affinity: latch love:warm/close/inlove from milestone flags.
     void sophiaLoveTick();
     // Sophia's mind (sophia_mind.cpp).

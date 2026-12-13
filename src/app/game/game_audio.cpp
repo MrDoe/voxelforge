@@ -89,6 +89,7 @@ bool App::gameLoadAudio()
                      a.emitters.size());
         g.audio.initSpatial();
     }
+    gameChatPreloadTts(); // eager-load the selected TTS model in the background
     return true;
 }
 

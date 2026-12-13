@@ -72,6 +72,24 @@ std::string ttsProviderOr(const std::string& p)
 
 std::string g_ttsActiveProvider; // guarded by GameRuntime::ttsMtx via ensure/stop
 
+// The TTS server script, found from the working directory or beside the
+// executable (../tools/... from build/), so launching from elsewhere works.
+std::string ttsScriptPath(const std::string& rel)
+{
+    if (std::filesystem::exists(rel))
+        return rel;
+    char exe[4096];
+    const ssize_t n = ::readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    if (n > 0) {
+        exe[n] = '\0';
+        const std::filesystem::path cand =
+            std::filesystem::path(exe).parent_path().parent_path() / rel;
+        if (std::filesystem::exists(cand))
+            return cand.string();
+    }
+    return rel;
+}
+
 
 } // namespace
 
@@ -187,6 +205,8 @@ bool ensureTtsFor(GameRuntime& g, const std::string& providerIn,
     // second one that dies on the busy port (and leaks the first).
     if (healthy(2000)) {
         g_ttsActiveProvider = provider;
+        spdlog::info("game: TTS server ({}) adopted on port {}", provider,
+                     ttsPortFor(provider));
         return true;
     }
     const std::string home = envOr("HOME", "");
@@ -203,15 +223,21 @@ bool ensureTtsFor(GameRuntime& g, const std::string& providerIn,
         envPrefix = "LIVE_TTS_MODEL=" +
                     std::string(provider == "turbo" ? "turbo" : "standard") + " ";
     }
-    if (!std::filesystem::exists(python))
+    script = ttsScriptPath(script);
+    if (!std::filesystem::exists(python)) {
+        spdlog::warn("game: TTS python not found: '{}' (provider {})",
+                     python, provider);
         return false;
+    }
     const std::filesystem::path pidFile =
         std::filesystem::temp_directory_path() / ("vf-live-tts-" + provider + ".pid");
     const std::filesystem::path logFile =
         std::filesystem::temp_directory_path() / ("vf-live-tts-" + provider + ".log");
-    const std::string cmd = "nohup " + envPrefix +
+    // Env assignments must come BEFORE nohup, or nohup tries to execute
+    // them as the command name and the server never starts.
+    const std::string cmd = envPrefix +
                             "LIVE_TTS_PORT=" + std::to_string(ttsPortFor(provider)) +
-                            " " + python + " " + script + " >" + logFile.string() +
+                            " nohup " + python + " " + script + " >" + logFile.string() +
                             " 2>&1 & echo $! > " + pidFile.string();
     if (std::system(cmd.c_str()) != 0)
         return false;
@@ -228,10 +254,14 @@ bool ensureTtsFor(GameRuntime& g, const std::string& providerIn,
             return false;
         if (healthy(5000)) {
             g_ttsActiveProvider = provider;
+            spdlog::info("game: TTS server ({}) ready on port {}", provider,
+                         ttsPortFor(provider));
             return true;
         }
         std::this_thread::sleep_for(std::chrono::seconds(1));
     }
+    spdlog::warn("game: TTS server ({}) did not come up; see {}", provider,
+                 logFile.string());
     return false;
 }
 
@@ -249,6 +279,27 @@ void App::gameChatStopTtsServer()
         g.chatTtsPid = -1;
     }
     g_ttsActiveProvider.clear();
+}
+
+void App::gameChatPreloadTts()
+{
+    // Eager TTS load (game start / provider switch in Options): spawn the
+    // selected provider's server on a detached thread so the first spoken
+    // reply does not pay the model-load stall. Scripted runs skip it
+    // unless the chat test hook is driving (determinism).
+    if (m_game.scripted) {
+        static const char* testChat = std::getenv("VF_TEST_CHAT");
+        if (!testChat || !*testChat)
+            return;
+    }
+    std::thread([this] {
+        // Settings reach g.settings only once the engine is up (after
+        // gameLoadAudio triggered this), so read the file directly.
+        vf::game::Settings s = m_game.settings;
+        vf::game::loadSettings(m_game.settingsFile, s);
+        if (ensureTtsFor(m_game, s.ttsProvider, [] { return false; }))
+            spdlog::info("game: TTS preload ready ({})", ttsProviderOr(s.ttsProvider));
+    }).detach();
 }
 
 bool App::sophiaSynthesize(const std::string& text, const std::string& tag,
