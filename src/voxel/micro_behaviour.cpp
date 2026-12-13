@@ -1306,7 +1306,7 @@ void MicroBehaviour::animateBones()
         // joint dig was 6.5cm at +0.32. Toe-off peaks at +0.20 here, with
         // the ankle raised by the heel-rise target lift in legIK.
         static const float kStanceX[] = { 0.f, 0.12f, 0.50f, 0.75f, 0.90f, 1.f };
-        static const float kStanceP[] = { -0.08f, 0.f, 0.f, 0.04f, 0.12f, 0.20f };
+        static const float kStanceP[] = { 0.18f, 0.04f, 0.f, 0.04f, 0.12f, 0.20f };
         static const float kSwingX[] = { 0.f, 0.12f, 0.35f, 0.70f, 1.f };
         static const float kSwingP[] = { 0.20f, -0.10f, -0.35f, -0.28f, -0.08f };
         for (size_t i = 0; i < n; ++i) {

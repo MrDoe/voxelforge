@@ -403,8 +403,14 @@ struct MicroBehaviour {
         // The 0.55 cap keeps that upright CONSTANT sink at long stride:
         // the IK reach deficit is absorbed by knee flex (and the App ground
         // clamp) instead of by dropping the pelvis the full walkDrop.
-        if (rig.legCount == 2)
-            return base * 0.55f;
+        // 2026-12-13: a GENTLE phase term on top of the cap (sink peaks at
+        // double support, eases at midstance) — ~2 cm bob at stride 1.24,
+        // straighter passing legs, matched to the reference sheets. The
+        // full-amplitude shape from Dec 12 stays reverted.
+        if (rig.legCount == 2) {
+            const float shape = 0.5f + 0.5f * std::cos(2.f * gait);
+            return base * (0.50f + 0.22f * shape * shape * shape);
+        }
         return base;
     }
     // Pose the two-part legs by reaching each hoof (animateBones' last step).
