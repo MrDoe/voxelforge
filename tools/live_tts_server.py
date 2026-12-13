@@ -1,15 +1,24 @@
 #!/usr/bin/env python3
 """Live TTS server for Sophia's free-form conversation (game_chat.cpp).
 
-Chatterbox (GPU) voice clone of the Clio reference, served over localhost
-HTTP:  POST /tts {"text": "..."} -> audio/wav bytes;  POST /health -> ok.
-The model stays resident so per-reply latency is generation only (~5 s
-for a short line on the RTX 4090). The Perth watermarker in the installed
-perth package is broken (attribute is None), so swap in the dummy one —
-this server is local-only and the watermark is not wanted in-game anyway.
+Chatterbox (GPU) voice clone, served over localhost HTTP:
+  POST /tts {"text": "...", "voice": "clio"} -> audio/wav bytes
+  POST /health -> ok
+The model stays resident so per-reply latency is generation only
+(standard ~1.6 s, turbo ~0.8 s for a short line on this GPU).
 
-Env: LIVE_TTS_PORT (default 18765), LIVE_TTS_REF (reference wav, default
-the Clio clip under ~/tts_test/output/breeze_voices/clio/ref.wav).
+LIVE_TTS_MODEL=turbo loads ChatterboxTurboTTS instead of the standard
+500M model (same reference-clone conditioning, distilled, ~2x faster;
+exaggeration is accepted but ignored by Turbo). The voice name picks a
+reference clip under ~/tts_test/output/breeze_voices/<name>/ref.wav
+(default "clio", env LIVE_TTS_REF overrides the fallback path).
+
+The Perth watermarker in the installed perth package is broken
+(attribute is None), so swap in the dummy one — this server is
+local-only and the watermark is not wanted in-game anyway.
+
+Env: LIVE_TTS_PORT (default 18765), LIVE_TTS_REF, LIVE_TTS_MODEL,
+     LIVE_TTS_VOICE.
 """
 import io
 import json
@@ -22,16 +31,32 @@ perth.PerthImplicitWatermarker = perth.DummyWatermarker
 
 import torch
 import torchaudio
-from chatterbox.tts import ChatterboxTTS
+
+MODEL_KIND = os.environ.get("LIVE_TTS_MODEL", "standard").strip().lower()
+if MODEL_KIND == "turbo":
+    from chatterbox.tts_turbo import ChatterboxTurboTTS as _Cls
+else:
+    from chatterbox.tts import ChatterboxTTS as _Cls
 
 PORT = int(os.environ.get("LIVE_TTS_PORT", "18765"))
 REF = os.environ.get(
     "LIVE_TTS_REF",
     os.path.expanduser("~/tts_test/output/breeze_voices/clio/ref.wav"),
 )
+DEFAULT_VOICE = os.environ.get("LIVE_TTS_VOICE", "clio")
 
-_model = ChatterboxTTS.from_pretrained(device="cuda")
-print(f"live-tts ready port={PORT} ref={REF}", flush=True)
+_model = _Cls.from_pretrained(device="cuda")
+print(f"live-tts ready port={PORT} model={MODEL_KIND} ref={REF}", flush=True)
+
+
+def _ref_for(voice):
+    """Reference wav for a voice name (breeze_voices/<name>/ref.wav)."""
+    name = os.path.basename(str(voice or "").strip())
+    if name:
+        p = os.path.expanduser(f"~/tts_test/output/breeze_voices/{name}/ref.wav")
+        if os.path.exists(p):
+            return p
+    return REF
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -69,14 +94,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(404)
             self.end_headers()
             return
-        text = str(self._json_body().get("text", "")).strip()
+        payload = self._json_body()
+        text = str(payload.get("text", "")).strip()
         if not text:
             self.send_response(400)
             self.end_headers()
             return
         try:
             wav = _model.generate(
-                text, audio_prompt_path=REF, exaggeration=0.55
+                text,
+                audio_prompt_path=_ref_for(payload.get("voice") or DEFAULT_VOICE),
+                exaggeration=0.55,
             )
             buf = io.BytesIO()
             torchaudio.save(buf, wav, _model.sr, format="wav")

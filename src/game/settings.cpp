@@ -143,6 +143,8 @@ std::string Settings::toJson() const
     root.set("llmProvider", Json::makeString(llmProvider));
     root.set("llmModel", Json::makeString(llmModel));
     root.set("llmUrl", Json::makeString(llmUrl));
+    root.set("ttsProvider", Json::makeString(ttsProvider));
+    root.set("ttsVoice", Json::makeString(ttsVoice));
     root.set("resolutionScale", Json::makeNumber(resolutionScale));
     root.set("timeOfDay", Json::makeNumber(timeOfDay));
     root.set("splatSize", Json::makeNumber(splatSize));
@@ -184,6 +186,16 @@ bool Settings::fromJson(const std::string& text)
         const std::string u = v->str();
         if (!u.empty())
             llmUrl = u;
+    }
+    if (const Json* v = root.find("ttsProvider")) {
+        const std::string p = v->str();
+        if (p == "chatterbox" || p == "turbo" || p == "phonon" || p == "kokoro")
+            ttsProvider = p;
+    }
+    if (const Json* v = root.find("ttsVoice")) {
+        const std::string t = v->str();
+        if (!t.empty())
+            ttsVoice = t;
     }
     if (const Json* v = root.find("resolutionScale"))
         resolutionScale = std::clamp(float(v->num(resolutionScale)), kMinResolutionScale,

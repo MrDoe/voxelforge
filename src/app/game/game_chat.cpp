@@ -52,6 +52,26 @@ int ttsPort()
     return e && *e ? std::atoi(e) : 18765;
 }
 
+// Per-provider TTS ports (chatterbox keeps the historical VF_TTS_PORT base).
+int ttsPortFor(const std::string& provider)
+{
+    const int base = ttsPort();
+    if (provider == "turbo")
+        return base + 1;
+    if (provider == "phonon")
+        return base + 2;
+    if (provider == "kokoro")
+        return base + 3;
+    return base;
+}
+
+std::string ttsProviderOr(const std::string& p)
+{
+    return (p == "turbo" || p == "phonon" || p == "kokoro") ? p : "chatterbox";
+}
+
+std::string g_ttsActiveProvider; // guarded by GameRuntime::ttsMtx via ensure/stop
+
 
 } // namespace
 
@@ -144,13 +164,20 @@ void App::gameChatSend(const std::string& textRaw)
     });
 }
 
-bool App::gameChatEnsureTtsServer(const std::function<bool()>& stale)
+bool ensureTtsFor(GameRuntime& g, const std::string& providerIn,
+                  const std::function<bool()>& stale)
 {
-    GameRuntime& g = m_game;
+    const std::string provider = ttsProviderOr(providerIn);
     std::lock_guard<std::mutex> one(g.ttsMtx);
+    if (g.chatTtsPid > 0 && g_ttsActiveProvider != provider) {
+        ::kill(g.chatTtsPid, SIGTERM);
+        g.chatTtsPid = -1;
+        g_ttsActiveProvider.clear();
+    }
     if (g.chatTtsPid > 0)
         return true;
-    const std::string url = "http://127.0.0.1:" + std::to_string(ttsPort());
+    const std::string url =
+        "http://127.0.0.1:" + std::to_string(ttsPortFor(provider));
     auto healthy = [&](int timeoutMs) {
         vf::ai::OllamaClient probe(url, "", timeoutMs);
         std::string out, err;
@@ -158,17 +185,33 @@ bool App::gameChatEnsureTtsServer(const std::function<bool()>& stale)
     };
     // Adopt a server an earlier app run left behind instead of spawning a
     // second one that dies on the busy port (and leaks the first).
-    if (healthy(2000))
+    if (healthy(2000)) {
+        g_ttsActiveProvider = provider;
         return true;
+    }
     const std::string home = envOr("HOME", "");
-    const std::string python =
-        envOr("VF_TTS_PYTHON", home + "/.venvs/chatterbox/bin/python");
-    const std::string script = envOr("VF_TTS_SERVER", "tools/live_tts_server.py");
+    std::string python, script, envPrefix;
+    if (provider == "phonon") {
+        python = envOr("VF_TTS_PYTHON", home + "/.venvs/phonon/bin/python");
+        script = "tools/phonon_tts_server.py";
+    } else if (provider == "kokoro") {
+        python = envOr("VF_TTS_PYTHON", home + "/.venvs/kokoro/bin/python");
+        script = "tools/kokoro_tts_server.py";
+    } else {
+        python = envOr("VF_TTS_PYTHON", home + "/.venvs/chatterbox/bin/python");
+        script = envOr("VF_TTS_SERVER", "tools/live_tts_server.py");
+        envPrefix = "LIVE_TTS_MODEL=" +
+                    std::string(provider == "turbo" ? "turbo" : "standard") + " ";
+    }
+    if (!std::filesystem::exists(python))
+        return false;
     const std::filesystem::path pidFile =
-        std::filesystem::temp_directory_path() / "vf-live-tts.pid";
+        std::filesystem::temp_directory_path() / ("vf-live-tts-" + provider + ".pid");
     const std::filesystem::path logFile =
-        std::filesystem::temp_directory_path() / "vf-live-tts.log";
-    const std::string cmd = "nohup " + python + " " + script + " >" + logFile.string() +
+        std::filesystem::temp_directory_path() / ("vf-live-tts-" + provider + ".log");
+    const std::string cmd = "nohup " + envPrefix +
+                            "LIVE_TTS_PORT=" + std::to_string(ttsPortFor(provider)) +
+                            " " + python + " " + script + " >" + logFile.string() +
                             " 2>&1 & echo $! > " + pidFile.string();
     if (std::system(cmd.c_str()) != 0)
         return false;
@@ -183,11 +226,18 @@ bool App::gameChatEnsureTtsServer(const std::function<bool()>& stale)
     while (std::chrono::steady_clock::now() < deadline) {
         if (stale())
             return false;
-        if (healthy(5000))
+        if (healthy(5000)) {
+            g_ttsActiveProvider = provider;
             return true;
+        }
         std::this_thread::sleep_for(std::chrono::seconds(1));
     }
     return false;
+}
+
+bool App::gameChatEnsureTtsServer(const std::function<bool()>& stale)
+{
+    return ensureTtsFor(m_game, m_game.settings.ttsProvider, stale);
 }
 
 void App::gameChatStopTtsServer()
@@ -198,36 +248,62 @@ void App::gameChatStopTtsServer()
         ::kill(g.chatTtsPid, SIGTERM);
         g.chatTtsPid = -1;
     }
+    g_ttsActiveProvider.clear();
 }
 
 bool App::sophiaSynthesize(const std::string& text, const std::string& tag,
                            std::string& wavPath, std::string& err,
                            const std::function<bool()>& stale)
 {
-    // Voice: Chatterbox on the local GPU server (same Clio reference voice).
-    if (!gameChatEnsureTtsServer(stale)) {
-        err = "Her voice is unavailable right now (TTS server did not start).";
-        return false;
+    // Voice: the TTS provider+voice from Options -> Chat. A failed
+    // provider falls back to standard Chatterbox with the Clio reference
+    // (the reply text is already shown either way).
+    const std::string provider = ttsProviderOr(m_game.settings.ttsProvider);
+    const std::string voice =
+        m_game.settings.ttsVoice.empty() ? "clio" : m_game.settings.ttsVoice;
+    auto synthOnce = [&](const std::string& prov, const std::string& vce,
+                         std::string& why) {
+        if (!ensureTtsFor(m_game, prov, stale)) {
+            why = "TTS server did not start";
+            return false;
+        }
+        vf::ai::OllamaClient tts(
+            "http://127.0.0.1:" + std::to_string(ttsPortFor(prov)), "", 60000);
+        const std::string body =
+            "{\"text\":\"" + vf::ai::escapeJsonString(text) +
+            "\",\"voice\":\"" + vf::ai::escapeJsonString(vce) + "\"}";
+        std::string wav, w2;
+        if (!tts.postJson("/tts", body, wav, w2) || wav.empty() || wav.front() == '{') {
+            why = w2;
+            return false;
+        }
+        const std::filesystem::path out =
+            std::filesystem::temp_directory_path() /
+            ("vf_sophia_" + tag + "_" + std::to_string((long long)::getpid()) + ".wav");
+        std::ofstream f(out, std::ios::binary);
+        f.write(wav.data(), std::streamsize(wav.size()));
+        if (!f) {
+            why = "Could not stage her voice";
+            return false;
+        }
+        wavPath = out.string();
+        return true;
+    };
+    std::string why;
+    if (synthOnce(provider, voice, why))
+        return true;
+    if (provider != "chatterbox" || voice != "clio") {
+        std::string why2;
+        if (synthOnce("chatterbox", "clio", why2)) {
+            spdlog::info("game: TTS fallback to chatterbox/clio after {}: {}",
+                         provider, why);
+            return true;
+        }
+        why = why2;
     }
-    vf::ai::OllamaClient tts("http://127.0.0.1:" + std::to_string(ttsPort()), "", 60000);
-    const std::string body = "{\"text\":\"" + vf::ai::escapeJsonString(text) + "\"}";
-    std::string wav, why;
-    if (!tts.postJson("/tts", body, wav, why) || wav.empty() || wav.front() == '{') {
-        err = "Her voice faltered — but you can read her reply above." +
-              (why.empty() ? std::string() : " (" + why + ")");
-        return false;
-    }
-    const std::filesystem::path out =
-        std::filesystem::temp_directory_path() /
-        ("vf_sophia_" + tag + "_" + std::to_string((long long)::getpid()) + ".wav");
-    std::ofstream f(out, std::ios::binary);
-    f.write(wav.data(), std::streamsize(wav.size()));
-    if (!f) {
-        err = "Could not stage her voice — but you can read her reply above.";
-        return false;
-    }
-    wavPath = out.string();
-    return true;
+    err = "Her voice faltered — but you can read her reply above." +
+          (why.empty() ? std::string() : " (" + why + ")");
+    return false;
 }
 
 void App::gameChatWorker(std::vector<std::pair<std::string, std::string>> history,

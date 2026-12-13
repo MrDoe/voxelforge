@@ -14,6 +14,8 @@
 #include <cmath>
 #include <cstdio>
 #include <iterator>
+#include <cstdlib>
+#include <filesystem>
 #include <string>
 
 namespace vf {
@@ -1186,6 +1188,93 @@ void App::drawGameOptions()
         ImGui::TextWrapped("Applies to Sophia's live chat. For llama.cpp the "
                            "VF_LLM_URL / VF_LLM_MODEL environment variables "
                            "override these values when set.");
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::TextUnformatted("Sophia's voice (TTS)");
+        struct TtsProv {
+            const char* id;
+            const char* label;
+            const char* voice;
+        };
+        static const TtsProv kTtsProvs[] = {
+            { "chatterbox", "Chatterbox (clone)", "clio" },
+            { "turbo", "Chatterbox Turbo (clone, fast)", "clio" },
+            { "phonon", "Phonon 31M (preset)", "Zoey" },
+            { "kokoro", "Kokoro 82M (preset)", "af_heart" },
+        };
+        static const std::vector<std::string> kPhononVoices = {
+            "Zoey", "Juniper", "Everly", "Harper", "Hadley", "Delia",
+            "Easton", "Micah", "Trevor", "Russell", "Preston", "Miles",
+            "Maeve", "Freya", "Pippa", "Elodie-Rose", "Imogen", "Lottie",
+            "Bryony", "Alfie", "Hugh", "Edwin", "Spencer", "Toby", "Teddy" };
+        static const std::vector<std::string> kKokoroVoices = {
+            "af_heart", "af_bella", "af_nicole", "af_sarah", "af_sky",
+            "af_nova", "af_river", "af_jessica", "af_kore", "af_alloy",
+            "af_aoede", "am_adam", "am_michael", "am_puck", "bf_emma",
+            "bf_isabella", "bf_lily", "bm_george", "bm_lewis" };
+        static const std::vector<std::string> kRefVoices = [] {
+            std::vector<std::string> out;
+            const char* home = std::getenv("HOME");
+            if (home) {
+                std::error_code ec;
+                const std::filesystem::path dir = std::filesystem::path(home) /
+                    "tts_test/output/breeze_voices";
+                for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
+                    const std::string name = e.path().filename().string();
+                    if (e.is_directory(ec) &&
+                        std::filesystem::exists(e.path() / "ref.wav", ec) &&
+                        name != "clio")
+                        out.push_back(name);
+                }
+            }
+            out.insert(out.begin(), "clio");
+            std::sort(out.begin(), out.end());
+            return out;
+        }();
+        auto voicesFor = [&](const std::string& prov) -> const std::vector<std::string>& {
+            if (prov == "phonon")
+                return kPhononVoices;
+            if (prov == "kokoro")
+                return kKokoroVoices;
+            return kRefVoices;
+        };
+        const char* ttsLabel = kTtsProvs[0].label;
+        for (const TtsProv& p : kTtsProvs)
+            if (g.settings.ttsProvider == p.id)
+                ttsLabel = p.label;
+        ImGui::TextUnformatted("Voice provider");
+        ImGui::SetNextItemWidth(-1.f);
+        if (ImGui::BeginCombo("##tts-provider", ttsLabel)) {
+            for (const TtsProv& p : kTtsProvs) {
+                if (ImGui::Selectable(p.label, g.settings.ttsProvider == p.id)) {
+                    g.settings.ttsProvider = p.id;
+                    const auto& vs = voicesFor(p.id);
+                    if (std::find(vs.begin(), vs.end(), g.settings.ttsVoice) == vs.end())
+                        g.settings.ttsVoice = p.voice;
+                    vf::game::saveSettings(g.settingsFile, g.settings);
+                    g.audio.play("click");
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::TextUnformatted("Voice");
+        ImGui::SetNextItemWidth(-1.f);
+        if (ImGui::BeginCombo("##tts-voice", g.settings.ttsVoice.c_str())) {
+            for (const std::string& v : voicesFor(g.settings.ttsProvider)) {
+                if (ImGui::Selectable(v.c_str(), v == g.settings.ttsVoice)) {
+                    g.settings.ttsVoice = v;
+                    vf::game::saveSettings(g.settingsFile, g.settings);
+                    g.audio.play("click");
+                }
+                if (v == g.settings.ttsVoice)
+                    ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::TextWrapped("Chatterbox voices are reference clips in "
+                           "~/tts_test/output/breeze_voices (clio is Sophia's). "
+                           "Phonon/Kokoro use preset voices; if a voice server "
+                           "cannot start, her reply still appears as text.");
         ImGui::Spacing();
         ImGui::EndTabItem();
     }

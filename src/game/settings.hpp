@@ -78,6 +78,12 @@ struct Settings {
     std::string llmProvider = "openai";
     std::string llmModel = "gemma-4-12b-uncensored";
     std::string llmUrl = "http://127.0.0.1:8080/v1";
+    // Sophia's live-chat voice (Options -> Chat): TTS provider + voice.
+    // "chatterbox"/"turbo" clone a named breeze_voices reference clip
+    // ("clio" default); "phonon" (31M) and "kokoro" (82M) use preset
+    // voices. VF_TTS_PORT still overrides the chatterbox port.
+    std::string ttsProvider = "chatterbox";
+    std::string ttsVoice = "clio";
 
     // The switch a name in settings.json / a script refers to; null if none.
     bool* option(const std::string& name);
