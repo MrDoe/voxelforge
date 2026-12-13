@@ -1167,6 +1167,10 @@ void App::updateGame(float dt)
 
 void App::shutdownGame()
 {
+    // Stop the embedding guard and reload what was loaded at start
+    // (game_chat.cpp; the App destructor repeats this as a safety net
+    // for exits that skip this epilogue).
+    gameRestoreEmbeddingModels();
     if (m_game.sophiaSteerThread.joinable())
         m_game.sophiaSteerThread.join();
     // Quitting must not wait out a reply in the making: tell the workers it

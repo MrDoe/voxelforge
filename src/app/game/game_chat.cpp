@@ -265,6 +265,210 @@ bool ensureTtsFor(GameRuntime& g, const std::string& providerIn,
     return false;
 }
 
+static bool isEmbeddingId(const std::string& id)
+{
+    std::string low = id;
+    for (char& c : low)
+        c = char(std::tolower((unsigned char)c));
+    return low.find("embed") != std::string::npos;
+}
+
+// (id, status) pairs from llama-swap's GET /v1/models; status is the
+// `status.value` string ("loaded"/"unloaded"), empty when absent.
+static std::vector<std::pair<std::string, std::string>> modelStatuses(
+    const std::string& json)
+{
+    std::vector<std::pair<std::string, std::string>> out;
+    auto readStr = [&](size_t quote, std::string& s) -> size_t {
+        s.clear();
+        for (size_t i = quote + 1; i < json.size(); ++i) {
+            if (json[i] == '\\' && i + 1 < json.size()) {
+                s += json[i + 1];
+                ++i;
+                continue;
+            }
+            if (json[i] == '"')
+                return i + 1;
+            s += json[i];
+        }
+        return std::string::npos;
+    };
+    auto valueAfter = [&](const std::string& key, size_t from,
+                          size_t limit) -> std::string {
+        size_t k = json.find("\"" + key + "\"", from);
+        if (k == std::string::npos || k >= limit)
+            return "";
+        size_t c = json.find(':', k);
+        if (c == std::string::npos)
+            return "";
+        size_t q = json.find('"', c);
+        if (q == std::string::npos || q >= limit)
+            return "";
+        std::string s;
+        readStr(q, s);
+        return s;
+    };
+    size_t pos = 0;
+    while (true) {
+        size_t idp = json.find("\"id\"", pos);
+        if (idp == std::string::npos)
+            break;
+        size_t colon = json.find(':', idp);
+        if (colon == std::string::npos)
+            break;
+        size_t q = json.find('"', colon);
+        if (q == std::string::npos)
+            break;
+        std::string id;
+        size_t after = readStr(q, id);
+        if (after == std::string::npos)
+            break;
+        size_t nextId = json.find("\"id\"", after);
+        const size_t limit =
+            nextId == std::string::npos ? json.size() : nextId;
+        std::string status;
+        size_t sp = json.find("\"status\"", after);
+        if (sp != std::string::npos && sp < limit)
+            status = valueAfter("value", sp, limit);
+        if (!id.empty())
+            out.emplace_back(id, status);
+        pos = after;
+    }
+    return out;
+}
+
+App::~App()
+{
+    gameRestoreEmbeddingModels();
+}
+
+void App::gameUnloadEmbeddingModels()
+{
+    // The embedding group is persistent in llama-swap (never TTL-unloaded)
+    // and holds VRAM the game wants for itself — early contention also
+    // trips the auto-resolution downstep for the whole run. Unload every
+    // embedding model, then guard them: a watchdog re-unloads any embedding
+    // model other clients reload during play (llama-swap has no per-model
+    // disable; the global /api/models/pause would reject the game's own
+    // chat too). On exit the guard stops and the models that were loaded
+    // at start are reloaded (gameRestoreEmbeddingModels). VF_EMBED_GUARD=0
+    // keeps the one-shot unload without the watchdog.
+    GameRuntime& g = m_game;
+    std::string url = g.settings.llmUrl.empty()
+                          ? "http://127.0.0.1:8080/v1"
+                          : g.settings.llmUrl;
+    if (!g.settingsFile.empty()) {
+        // g.settings is only fully applied once the engine is up (see
+        // gameChatPreloadTts), so read a custom llmUrl from the file.
+        vf::game::Settings s = g.settings;
+        vf::game::loadSettings(g.settingsFile, s);
+        if (!s.llmUrl.empty())
+            url = s.llmUrl;
+    }
+    const std::string key = envOr("VF_LLM_KEY", "sk-llama-local");
+    vf::ai::OllamaClient client(url, "", 3000);
+    client.setBearer(key);
+    std::vector<std::string> ids, wasLoaded;
+    std::string err, body;
+    if (client.getJson("/v1/models", body, err)) {
+        for (const auto& [id, status] : modelStatuses(body)) {
+            if (!isEmbeddingId(id))
+                continue;
+            ids.push_back(id);
+            if (status == "loaded")
+                wasLoaded.push_back(id);
+        }
+    }
+    if (ids.empty()) {
+        for (const std::string& id : client.listModels(&err))
+            if (isEmbeddingId(id))
+                ids.push_back(id);
+        if (ids.empty() && !err.empty())
+            spdlog::warn("game: could not list models to unload embeddings: {}",
+                         err);
+    }
+    g.embedModels = ids;
+    g.embedWasLoaded = wasLoaded;
+    g.embedSupervisorUrl = url;
+    g.embedSupervisorKey = key;
+    for (const std::string& id : ids) {
+        std::string out, werr;
+        const std::string req =
+            "{\"model\":\"" + vf::ai::escapeJsonString(id) + "\"}";
+        if (client.postJson("/api/models/unload", req, out, werr))
+            spdlog::info("game: unloaded embedding model '{}' for VRAM", id);
+        else
+            spdlog::warn("game: embedding unload '{}' failed: {}", id, werr);
+    }
+    if (ids.empty() || g.embedGuardThread.joinable())
+        return;
+    if (const char* noGuard = std::getenv("VF_EMBED_GUARD"))
+        if (noGuard[0] == '0') {
+            spdlog::info("game: embedding guard disabled (VF_EMBED_GUARD=0)");
+            return;
+        }
+    g.embedGuardStop.store(false);
+    g.embedGuardOn = true;
+    g.embedGuardThread = std::thread([this] {
+        GameRuntime& gr = m_game;
+        vf::ai::OllamaClient c(gr.embedSupervisorUrl, "", 3000);
+        c.setBearer(gr.embedSupervisorKey);
+        while (!gr.embedGuardStop.load()) {
+            for (int i = 0; i < 30 && !gr.embedGuardStop.load(); ++i)
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            if (gr.embedGuardStop.load())
+                break;
+            std::string b, e;
+            if (!c.getJson("/v1/models", b, e))
+                continue;
+            for (const auto& [id, status] : modelStatuses(b)) {
+                if (status != "loaded" || !isEmbeddingId(id))
+                    continue;
+                std::string out, werr;
+                const std::string req = "{\"model\":\"" +
+                                        vf::ai::escapeJsonString(id) + "\"}";
+                if (c.postJson("/api/models/unload", req, out, werr))
+                    spdlog::info("game: embedding model '{}' reloaded "
+                                 "externally during play; unloaded again",
+                                 id);
+                else
+                    spdlog::warn("game: embedding re-unload '{}' failed: {}",
+                                 id, werr);
+            }
+        }
+    });
+    spdlog::info("game: embedding guard on ({} model(s)); {} restore on exit",
+                 ids.size(), wasLoaded.size());
+}
+
+void App::gameRestoreEmbeddingModels()
+{
+    GameRuntime& g = m_game;
+    if (!g.embedGuardOn && !g.embedGuardThread.joinable() &&
+        g.embedWasLoaded.empty())
+        return; // never started, or already restored
+    g.embedGuardStop.store(true);
+    if (g.embedGuardThread.joinable())
+        g.embedGuardThread.join();
+    g.embedGuardOn = false;
+    if (g.embedWasLoaded.empty())
+        return;
+    vf::ai::OllamaClient client(g.embedSupervisorUrl, "", 60000);
+    client.setBearer(g.embedSupervisorKey);
+    for (const std::string& id : g.embedWasLoaded) {
+        std::string out, err;
+        const std::string req = "{\"model\":\"" +
+                                vf::ai::escapeJsonString(id) +
+                                "\",\"input\":\"warm\"}";
+        if (client.postJson("/v1/embeddings", req, out, err))
+            spdlog::info("game: restored embedding model '{}' on exit", id);
+        else
+            spdlog::warn("game: could not restore embedding model '{}': {}",
+                         id, err);
+    }
+    g.embedWasLoaded.clear();
+}
+
 bool App::gameChatEnsureTtsServer(const std::function<bool()>& stale)
 {
     return ensureTtsFor(m_game, m_game.settings.ttsProvider, stale);

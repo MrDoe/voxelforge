@@ -61,12 +61,18 @@ public:
     // Model ids from GET /v1/models (OpenAI-compatible) or /api/tags (Ollama).
     std::vector<std::string> listModels(std::string* outError = nullptr) const;
 
-    // Raw JSON POST (e.g. llama-swap's /v1/systemone decision endpoint).
+    // Raw JSON requests (e.g. llama-swap's /v1/systemone decision endpoint,
+    // /v1/models status, /api/models/unload).
     void setBearer(std::string t) { m_bearer = std::move(t); }
     bool postJson(const std::string& path, const std::string& body,
                   std::string& outResponseBody, std::string& outError) const
     {
         return httpPost(path, body, outResponseBody, outError);
+    }
+    bool getJson(const std::string& path, std::string& outResponseBody,
+                 std::string& outError) const
+    {
+        return httpGet(path, outResponseBody, outError);
     }
 
 private:

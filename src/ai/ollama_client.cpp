@@ -202,7 +202,10 @@ bool OllamaClient::httpGet(const std::string& path, std::string& outBody, std::s
     std::string ps=std::to_string(u.port);
     if(getaddrinfo(u.host.c_str(),ps.c_str(),&hints,&res)!=0){ outError="dns"; return false; }
     int fd=-1; for(auto *p=res;p;p=p->ai_next){ fd=socket(p->ai_family,p->ai_socktype,p->ai_protocol); if(fd<0) continue; if(connect(fd,p->ai_addr,p->ai_addrlen)==0) break; close(fd); fd=-1; } freeaddrinfo(res); if(fd<0){outError="connect"; return false;}
-    std::ostringstream req; req<<"GET "<<fullPath<<" HTTP/1.1\r\nHost: "<<u.host<<":"<<u.port<<"\r\nConnection: close\r\n\r\n";
+    std::ostringstream req; req<<"GET "<<fullPath<<" HTTP/1.1\r\nHost: "<<u.host<<":"<<u.port<<"\r\n";
+    if (!m_bearer.empty())
+        req << "Authorization: Bearer " << m_bearer << "\r\n";
+    req << "Connection: close\r\n\r\n";
     std::string rs=req.str();
     size_t sent=0;
     while(sent<rs.size()){ ssize_t n=send(fd,rs.data()+sent,rs.size()-sent,0); if(n<=0){ if(errno==EINTR) continue; outError="send failed"; close(fd); return false;} sent+=size_t(n); }

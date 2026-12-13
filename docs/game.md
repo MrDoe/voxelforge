@@ -295,6 +295,12 @@ have had the first talk, "Talk freely"), and she speaks and acts on her own.
   be and what may be on her mind. `VF_SOPHIA_TALK=0` turns it off. Each remark
   is a model call, which may make llama-swap load the model into graphics
   memory.
+- Model VRAM is guarded at start-up: the game unloads llama-swap's embedding
+  models (the persistent group other tools use for search) and a watchdog
+  thread unloads them again within seconds if another client reloads them
+  while you play. On exit, the models that were loaded at start are loaded
+  again. `VF_EMBED_GUARD=0` keeps the start-up unload without the watchdog.
+  The game's own chat model is not touched.
 - She walks by searching the ground for a way (`src/game/walk_path.cpp`): A*
   on a 0.5 m grid, clearance checked voxel by voxel for her width, the result
   pulled into straight legs. To a place behind her she turns on the spot first.
