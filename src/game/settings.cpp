@@ -31,8 +31,6 @@ constexpr Switch kSwitches[] = {
     { "grass", &Settings::grass, 1 << 13 },
     { "grassShadows", &Settings::grassShadows, 1 << 14 },
     { "animalFur", &Settings::animalFur, 0 },
-    { "taa", &Settings::taa, 0 },
-    { "fog", &Settings::fog, 0 },
     { "motionBlur", &Settings::motionBlur, 0 },
     { "depthOfField", &Settings::depthOfField, 0 },
     { "spatialAudio", &Settings::spatialAudio, 0 },
@@ -120,8 +118,6 @@ void Settings::apply(Preset p)
     grass = medium;
     grassShadows = high;
     animalFur = medium;
-    taa = high;
-    fog = false;
     motionBlur = false;
     depthOfField = false;
 }
@@ -144,6 +140,9 @@ std::string Settings::toJson() const
     root.set("saveSlot", Json::makeNumber(saveSlot));
     root.set("renderer", Json::makeString(rendererName(renderer)));
     root.set("musicTrack", Json::makeString(musicTrack));
+    root.set("llmProvider", Json::makeString(llmProvider));
+    root.set("llmModel", Json::makeString(llmModel));
+    root.set("llmUrl", Json::makeString(llmUrl));
     root.set("resolutionScale", Json::makeNumber(resolutionScale));
     root.set("timeOfDay", Json::makeNumber(timeOfDay));
     root.set("splatSize", Json::makeNumber(splatSize));
@@ -171,6 +170,21 @@ bool Settings::fromJson(const std::string& text)
         setRenderer(v->str());
     if (const Json* v = root.find("musicTrack"))
         setMusicTrack(v->str());
+    if (const Json* v = root.find("llmProvider")) {
+        const std::string p = v->str();
+        if (p == "openai" || p == "opencode")
+            llmProvider = p;
+    }
+    if (const Json* v = root.find("llmModel")) {
+        const std::string m = v->str();
+        if (!m.empty())
+            llmModel = m;
+    }
+    if (const Json* v = root.find("llmUrl")) {
+        const std::string u = v->str();
+        if (!u.empty())
+            llmUrl = u;
+    }
     if (const Json* v = root.find("resolutionScale"))
         resolutionScale = std::clamp(float(v->num(resolutionScale)), kMinResolutionScale,
                                      kMaxResolutionScale);

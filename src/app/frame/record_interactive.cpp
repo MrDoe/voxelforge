@@ -88,34 +88,7 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
     };
     profMark(0);
 
-    // TAA sub-pixel jitter: the Halton (2, 3) sequence of eight points, within half a pixel,
-    // as a small turn of the whole camera. A turn rather than a shift of one vector keeps
-    // the basis orthonormal, so the rays, the vertex projections and the reprojection agree.
     glm::vec3 camR = m_camera.right(), camU = m_camera.up(), camF = m_camera.forward();
-    m_taaJitterOn = m_taaEnabled && !fx.headlessRun && !m_studio.active;
-    if (m_taaJitterOn) {
-        const auto halton = [](uint32_t i, uint32_t base) {
-            float f = 1.0f, r = 0.0f;
-            for (; i > 0; i /= base) {
-                f /= float(base);
-                r += f * float(i % base);
-            }
-            return r;
-        };
-        const uint32_t k = uint32_t(m_frameIdx % 8) + 1u;
-        const float jx = halton(k, 2) - 0.5f, jy = halton(k, 3) - 0.5f;
-        const float aspect = float(m_swapchain.extent().width) / float(m_swapchain.extent().height);
-        const float ax = 2.0f * jx / float(m_offscreen.extent.width) * tanHalfFov * aspect;
-        const float ay = 2.0f * jy / float(m_offscreen.extent.height) * tanHalfFov;
-        const glm::vec3 f = glm::normalize(camF + camR * ax + camU * ay);
-        const glm::vec3 r = glm::normalize(camR - f * glm::dot(camR, f));
-        m_taaFwd = f;
-        m_taaRight = r;
-        m_taaUp = glm::normalize(glm::cross(r, f)); // the engine's convention: up = right x forward
-        camF = m_taaFwd;
-        camR = m_taaRight;
-        camU = m_taaUp;
-    }
     vf::RaymarchPush push {};
     push.camPos = glm::vec4(m_camera.pos, 0);
     push.camRight = glm::vec4(camR, 0);
@@ -174,7 +147,8 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
                                      ? m_oitEdgeOpacity
                                      : 0.0f);
         m_splatPass.record(fr.cmd, push,
-                           { m_offscreen.extent.width, m_offscreen.extent.height });
+                           { m_offscreen.extent.width, m_offscreen.extent.height },
+                           uint32_t(m_frameIdx % kMaxFramesInFlight));
     } else {
     vf::transitionImage(fr.cmd, m_hdr.img, VK_IMAGE_ASPECT_COLOR_BIT,
                         VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
@@ -191,7 +165,7 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
                         VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                         VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-    m_svoPass.record(fr.cmd, push);
+    m_svoPass.record(fr.cmd, push, uint32_t(m_frameIdx % kMaxFramesInFlight));
     }
     // --mode 3dgs: accumulate all surfels (no depth rejection) into the OIT
     // targets, then composite into m_hdr with transmittance. The standard
@@ -353,91 +327,31 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
         profMark(2);
         if (m_autoExposure)
             m_expoPass.record(fr.cmd, uint32_t(push.a.z), uint32_t(push.a.w), push);
-        m_postPass.record(fr.cmd, push, m_skyHdrGain);
+        m_postPass.record(fr.cmd, push, uint32_t(m_frameIdx % kMaxFramesInFlight),
+                          m_skyHdrGain);
     } else {
         if (m_autoExposure)
             m_expoPass.record(fr.cmd, uint32_t(push.a.z), uint32_t(push.a.w), push);
-        m_postPass.record(fr.cmd, push, m_skyHdrGain);
+        m_postPass.record(fr.cmd, push, uint32_t(m_frameIdx % kMaxFramesInFlight),
+                          m_skyHdrGain);
         profMark(2);
-        // photorealism toggles (G/H/J/K/L) run here so they affect what you
-        // see; TAA resolves the effected image afterwards
+        // photorealism toggles (G/H/K/L) run here so they affect what you see
         recordPhotorealism(fr.cmd, push);
     }
     profMark(3);
     }
 
-    // TAA resolve (interactive only, not for headless tests) ----------
-    VkImage taaSrc = m_offscreen.img;
-    VkImageLayout taaSrcLayout = VK_IMAGE_LAYOUT_GENERAL;
-    VkPipelineStageFlags2 taaSrcStage =
-        VkPipelineStageFlags2(VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-    VkAccessFlags2 taaSrcAccess =
-        VkAccessFlags2(VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-    if (m_taaEnabled && !headlessRun && !m_studio.active) {
-        // current -> SHADER_READ for TAA
-        vf::transitionImage(fr.cmd, m_offscreen.img, VK_IMAGE_ASPECT_COLOR_BIT,
-                            taaSrcLayout, VK_IMAGE_LAYOUT_GENERAL,
-                            taaSrcStage, taaSrcAccess,
-                            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-        // Ping-pong: read history from idx, write resolved into the OTHER
-        // buffer, then make that the read buffer next frame (exact 1-frame
-        // history, no stale/garbage read).
-        const uint32_t hidx = uint32_t(m_taaHistoryIdx);
-        const uint32_t widx = hidx ^ 1u;
-        VkImageView histView = m_taaHistory[hidx].view;
-        // history already in GENERAL from previous frame's copy, make it readable
-        // (first frame history is undefined but TAA handles firstFrame)
-        m_taaPass.updateDescriptors(m_offscreen.view, histView, m_taaResolved.view, m_gpos.view);
-        // history -> SHADER_READ (if not first frame, already GENERAL)
-        // resolved -> GENERAL for write
-        vf::transitionImage(fr.cmd, m_taaResolved.img, VK_IMAGE_ASPECT_COLOR_BIT,
-                            VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
-                            VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
-                            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        m_taaPass.record(fr.cmd, m_offscreen.extent.width, m_offscreen.extent.height,
-                         m_taaFirstFrame ? 0.0f : m_taaBlend, m_taaFirstFrame, m_prevCam);
-        // TAA output -> TRANSFER_SRC for blit, and copy to history for next frame
-        vf::transitionImage(fr.cmd, m_taaResolved.img, VK_IMAGE_ASPECT_COLOR_BIT,
-                            VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                            VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
-        // copy resolved -> history (for next frame)
-        VkImageCopy copy{};
-        copy.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        copy.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        copy.extent = {m_offscreen.extent.width, m_offscreen.extent.height, 1};
-        // history need to be DST
-        vf::transitionImage(fr.cmd, m_taaHistory[widx].img, VK_IMAGE_ASPECT_COLOR_BIT,
-                            VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                            VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
-                            VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-        vkCmdCopyImage(fr.cmd, m_taaResolved.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                       m_taaHistory[widx].img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
-        vf::transitionImage(fr.cmd, m_taaHistory[widx].img, VK_IMAGE_ASPECT_COLOR_BIT,
-                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
-                            VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-        // also keep resolved as TRANSFER_SRC for blit (already)
-        taaSrc = m_taaResolved.img;
-        taaSrcLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-        taaSrcStage = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
-        taaSrcAccess = VK_ACCESS_2_TRANSFER_READ_BIT;
-        m_taaHistoryIdx = int(widx);
-        m_taaFirstFrame = false;
-    } else {
-        // no TAA: offscreen -> TRANSFER_SRC directly
-        vf::transitionImage(fr.cmd, m_offscreen.img, VK_IMAGE_ASPECT_COLOR_BIT,
-                            taaSrcLayout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                            taaSrcStage, taaSrcAccess,
-                            VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
-        taaSrcLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-        taaSrcStage = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
-        taaSrcAccess = VK_ACCESS_2_TRANSFER_READ_BIT;
-    }
-    // Remember this frame's camera for NEXT frame's reprojection, in BOTH
-    // branches. TAA needs it to blend history; the opt-in motion blur (K)
-    // reprojects against the same m_prevCam, so it must advance every
-    // interactive frame regardless of m_taaEnabled.
+    // offscreen (post-pass LDR) -> TRANSFER_SRC for the swapchain blit below.
+    vf::transitionImage(fr.cmd, m_offscreen.img, VK_IMAGE_ASPECT_COLOR_BIT,
+                        VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                        VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+    const VkImage taaSrc = m_offscreen.img;
+    const VkImageLayout taaSrcLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    // Remember this frame's camera for NEXT frame's reprojection: the
+    // opt-in motion blur (K) reprojects against m_prevCam, so it must
+    // advance every interactive frame.
     advancePrevCam();
     profMark(4);
     // swapchain -> transfer-dst, blit ----------
@@ -571,10 +485,12 @@ int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
     si.pCommandBuffers = &fr.cmd;
     si.signalSemaphoreCount = 1;
     si.pSignalSemaphores = &m_presentSems[imgIdx];
+    waitPreviousSubmit();
     if (vkQueueSubmit(m_ctx.graphicsQueue(), 1, &si, fr.inFlight) != VK_SUCCESS) {
         spdlog::critical("vkQueueSubmit failed");
         return 1;
     }
+    m_lastSubmitSlot = int32_t(m_frameIdx % kMaxFramesInFlight);
 
     if (getenv("VF_TRACE")) fprintf(stderr, "[f%llu] submitted\n", (unsigned long long)m_frameIdx);
     if (m_screenshotPending)

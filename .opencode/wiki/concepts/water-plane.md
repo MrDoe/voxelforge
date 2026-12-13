@@ -66,4 +66,5 @@ coverage is global and static, and only the *shading inputs* need to follow
 edits.
 
 See [[entities/live-edit-brush]] for the brush store/GPU path and
-[[entities/svo-render]] for the two backends.
+[[entities/svo-render]] for the two backends. The animated wave field that
+shades the plane: [[concepts/water-waves]].

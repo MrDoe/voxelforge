@@ -2,7 +2,7 @@
 title: Collision — the free-fly editor camera, the game player and the walking alpaca
 tags: [collision, camera, micro, walker, chunk-store, testing]
 sourceRefs: [src/voxel/collision.hpp, src/voxel/collision.cpp, src/app/world/collision.cpp, src/app/frame/run_input.cpp, src/app/frame/run_startup.cpp, src/app/app.hpp, src/app/world/micro_objects.cpp, src/voxel/micro_field.hpp, tests/test_collision.cpp, AGENTS.md]
-lastReviewed: 2026-12-04
+lastReviewed: 2026-12-09
 ---
 
 # Collision — the free-fly editor camera, the game player and the walking alpaca
@@ -115,26 +115,40 @@ The response lives in `App::updateMicroBehaviours`, **not** in
    rings up to 3 m) and the behaviour walks there at 1.4 m/s with the gait
    running, the heading facing out, and the probe suppressed until the
    footprint clears. See [[animal-gait]] for the measurement;
-5. if it moved, **ground clamp**: `max` terrain height under the footprint's
-   four corners plus the centre, read from the CPU mirror of the **shaded
-   height texture** (`terrainTopAt`; `patchHeightTexture` keeps the mirror in
-   sync after every live stamp, so an added mound is ground the animal
-   climbs). One lookup per corner, and the same column tops the terrain is
-   shaded from. Bring the lowest solid cell to that ground + 0.002 m.
-   Max-of-corners is what stops a slope swallowing the downhill edge. A
-   `grazer` configured with all three numbers (`speed radius stride`) sets
+5. if it moved, **ground clamp, per hoof** (2026-12-09): each hoof tip
+   (`MicroBehaviour::hoofTips`) posed, minus its skirt below the joint
+   (rest tip height above the field's AABB bottom), against the terrain under
+   **itself** (`terrainTopAt`, the CPU mirror of the shaded height texture;
+   `patchHeightTexture` keeps it in sync after live stamps). `offset.y` moves
+   by the tightest hoof's deficit + 0.002 m; a lifted swing hoof never binds.
+   A `grazer` configured with all three numbers (`speed radius stride`) sets
    `followGround`, which corrects **both ways**, rate-limited to −0.02/+0.03 m
    per frame: an animal authored above the heightfield settles onto it instead
    of hovering. An unconfigured grazer (e.g. the hamlet alpaca, whose manifest
-   says `behaviour: "stop"`) keeps the old lift-only rule, so an authored
-   platform height survives.
+   says `behaviour: "stop"`) keeps lift-only, so an authored platform height
+   survives. A rig with no legs (rigid scuttlers) keeps the older AABB rule —
+   lowest posed AABB corner to the highest corner ground — exact for a single
+   rigid box. The App also feeds the behaviour the terrain before posing:
+   `groundAt` makes `legIK` plant each hoof on its own ground (corrected by
+   the body's height error at the pivot, which vanishes at equilibrium), and
+   slope pitch/roll targets — the terrain gradient across the stance, eased
+   in `update()` — tilt the body onto the slope. Frozen/pinned poses and the
+   studio target are excluded (determinism / stage floor).
 
-   Two invariants make the clamp work, both broken in the floating-animal bug
-   of 2026-11-29 (see Gotchas): the correction lives in `MicroBehaviour::offset.y`
-   and is **not** overwritten by the gait bob (which lives in the separate
-   `gaitBob` cosmetic channel folded into `renderOffset()`); and the pose-aware
-   bottom transforms AABB corners that are **already in the anchored frame**,
-   because the loader shifted the derived rig by `worldOffset`.
+   Invariants: the correction lives in `MicroBehaviour::offset.y` and is
+   **not** overwritten by the gait bob (separate `gaitBob` channel folded into
+   `renderOffset()` — and the RENDER upload must pass `renderOffset()`, not
+   bare `offset`: legIK plants hooves in the renderOffset frame, so uploading
+   `offset` rendered every walking hoof `|gaitBob|` high); all clamp maths is
+   in the anchored frame (the loader shifted rig joints by `worldOffset`).
+
+   The pre-2026-12-09 clamp ("lowest posed AABB corner vs highest corner
+   ground + centre") is gone for legged rigs: measured on LighthouseIsle the
+   phantom corner — empty AABB corners rotated by their nearest bone — dipped
+   0.2–0.4 m below the real hooves (a grazing head chain drags the top-front
+   corner through the floor; a swinging leg drags its bottom corner), holding
+   every sheep/goat hoof 0.16–0.60 m in the air (`VF_TRACE_GROUND`). After:
+   lowest-hoof clearance +0.002 m on all five animals.
 
 A walker placed inside geometry IS special-cased now (step 4 above): the
 nearest free pose is found and the animal walks out instead of grazing
@@ -219,6 +233,17 @@ refuses a wall but not thin air.
   `renderOffset()`; the rendered pose is unchanged, but `offset.y` is purely
   locomotion/clamp state. Pinned by `tests/test_micro.cpp` ("the gait bob
   never overwrites the ground clamp").
+- **The clamp bottom must be a hoof, not an AABB corner (2026-12-09).** The
+  shipped sheep/goats floated again after the Dec-8 gait rewrite: the clamp
+  aligned the lowest POSED AABB CORNER to the highest corner ground. Corners
+  are empty points; rotated by their nearest bone they dip far below any real
+  geometry (measured phantom dip 0.11–0.40 m; lowest hoof clearance
+  +0.16…+0.60 m on all five isle animals, `VF_TRACE_GROUND`). The fix is
+  per-hoof (step 5) plus terrain-fed legIK/slope tilt, and the render upload
+  passing `renderOffset()` (bare `offset` dropped the gait sink the IK had
+  posed for: +~3 cm while walking). Pinned by `tests/test_micro.cpp` ("on a
+  slope the hooves plant on the slope"): worst planted error 8 mm, flat
+  control 142 mm.
 - **The pose-aware bottom is computed in the ANCHORED frame.** The loader
   shifts the derived rig's joints by `worldOffset`; the clamp's AABB corners
   are already world metres. Converting them back to the field's local frame

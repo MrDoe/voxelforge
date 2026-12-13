@@ -151,3 +151,6 @@ linear-HDR FX. Hero flags: `VF_RENDER_FLAGS=2559 VF_AUTOEXPOSE=1 VF_LINEAR_FX=1`
 Removing one of the ~44 trees from the dense `isle_forest` /
 `isle_jungle` layers is a per-cell carve, not a whole-layer delete; see
 [[concepts/surgical-voxel-deletion]].
+
+The cottage's walk-up upper floor with its bedroom and key:
+[[concepts/house-loft]].

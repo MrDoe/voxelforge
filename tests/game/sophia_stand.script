@@ -1,0 +1,28 @@
+# Sophia's opening arc in one headless run: she is SEATED for the intro,
+# stays put while the dialogue plays, then STANDS UP and WALKS OFF.
+# Run: VF_SAVE_DIR=$(mktemp -d) VF_NO_AUDIO=1 VF_GAME_SCRIPT=tests/game/sophia_stand.script \
+#      ./build/voxelforge --game --scenery LighthouseIsle --smoke 100000 --width 480 --height 300
+settle
+wait 0.5
+expect screen playing
+# the manifest clip owns her stance: the beach sit
+expect sophia sitting
+# walk up to her and talk
+teleport 0.3 -0.3 -26.7
+lookat -1.5 -0.1 -27.0
+expect prompt Talk to her
+use
+expect flag done:sophia_talk
+# the dialogue (voices + messages) is still playing: she holds the sit
+expect sophia sitting
+# the messages have a ~12 s read time; the stand begins once they are gone
+wait 20
+expect sophia standing
+# she does not stroll off while you stand over her; step away and she gets
+# on with walking the beach
+teleport -6.5 0.6 -22.0
+wait 12
+expect sophia moved 0.4
+lookat -1.5 0.0 -27.0
+log
+screenshot

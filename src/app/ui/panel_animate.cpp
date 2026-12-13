@@ -46,6 +46,18 @@ int segmented(const char* id, const char* const* labels, int count, int active)
     return clicked;
 }
 
+// "0:01.3" — the timeline's judgement format: minutes:seconds.tenths.
+std::string timecode(float t)
+{
+    if (!(t > 0.f))
+        t = 0.f;
+    const int tenths = int(std::lround(t * 10.f));
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%d:%02d.%d", tenths / 600, (tenths / 10) % 60,
+                  tenths % 10);
+    return buf;
+}
+
 // "micro/isle_sheep_1.glb" -> "isle sheep 1"
 std::string animalName(const std::string& file)
 {
@@ -206,11 +218,403 @@ void App::drawPanelAnimate()
         // Read the clock back from the behaviour (it is the one advancing).
         if (!m_studio.pinned)
             m_studio.time = b.clipTime;
-        ImGui::SliderFloat("Time", &m_studio.time, 0.f, clip.length, "%.3f s");
-        if (ImGui::IsItemEdited()) {
-            m_studio.playing = false;
-            b.clipTime = m_studio.time;
-            b.clipPlaying = false;
+        // ---- timeline (Blender-style) -----------------------------------
+        // Ruler in min:sec, a curve lane for the selected bone (the actual
+        // interpolation `sampleTrackEuler` poses with), one row per bone
+        // that has keys (+ body), keyframe diamonds you can click to seek,
+        // drag to retime (frame-snapped), right-click for ease/delete, and
+        // double-click a row to add a key there. Wheel over the strip zooms.
+        {
+            const float fps = clip.fps > 1e-3f ? clip.fps : 30.f;
+            const float frameStep = 1.f / fps;
+            auto* editClipTl = const_cast<vf::voxel::MicroClip*>(&clip);
+            auto seekTo = [&](float t) {
+                t = std::clamp(std::round(t / frameStep) * frameStep, 0.f, clip.length);
+                m_studio.time = t;
+                m_studio.playing = false;
+                b.clipTime = t;
+                b.clipPlaying = false;
+            };
+            auto refreshPose = [&]() {
+                if (auto* bb = studioBehaviour()) {
+                    bb->clipTime = m_studio.time;
+                    bb->animateBones();
+                }
+            };
+            static float tlT0 = -1.f, tlT1 = -1.f;
+            static const void* tlClip = nullptr;
+            static int dragBoneId = -1; // -1 none, 0 = body row, >0 bone id
+            static int dragKey = -1;
+            static float dragOff = 0.f;
+            static int popBoneId = -1, popKey = -1;
+            if (tlClip != &clip) {
+                tlClip = &clip;
+                tlT0 = 0.f;
+                tlT1 = std::max(clip.length, frameStep);
+                dragKey = -1;
+            }
+            tlT0 = std::min(tlT0, clip.length);
+            tlT1 = std::max(tlT1, tlT0 + frameStep * 4.f);
+            if (tlT1 - tlT0 > clip.length * 4.f + frameStep * 8.f)
+                tlT1 = tlT0 + clip.length * 4.f + frameStep * 8.f;
+
+            struct TlRow {
+                int boneIdx; // rig index, -1 = body row
+                uint32_t boneId;
+                const char* name;
+                const vf::voxel::BoneTrack* track;
+            };
+            std::vector<TlRow> rows;
+            if (!clip.body.empty())
+                rows.push_back({ -1, 0u, "body", nullptr });
+            for (size_t bi = 0; bi < b.rig.bones.size(); ++bi) {
+                const uint32_t bid = b.rig.bones[bi].id;
+                for (const auto& tr : clip.tracks)
+                    if (tr.boneId == bid && !tr.keys.empty()) {
+                        rows.push_back({ int(bi), bid, b.rig.bones[bi].name.c_str(), &tr });
+                        break;
+                    }
+            }
+            const int selBone = m_studio.selectedBone;
+            const uint32_t selId = (selBone >= 0 &&
+                                    (size_t)selBone < b.rig.bones.size())
+                                       ? b.rig.bones[size_t(selBone)].id
+                                       : 0u;
+            const vf::voxel::BoneTrack* selTrack = nullptr;
+            for (const auto& tr : clip.tracks)
+                if (tr.boneId == selId && !tr.keys.empty())
+                    selTrack = &tr;
+
+            ImGui::Text("%s · frame %d / %d", timecode(m_studio.time).c_str(),
+                        int(std::lround(m_studio.time * fps)),
+                        int(std::lround(clip.length * fps)));
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Fit")) {
+                tlT0 = 0.f;
+                tlT1 = std::max(clip.length, frameStep);
+            }
+
+            const float availW = ImGui::GetContentRegionAvail().x;
+            const float labelW = 86.f;
+            const float rulerH = 18.f, curveH = 42.f, rowH = 15.f;
+            const float canvasW = std::max(60.f, availW - labelW);
+            const float canvasH = rulerH + curveH + float(rows.size()) * rowH + 6.f;
+            const ImVec2 r0 = ImGui::GetCursorScreenPos();
+            ImGui::InvisibleButton("##timeline", ImVec2(availW, canvasH));
+            const bool tlHovered = ImGui::IsItemHovered();
+            const bool tlActive = ImGui::IsItemActive();
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            auto timeToX = [&](float t) {
+                return r0.x + labelW + canvasW * (t - tlT0) / (tlT1 - tlT0);
+            };
+            auto xToTime = [&](float x) {
+                return tlT0 + (x - (r0.x + labelW)) / canvasW * (tlT1 - tlT0);
+            };
+            const ImU32 colBg = IM_COL32(23, 25, 30, 255);
+            const ImU32 colLane = IM_COL32(31, 34, 41, 255);
+            const ImU32 colLine = IM_COL32(74, 82, 98, 255);
+            const ImU32 colText = IM_COL32(186, 194, 210, 255);
+            const ImU32 colDim = IM_COL32(116, 124, 140, 255);
+            const ImU32 colKey = IM_COL32(232, 184, 64, 255);
+            const ImU32 colAccent = ImGui::ColorConvertFloat4ToU32(kAccent);
+            dl->AddRectFilled(r0, ImVec2(r0.x + availW, r0.y + canvasH), colBg, 4.f);
+            // ruler: labelled major steps, minor ticks between
+            {
+                static const float kSteps[] = { 0.1f, 0.25f, 0.5f, 1.f, 2.f, 5.f,
+                                                10.f, 30.f, 60.f };
+                float step = kSteps[8];
+                for (float s : kSteps) {
+                    step = s;
+                    if (canvasW * s / (tlT1 - tlT0) >= 72.f)
+                        break;
+                }
+                const float t0 = std::floor(tlT0 / step) * step;
+                for (float t = t0; t <= tlT1 + step; t += step) {
+                    if (t < tlT0 - step || t > tlT1 + step)
+                        continue;
+                    const float x = timeToX(t);
+                    if (x < r0.x + labelW || x > r0.x + availW)
+                        continue;
+                    dl->AddLine(ImVec2(x, r0.y + 4.f), ImVec2(x, r0.y + rulerH), colLine, 1.f);
+                    if (t >= -1e-6f)
+                        dl->AddText(ImVec2(x + 3.f, r0.y + 3.f), colText,
+                                    timecode(t).c_str());
+                    for (int m = 1; m < 5; ++m) {
+                        const float mx = timeToX(t + step * float(m) / 5.f);
+                        if (mx <= r0.x + availW)
+                            dl->AddLine(ImVec2(mx, r0.y + rulerH - 5.f),
+                                        ImVec2(mx, r0.y + rulerH), colDim, 1.f);
+                    }
+                }
+                dl->AddLine(ImVec2(r0.x + labelW, r0.y + rulerH),
+                            ImVec2(r0.x + availW, r0.y + rulerH), colLine, 1.f);
+            }
+            // curve lane: the selected bone's interpolated euler over time
+            const float curveY0 = r0.y + rulerH;
+            dl->AddRectFilled(ImVec2(r0.x + labelW, curveY0),
+                              ImVec2(r0.x + availW, curveY0 + curveH), colLane);
+            if (selTrack && selBone >= 0) {
+                struct Pt { float x, y; };
+                std::vector<glm::vec3> vals;
+                float mn = 1e30f, mx = -1e30f;
+                for (float x = 0.f; x < canvasW; x += 2.f) {
+                    glm::vec3 e(0.f);
+                    studioBoneEulerAt(selId, xToTime(r0.x + labelW + x), e);
+                    vals.push_back(e);
+                    mn = std::min(mn, std::min(e.x, std::min(e.y, e.z)));
+                    mx = std::max(mx, std::max(e.x, std::max(e.y, e.z)));
+                }
+                if (mx <= mn) { mx = mn + 1.f; }
+                const float pad = (mx - mn) * 0.12f + 1.f;
+                mn -= pad;
+                mx += pad;
+                auto cy = [&](float v) {
+                    return curveY0 + curveH *
+                                         (1.f - (v - mn) / (mx - mn));
+                };
+                const float zeroY = (0.f >= mn && 0.f <= mx) ? cy(0.f) : -1.f;
+                if (zeroY > 0.f)
+                    dl->AddLine(ImVec2(r0.x + labelW, zeroY),
+                                ImVec2(r0.x + availW, zeroY), colDim, 1.f);
+                const ImU32 colCh[3] = { colAccent, IM_COL32(110, 220, 150, 255),
+                                         IM_COL32(110, 160, 255, 255) };
+                for (int ch = 0; ch < 3; ++ch) {
+                    for (size_t vi = 1; vi < vals.size(); ++vi) {
+                        const float x0 = r0.x + labelW + float(vi - 1) * 2.f;
+                        const float x1 = r0.x + labelW + float(vi) * 2.f;
+                        const float v0 = ch == 0 ? vals[vi - 1].x
+                                                 : ch == 1 ? vals[vi - 1].y
+                                                           : vals[vi - 1].z;
+                        const float v1 = ch == 0 ? vals[vi].x
+                                                 : ch == 1 ? vals[vi].y
+                                                           : vals[vi].z;
+                        dl->AddLine(ImVec2(x0, cy(v0)), ImVec2(x1, cy(v1)), colCh[ch],
+                                    1.4f);
+                    }
+                }
+                dl->AddText(ImVec2(r0.x + 4.f, curveY0 + 4.f), colText,
+                            b.rig.bones[size_t(selBone)].name.c_str());
+            } else {
+                dl->AddText(ImVec2(r0.x + 4.f, curveY0 + 6.f), colDim,
+                            "curve: select a bone");
+            }
+            // key rows + diamonds
+            const float rowsY0 = curveY0 + curveH;
+            for (size_t ri = 0; ri < rows.size(); ++ri) {
+                const TlRow& row = rows[ri];
+                const float ry = rowsY0 + float(ri) * rowH;
+                const bool isSel = row.boneIdx == selBone;
+                if (isSel)
+                    dl->AddRectFilled(ImVec2(r0.x, ry),
+                                      ImVec2(r0.x + availW, ry + rowH),
+                                      IM_COL32(52, 58, 74, 255));
+                std::string nm = row.name;
+                if (nm.size() > 11)
+                    nm.resize(11);
+                dl->AddText(ImVec2(r0.x + 4.f, ry + 2.f),
+                            isSel ? colAccent : colText, nm.c_str());
+                dl->AddLine(ImVec2(r0.x + labelW, ry + rowH),
+                            ImVec2(r0.x + availW, ry + rowH), IM_COL32(44, 48, 58, 255),
+                            1.f);
+                auto diamond = [&](float cx, float cy2, ImU32 col, float rad) {
+                    dl->AddQuadFilled(ImVec2(cx, cy2 - rad), ImVec2(cx + rad, cy2),
+                                      ImVec2(cx, cy2 + rad), ImVec2(cx - rad, cy2), col);
+                };
+                if (row.boneIdx < 0) {
+                    for (const auto& bk : clip.body) {
+                        const float cx = timeToX(bk.t);
+                        if (cx < r0.x + labelW || cx > r0.x + availW)
+                            continue;
+                        diamond(cx, ry + rowH * 0.5f, IM_COL32(150, 190, 255, 255), 4.5f);
+                    }
+                } else if (row.track) {
+                    for (const auto& k : row.track->keys) {
+                        const float cx = timeToX(k.t);
+                        if (cx < r0.x + labelW || cx > r0.x + availW)
+                            continue;
+                        diamond(cx, ry + rowH * 0.5f, colKey, 4.5f);
+                    }
+                }
+            }
+            // playhead
+            {
+                const float px = timeToX(m_studio.time);
+                if (px >= r0.x + labelW - 2.f && px <= r0.x + availW + 2.f) {
+                    dl->AddLine(ImVec2(px, r0.y + rulerH),
+                                ImVec2(px, r0.y + canvasH), colAccent, 1.6f);
+                    dl->AddTriangleFilled(ImVec2(px - 5.f, r0.y),
+                                          ImVec2(px + 5.f, r0.y), ImVec2(px, r0.y + 8.f),
+                                          colAccent);
+                }
+            }
+            // ---- interaction -------------------------------------------
+            const ImVec2 mp = ImGui::GetIO().MousePos;
+            auto keyCount = [&](const TlRow& row) {
+                return row.boneIdx < 0 ? int(clip.body.size())
+                                       : int(row.track ? row.track->keys.size() : 0);
+            };
+            auto keyTimeAt = [&](const TlRow& row, int ki) {
+                return row.boneIdx < 0 ? clip.body[size_t(ki)].t
+                                      : row.track->keys[size_t(ki)].t;
+            };
+            auto hitDiamond = [&](int& outBoneId, int& outKeyIdx) {
+                outBoneId = -1;
+                outKeyIdx = -1;
+                for (size_t ri = 0; ri < rows.size(); ++ri) {
+                    const TlRow& row = rows[ri];
+                    const float cy2 = rowsY0 + float(ri) * rowH + rowH * 0.5f;
+                    if (std::abs(mp.y - cy2) > rowH * 0.6f)
+                        continue;
+                    const int nk = keyCount(row);
+                    for (int ki = 0; ki < nk; ++ki) {
+                        const float cx = timeToX(keyTimeAt(row, ki));
+                        if (std::abs(mp.x - cx) <= 8.f) {
+                            outBoneId = int(row.boneId); // 0 = body row
+                            outKeyIdx = ki;
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            };
+            auto findTrack = [&](uint32_t bid) {
+                for (auto& tr : editClipTl->tracks)
+                    if (tr.boneId == bid)
+                        return &tr;
+                return (vf::voxel::BoneTrack*)nullptr;
+            };
+            if (tlHovered) {
+                const float wheel = ImGui::GetIO().MouseWheel;
+                if (wheel != 0.f) {
+                    const float anchor = std::clamp(xToTime(mp.x), tlT0, tlT1);
+                    const float span = tlT1 - tlT0;
+                    float ns = span * (wheel > 0.f ? 0.75f : 1.33f);
+                    ns = std::clamp(ns, frameStep * 8.f,
+                                    std::max(clip.length * 4.f, frameStep * 8.f));
+                    const float frac = span > 0.f ? (anchor - tlT0) / span : 0.5f;
+                    tlT0 = anchor - frac * ns;
+                    tlT1 = tlT0 + ns;
+                }
+                int hitBone = -1, hitKey = -1;
+                if (ImGui::IsMouseClicked(0)) {
+                    if (hitDiamond(hitBone, hitKey)) {
+                        if (hitBone > 0) {
+                            for (size_t bi = 0; bi < b.rig.bones.size(); ++bi)
+                                if (int(b.rig.bones[bi].id) == hitBone) {
+                                    m_studio.selectedBone = int(bi);
+                                    break;
+                                }
+                        }
+                        dragBoneId = hitBone;
+                        dragKey = hitKey;
+                        const float kt = hitBone == 0
+                                             ? editClipTl->body[size_t(hitKey)].t
+                                             : findTrack(uint32_t(hitBone))
+                                                   ->keys[size_t(hitKey)]
+                                                   .t;
+                        dragOff = kt - xToTime(mp.x);
+                        seekTo(kt);
+                    } else {
+                        seekTo(xToTime(mp.x));
+                        if (mp.y >= rowsY0) {
+                            const int ri = int((mp.y - rowsY0) / rowH);
+                            if (ri >= 0 && ri < int(rows.size()) &&
+                                rows[size_t(ri)].boneIdx >= 0)
+                                m_studio.selectedBone = rows[size_t(ri)].boneIdx;
+                        }
+                    }
+                }
+                if (ImGui::IsMouseDoubleClicked(0) && mp.y >= rowsY0) {
+                    const int ri = int((mp.y - rowsY0) / rowH);
+                    if (ri >= 0 && ri < int(rows.size()) &&
+                        rows[size_t(ri)].boneIdx >= 0) {
+                        const float t = std::clamp(
+                            std::round(xToTime(mp.x) / frameStep) * frameStep, 0.f,
+                            clip.length);
+                        m_studio.selectedBone = rows[size_t(ri)].boneIdx;
+                        seekTo(t);
+                        studioKeyAt(*editClipTl, rows[size_t(ri)].boneId, t);
+                        refreshPose();
+                    }
+                }
+                if (ImGui::IsMouseClicked(1) && hitDiamond(hitBone, hitKey)) {
+                    popBoneId = hitBone;
+                    popKey = hitKey;
+                    ImGui::OpenPopup("##keyctx");
+                }
+            }
+            if (dragKey >= 0 && tlActive && ImGui::IsMouseDragging(0)) {
+                float nt = xToTime(mp.x) + dragOff;
+                nt = std::clamp(std::round(nt / frameStep) * frameStep, 0.f,
+                                clip.length);
+                // Clamp BETWEEN the neighbours for the whole drag: the key
+                // order (and therefore dragKey) stays valid, instead of
+                // sorting mid-drag and retiming whichever key lands in the
+                // slot. The release below sorts once as a belt-and-braces.
+                float lo = 0.f, hi = clip.length;
+                if (dragBoneId == 0) {
+                    if (dragKey > 0)
+                        lo = editClipTl->body[size_t(dragKey - 1)].t;
+                    if (dragKey + 1 < int(editClipTl->body.size()))
+                        hi = editClipTl->body[size_t(dragKey + 1)].t;
+                    auto& bk = editClipTl->body[size_t(dragKey)];
+                    bk.t = std::clamp(nt, lo, hi);
+                } else if (auto* tr = findTrack(uint32_t(dragBoneId))) {
+                    if (dragKey > 0)
+                        lo = tr->keys[size_t(dragKey - 1)].t;
+                    if (dragKey + 1 < int(tr->keys.size()))
+                        hi = tr->keys[size_t(dragKey + 1)].t;
+                    tr->keys[size_t(dragKey)].t = std::clamp(nt, lo, hi);
+                }
+                seekTo(nt);
+            }
+            if (dragKey >= 0 && ImGui::IsMouseReleased(0)) {
+                if (dragBoneId == 0) {
+                    std::sort(editClipTl->body.begin(), editClipTl->body.end(),
+                              [](const vf::voxel::BodyKey& a,
+                                 const vf::voxel::BodyKey& b2) { return a.t < b2.t; });
+                } else if (auto* tr = findTrack(uint32_t(dragBoneId))) {
+                    std::sort(tr->keys.begin(), tr->keys.end(),
+                              [](const vf::voxel::BoneKey& a,
+                                 const vf::voxel::BoneKey& b2) { return a.t < b2.t; });
+                }
+                dragKey = -1;
+                refreshPose();
+            }
+            if (ImGui::BeginPopup("##keyctx")) {
+                vf::voxel::BoneKey* pk = nullptr;
+                vf::voxel::BodyKey* pb = nullptr;
+                if (popBoneId == 0) {
+                    if (popKey >= 0 && popKey < int(editClipTl->body.size()))
+                        pb = &editClipTl->body[size_t(popKey)];
+                } else if (auto* tr = findTrack(uint32_t(popBoneId))) {
+                    if (popKey >= 0 && popKey < int(tr->keys.size()))
+                        pk = &tr->keys[size_t(popKey)];
+                }
+                if (pk) {
+                    int ease = int(pk->ease);
+                    const char* kEase[] = { "Step", "Linear", "Smooth" };
+                    if (ImGui::Combo("Ease out", &ease, kEase, 3)) {
+                        pk->ease = vf::voxel::ClipEase(ease);
+                        refreshPose();
+                    }
+                    if (ImGui::Button("Delete key")) {
+                        auto* tr = findTrack(uint32_t(popBoneId));
+                        tr->keys.erase(tr->keys.begin() + popKey);
+                        refreshPose();
+                        ImGui::CloseCurrentPopup();
+                    }
+                } else if (pb) {
+                    if (ImGui::Button("Delete body key")) {
+                        editClipTl->body.erase(editClipTl->body.begin() + popKey);
+                        refreshPose();
+                        ImGui::CloseCurrentPopup();
+                    }
+                } else {
+                    ImGui::TextDisabled("Key gone");
+                }
+                ImGui::EndPopup();
+            }
         }
         ImGui::SliderFloat("Speed", &m_studio.speed, 0.1f, 3.f, "%.2f x");
         if (ImGui::IsItemEdited())
@@ -220,7 +624,8 @@ void App::drawPanelAnimate()
                     clip.clock == vf::voxel::ClipClock::Distance ? "distance" : "time",
                     clip.stride, clip.blendIn);
         if (m_studio.pinned)
-            ImGui::TextDisabled("Pinned at %.3f s (--anim-time)", m_studio.time);
+            ImGui::TextDisabled("Pinned at %s (--anim-time)",
+                                timecode(m_studio.time).c_str());
         if (!clip.description.empty())
             ImGui::TextWrapped("%s", clip.description.c_str());
     } else {
@@ -337,9 +742,22 @@ void App::drawPanelAnimate()
         for (const auto& [i, depth] : order) {
             bool sel = (m_studio.selectedBone == i);
             char label[160];
-            std::snprintf(label, sizeof(label), "%*s%s (id %u, %s)", depth * 2, "",
-                          rig.bones[size_t(i)].name.c_str(), rig.bones[size_t(i)].id,
-                          vf::voxel::boneRoleName(rig.bones[size_t(i)].role));
+            int keyCount = 0;
+            if (target->clip)
+                for (const auto& tr : target->clip->tracks)
+                    if (tr.boneId == rig.bones[size_t(i)].id)
+                        keyCount = int(tr.keys.size());
+            if (keyCount > 0)
+                std::snprintf(label, sizeof(label), "%*s%s (id %u, %s, %d keys)",
+                              depth * 2, "", rig.bones[size_t(i)].name.c_str(),
+                              rig.bones[size_t(i)].id,
+                              vf::voxel::boneRoleName(rig.bones[size_t(i)].role),
+                              keyCount);
+            else
+                std::snprintf(label, sizeof(label), "%*s%s (id %u, %s)", depth * 2, "",
+                              rig.bones[size_t(i)].name.c_str(),
+                              rig.bones[size_t(i)].id,
+                              vf::voxel::boneRoleName(rig.bones[size_t(i)].role));
             if (ImGui::Selectable(label, sel))
                 m_studio.selectedBone = i;
         }
@@ -392,9 +810,12 @@ void App::drawPanelAnimate()
                 glm::vec3 shown(0.f);
                 const bool haveCurve = studioBoneEulerAt(selId, tq, shown);
                 if (key) {
-                    ImGui::Text("Key at t=%.3f", key->t);
+                    ImGui::Text("Key at %s (frame %d)",
+                                timecode(key->t).c_str(),
+                                int(std::lround(key->t / step)));
                 } else if (haveCurve) {
-                    ImGui::Text("Interpolated at t=%.3f (no key here)", tq);
+                    ImGui::Text("Interpolated at %s (no key here)",
+                                timecode(tq).c_str());
                 } else {
                     ImGui::TextDisabled("No keys on this bone yet.");
                 }
@@ -418,7 +839,6 @@ void App::drawPanelAnimate()
                             bb->clipTime = m_studio.time;
                             bb->animateBones();
                         }
-                        m_taaFirstFrame = true;
                     }
                 }
 
@@ -434,7 +854,6 @@ void App::drawPanelAnimate()
                             bb->clipTime = m_studio.time;
                             bb->animateBones();
                         }
-                        m_taaFirstFrame = true;
                     }
                     ImGui::TextDisabled("Shapes the blend from this key to the next.");
                 }
@@ -443,8 +862,7 @@ void App::drawPanelAnimate()
                     // hunting for it in the timeline.
                     std::string times;
                     for (const auto& k : track->keys)
-                        times += (times.empty() ? "" : " ") +
-                                 (std::to_string(k.t).substr(0, 4));
+                        times += (times.empty() ? "" : " ") + timecode(k.t);
                     ImGui::TextDisabled("%d key(s): %s", int(track->keys.size()),
                                         times.c_str());
                 }
@@ -502,7 +920,6 @@ void App::drawPanelAnimate()
                 // The radius is half of the weight kernel's reach, so it has
                 // to reach the SHADER too, not just the slider's own copy.
                 studioUploadRig();
-                m_taaFirstFrame = true;
                 spdlog::info("studio: bone %s radius -> %.4f", selBone.name, r);
             }
             ImGui::TextDisabled("Radius is the cylindrical influence radius used "

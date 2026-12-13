@@ -8,6 +8,9 @@
 //   teleport X Y Z         move the feet (set-up only)
 //   lookat X Y Z           aim the view at a point
 //   screenshot             what F12 does (VF_SCREENSHOT_DIR)
+//   snaplater N            the same, N frames on (mid-walk pictures)
+//   order ACTION           ask Sophia to do it (expect log lines / wood N)
+//   flag NAME              set a story flag
 //   use                    press the use key
 //   dig N                  N spade strokes
 //   clock HH:MM            set the time of day (expect clock FROM TO)
@@ -28,7 +31,8 @@
 //          noprompt | stuck | nostuck (an item still buried in view) |
 //          resource NAME MIN | nodig | screen NAME |
 //          solid X Y Z | air X Y Z | material X Y Z M |
-//          light X Y Z R | nolight X Y Z R   (a lamp shining within R)
+//          light X Y Z R | nolight X Y Z R   (a lamp shining within R) |
+//          sophia sitting|standing|near M|moved M  (stance, distance, wander)
 #include "app/app.hpp"
 
 #include "app/ui/sun_time.hpp"
@@ -103,6 +107,8 @@ GameKeys App::gameScriptKeys(float dt)
     std::string cmd;
     is >> cmd;
     const glm::vec3 feet = g.player.pos;
+    if (s.snapIn >= 0 && s.snapIn-- == 0)
+        m_screenshotPending = true; // snaplater: whatever is going on now
     bool done = false;
     std::string failure;
 
@@ -149,6 +155,7 @@ GameKeys App::gameScriptKeys(float dt)
         glm::vec3 p(0.f);
         is >> p.x >> p.y >> p.z;
         g.player = {};
+        g.sitting = false; // put somewhere else, he is on his feet
         g.player.pos = p;
         m_camera.pos = g.player.eyePos(g.data.player);
         done = bool(is);
@@ -312,6 +319,27 @@ GameKeys App::gameScriptKeys(float dt)
     } else if (cmd == "newgame") {
         gameNewGame();
         done = true;
+    } else if (cmd == "flag") {
+        // set a story flag (to start a check part-way into the story)
+        std::string name;
+        is >> name;
+        g.state.flags.insert(name);
+        done = !name.empty();
+        if (!done)
+            failure = "flag needs a name";
+    } else if (cmd == "order") {
+        // what she would be asked to do (game.json sophia.actions)
+        std::string id;
+        is >> id;
+        sophiaOrder(id);
+        done = !id.empty();
+        if (!done)
+            failure = "order needs an action id";
+    } else if (cmd == "snaplater") {
+        is >> s.snapIn; // a picture N frames on, taken while later steps run
+        done = bool(is);
+        if (!done)
+            failure = "snaplater needs FRAMES";
     } else if (cmd == "screenshot") {
         // what F12 does: the frame being made now (VF_SCREENSHOT_DIR)
         if (s.tick == 0)
@@ -404,6 +432,43 @@ GameKeys App::gameScriptKeys(float dt)
             ok = g.state.dead();
         } else if (what == "nodig") {
             ok = g.state.resources.empty();
+        } else if (what == "sophia") {
+            // "expect sophia sitting | standing | moved METRES": the character
+            // layer's clip stance and how far she has wandered from her home,
+            // logged in WORLD coordinates so a move is visible in the run log.
+            is >> arg;
+            ok = false;
+            if (m_sophiaMicro >= 0 &&
+                m_sophiaMicro < int(m_microBehaviours.size())) {
+                const auto& b = m_microBehaviours[size_t(m_sophiaMicro)];
+                const glm::vec3 home = b.homeOffset;
+                const glm::vec3 d = b.offset - home;
+                const float wandered = std::sqrt(d.x * d.x + d.z * d.z);
+                if (arg == "sitting")
+                    ok = b.clip && b.clipActive;
+                else if (arg == "standing")
+                    ok = !(b.clip && b.clipActive);
+                else if (arg == "near") { // within METRES of the player
+                    float metres = 0.f;
+                    is >> metres;
+                    const glm::vec3 her = b.toWorld(b.rig.center);
+                    const float apart = glm::distance(glm::vec2(her.x, her.z),
+                                                      glm::vec2(feet.x, feet.z));
+                    ok = bool(is) && apart <= metres;
+                    spdlog::info("game script: sophia is {:.2f} m away", apart);
+                } else if (arg == "moved") {
+                    float metres = 0.f;
+                    is >> metres;
+                    ok = bool(is) && wandered >= metres;
+                }
+                spdlog::info("game script: sophia {} clip \"{}\" at "
+                             "{:.2f} {:.2f} {:.2f}, {:.2f} m from home",
+                             ok ? "OK" : "not met",
+                             b.clip ? b.clip->name : std::string("none"),
+                             double(b.pivot.x + b.offset.x),
+                             double(b.pivot.y + b.offset.y),
+                             double(b.pivot.z + b.offset.z), double(wandered));
+            }
         } else if (what == "solid" || what == "air" || what == "material") {
             glm::vec3 at(0.f);
             int mat = -1;

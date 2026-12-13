@@ -70,11 +70,11 @@ bool PostPass::init(const Context& ctx)
         return false;
     }
 
-    VkDescriptorPoolSize sizes[3] = { { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 },
-                                      { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1 },
-                                      { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1 } };
+    VkDescriptorPoolSize sizes[3] = { { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 * kSlots },
+                                      { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kSlots },
+                                      { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kSlots } };
     VkDescriptorPoolCreateInfo pi { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
-    pi.maxSets = 1;
+    pi.maxSets = kSlots;
     pi.poolSizeCount = 3;
     pi.pPoolSizes = sizes;
     if (vkCreateDescriptorPool(dev, &pi, nullptr, &m_pool) != VK_SUCCESS)
@@ -82,73 +82,87 @@ bool PostPass::init(const Context& ctx)
 
     VkDescriptorSetAllocateInfo ai { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
     ai.descriptorPool = m_pool;
-    ai.descriptorSetCount = 1;
-    ai.pSetLayouts = &m_setLayout;
-    if (vkAllocateDescriptorSets(dev, &ai, &m_set) != VK_SUCCESS)
+    ai.descriptorSetCount = kSlots;
+    const VkDescriptorSetLayout slotLayouts[kSlots] = { m_setLayout, m_setLayout,
+                                                        m_setLayout };
+    ai.pSetLayouts = slotLayouts;
+    if (vkAllocateDescriptorSets(dev, &ai, m_sets) != VK_SUCCESS)
         return false;
+    m_set = m_sets[0];
 
-    m_selection = makeBuffer(ctx, 8 * sizeof(glm::vec4),
-                             VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                             VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
-    if (!m_selection.buf || !m_selection.mapped)
-        return false;
     glm::vec4 init[8] = { m_selFeed, m_hovFeed, m_depthHit, m_depthFar,
                           m_depthNear, m_depthTint, m_boxLo, m_boxHi };
-    memcpy(m_selection.mapped, init, sizeof(init));
-    VkDescriptorBufferInfo selInfo { m_selection.buf, 0, VK_WHOLE_SIZE };
-    VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 3, 0, 1,
-                             VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &selInfo, nullptr };
-    vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
+    for (uint32_t s = 0; s < kSlots; ++s) {
+        m_selection[s] = makeBuffer(ctx, 8 * sizeof(glm::vec4),
+                                    VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                                    VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
+        if (!m_selection[s].buf || !m_selection[s].mapped)
+            return false;
+        memcpy(m_selection[s].mapped, init, sizeof(init));
+        VkDescriptorBufferInfo selInfo { m_selection[s].buf, 0, VK_WHOLE_SIZE };
+        VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr,
+                                 m_sets[s], 3, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                                 nullptr, &selInfo, nullptr };
+        vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
+    }
     return true;
 }
 
 void PostPass::updateDescriptors(VkImageView hdrView, VkImageView gposView, VkImageView outView)
 {
-    if (!m_set || !m_ctx)
+    if (!m_sets[0] || !m_ctx)
         return;
     VkDescriptorImageInfo ii { VK_NULL_HANDLE, hdrView, VK_IMAGE_LAYOUT_GENERAL };
     VkDescriptorImageInfo gi { VK_NULL_HANDLE, gposView, VK_IMAGE_LAYOUT_GENERAL };
     VkDescriptorImageInfo oi { VK_NULL_HANDLE, outView, VK_IMAGE_LAYOUT_GENERAL };
-    VkWriteDescriptorSet w[3] = {};
-    w[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 0, 0, 1,
-             VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ii, nullptr, nullptr };
-    w[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 1, 0, 1,
-             VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &gi, nullptr, nullptr };
-    w[2] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 2, 0, 1,
-             VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &oi, nullptr, nullptr };
-    vkUpdateDescriptorSets(m_ctx->device(), 3, w, 0, nullptr);
-    if (m_expoBuf) {
-        VkDescriptorBufferInfo ei { m_expoBuf, 0, VK_WHOLE_SIZE };
-        VkWriteDescriptorSet ew { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 4,
-                                  0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &ei,
-                                  nullptr };
-        vkUpdateDescriptorSets(m_ctx->device(), 1, &ew, 0, nullptr);
+    for (VkDescriptorSet s : m_sets) {
+        VkWriteDescriptorSet w[3] = {};
+        w[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, s, 0, 0, 1,
+                 VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ii, nullptr, nullptr };
+        w[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, s, 1, 0, 1,
+                 VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &gi, nullptr, nullptr };
+        w[2] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, s, 2, 0, 1,
+                 VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &oi, nullptr, nullptr };
+        vkUpdateDescriptorSets(m_ctx->device(), 3, w, 0, nullptr);
+        if (m_expoBuf) {
+            VkDescriptorBufferInfo ei { m_expoBuf, 0, VK_WHOLE_SIZE };
+            VkWriteDescriptorSet ew { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, s, 4,
+                                      0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &ei,
+                                      nullptr };
+            vkUpdateDescriptorSets(m_ctx->device(), 1, &ew, 0, nullptr);
+        }
     }
 }
 
 void PostPass::setExposureBuffer(VkBuffer buf)
 {
     m_expoBuf = buf;
-    if (buf && m_set && m_ctx) {
-        VkDescriptorBufferInfo ei { buf, 0, VK_WHOLE_SIZE };
-        VkWriteDescriptorSet ew { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 4,
+    if (!buf || !m_sets[0] || !m_ctx)
+        return;
+    VkDescriptorBufferInfo ei { buf, 0, VK_WHOLE_SIZE };
+    for (VkDescriptorSet s : m_sets) {
+        VkWriteDescriptorSet ew { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, s, 4,
                                   0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &ei,
                                   nullptr };
         vkUpdateDescriptorSets(m_ctx->device(), 1, &ew, 0, nullptr);
     }
 }
 
-void PostPass::record(VkCommandBuffer cmd, const RaymarchPush& push,
+void PostPass::record(VkCommandBuffer cmd, const RaymarchPush& push, uint32_t frameSlot,
                       float skyHdrGain, glm::vec2 studioFloor) const
 {
     static_assert(sizeof(PC) == sizeof(RaymarchPush) + 16);
     PC pcData;
     pcData.base = push;
     pcData.skyGain = glm::vec4(skyHdrGain, studioFloor.x, studioFloor.y, 0.f);
-    if (m_selection.mapped) {
+    // This set/buffer was last used kSlots frames ago, and the frame loop has
+    // waited for that frame.
+    m_slot = frameSlot % kSlots;
+    m_set = m_sets[m_slot];
+    if (m_selection[m_slot].mapped) {
         glm::vec4 feeds[8] = { m_selFeed, m_hovFeed, m_depthHit, m_depthFar,
                                m_depthNear, m_depthTint, m_boxLo, m_boxHi };
-        memcpy(m_selection.mapped, feeds, sizeof(feeds));
+        memcpy(m_selection[m_slot].mapped, feeds, sizeof(feeds));
     }
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_layout, 0, 1, &m_set, 0,
@@ -163,8 +177,9 @@ void PostPass::destroy()
     if (!m_ctx)
         return;
     VkDevice dev = m_ctx->device();
-    if (m_selection.buf)
-        destroyBuffer(*m_ctx, m_selection);
+    for (auto& b : m_selection)
+        if (b.buf)
+            destroyBuffer(*m_ctx, b);
     if (m_pool)
         vkDestroyDescriptorPool(dev, m_pool, nullptr);
     if (m_setLayout)

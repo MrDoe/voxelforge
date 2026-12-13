@@ -153,6 +153,8 @@ bool OllamaClient::httpPost(const std::string& path, const std::string& body,
     req << "POST " << fullPath << " HTTP/1.1\r\n";
     req << "Host: " << u.host << ":" << u.port << "\r\n";
     req << "Content-Type: application/json\r\n";
+    if (!m_bearer.empty())
+        req << "Authorization: Bearer " << m_bearer << "\r\n";
     req << "Content-Length: " << body.size() << "\r\n";
     req << "Connection: close\r\n\r\n";
     req << body;
@@ -228,6 +230,39 @@ bool OllamaClient::ping(std::string* outError) const {
     if(httpGet("/v1/models", body, err)) return true;
     if(outError) *outError=err;
     return false;
+}
+
+std::vector<std::string> OllamaClient::listModels(std::string* outError) const {
+    std::vector<std::string> out;
+    std::string body, err;
+    auto scan = [&](const std::string& src, const std::string& key) {
+        const std::string pat = "\"" + key + "\"";
+        size_t pos = 0;
+        while ((pos = src.find(pat, pos)) != std::string::npos) {
+            size_t c = src.find(':', pos);
+            if (c == std::string::npos) break;
+            size_t q = src.find('"', c);
+            if (q == std::string::npos) break;
+            std::string s;
+            for (size_t i = q + 1; i < src.size() && src[i] != '"'; ++i) {
+                if (src[i] == '\\' && i + 1 < src.size()) ++i;
+                s += src[i];
+            }
+            if (!s.empty()) out.push_back(s);
+            pos = q + 1;
+        }
+    };
+    if (httpGet("/v1/models", body, err)) {
+        scan(body, "id");
+        if (!out.empty()) return out;
+    }
+    body.clear();
+    if (httpGet("/api/tags", body, err)) {
+        scan(body, "name");
+        return out;
+    }
+    if (outError) *outError = err;
+    return out;
 }
 
 // very small JSON string extractor helpers (no full parser, just search)

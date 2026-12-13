@@ -157,7 +157,8 @@ add_library(vf_game STATIC src/game/json.cpp
                           src/game/game_data.cpp
                           src/game/player.cpp
                           src/game/game_state.cpp src/game/dig.cpp src/game/settings.cpp
-                          src/game/well.cpp src/game/gamepad.cpp
+                          src/game/well.cpp src/game/gamepad.cpp src/game/sophia_intent.cpp
+                          src/game/walk_path.cpp
                           src/audio/synth.cpp src/audio/clip.cpp
                           src/audio/mixer.cpp src/audio/spatial.cpp
                           src/audio/miniaudio_impl.cpp)
@@ -269,10 +270,10 @@ add_custom_target(vf_heightmap DEPENDS ${VF_HEIGHTMAP_PNG} ${VF_WORLD_LAYERS})
 add_library(vf_rhi STATIC src/rhi/context.cpp src/rhi/resources.cpp src/rhi/swapchain.cpp)
 target_link_libraries(vf_rhi PUBLIC vf_platform vf_vma spdlog::spdlog)
 
-add_library(vf_render STATIC src/render/svo_pass.cpp src/render/taa_pass.cpp src/render/post_pass.cpp src/render/splat_pass.cpp
+add_library(vf_render STATIC src/render/svo_pass.cpp src/render/post_pass.cpp src/render/splat_pass.cpp
     src/render/micro_svo_pass.cpp
     src/render/fur_pass.cpp
-    src/render/ssr_pass.cpp src/render/ssao_pass.cpp src/render/volumetric_fog_pass.cpp
+    src/render/ssr_pass.cpp src/render/ssao_pass.cpp
     src/render/motion_blur_pass.cpp src/render/dof_pass.cpp src/render/exposure_pass.cpp src/render/oit_composite_pass.cpp src/render/environment_pass.cpp
     src/render/texture_atlas.cpp src/render/relight_pass.cpp)
 target_include_directories(vf_render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/external)
@@ -290,7 +291,6 @@ set(VF_SHADER_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/svo_raymarch.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/post.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/exposure.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/oit_composite.comp
-    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/taa_resolve.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/splat.vert
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/splat.frag
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/micro_overlay.comp
@@ -314,7 +314,6 @@ set(VF_SHADER_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/svo_raymarch.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/ssr.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/ssao.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/ssao_apply.comp
-    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/volumetric_fog.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/motion_blur.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/depth_of_field.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/env_map.comp
@@ -385,6 +384,9 @@ add_executable(voxelforge
     src/app/frame/screenshot.cpp
     src/app/frame/profiler.cpp
     src/app/game/game_mode.cpp
+    src/app/game/sophia_ai.cpp
+    src/app/game/sophia_mind.cpp
+    src/app/game/game_chat.cpp
     src/app/game/game_hud.cpp
     src/app/game/game_ui.cpp
     src/app/game/game_script.cpp
@@ -410,7 +412,7 @@ add_executable(vf_tests tests/main.cpp
                         tests/test_game_state.cpp tests/test_game_dig.cpp
                         tests/test_game_pad.cpp
                         tests/test_game_audio.cpp tests/test_game_settings.cpp
-                        tests/test_game_mixer.cpp
+                        tests/test_game_mixer.cpp tests/test_sophia.cpp
                         tests/test_shader_rules.cpp tests/test_sun_sweep.cpp tests/test_grass_cards.cpp
                         tests/test_occluder_bits.cpp tests/test_game_well.cpp)
 target_link_libraries(vf_tests PRIVATE vf_game vf_core vf_doctest)
@@ -433,6 +435,19 @@ set_tests_properties(gpu_selftest PROPERTIES
 add_custom_target(check
     COMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR} --output-on-failure
     DEPENDS vf_tests voxelforge
+    USES_TERMINAL)
+# Per-tier targets: run only what the change touches (docs/testing.md).
+add_custom_target(check-unit
+    COMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR} -R "^unit$" --output-on-failure
+    DEPENDS vf_tests
+    USES_TERMINAL)
+add_custom_target(check-game
+    COMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR} -R "^game$" --output-on-failure
+    DEPENDS voxelforge
+    USES_TERMINAL)
+add_custom_target(check-gpu
+    COMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR} -R "^gpu_selftest$" --output-on-failure
+    DEPENDS voxelforge
     USES_TERMINAL)
 
 # ---- material textures ----------------------------------------------------------

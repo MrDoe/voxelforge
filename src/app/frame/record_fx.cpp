@@ -115,9 +115,8 @@ void App::recordPhotorealism(VkCommandBuffer cmd, const vf::RaymarchPush& push,
     const VkImageView gatherOut =
         (linearHdr && m_fxScratch.view) ? m_fxScratch.view : tgt.view;
 
-    // Order: SSR adds reflections -> SSAO grounds contact areas -> volumetric
-    // fog hazes valleys -> motion blur smears camera movement -> DoF pulls
-    // focus. TAA (interactive) resolves afterwards.
+    // Order: SSR adds reflections -> SSAO grounds contact areas -> motion
+    // blur smears camera movement -> DoF pulls focus.
     // SSR ping-pong is not an optimisation: ssr.comp marches across the screen
     // and samples scene colour at pixels it did not write, so an in-place
     // dispatch is a data race (measured ~1500 px of difference between two
@@ -178,11 +177,6 @@ void App::recordPhotorealism(VkCommandBuffer cmd, const vf::RaymarchPush& push,
         m_ssaoPass.record(cmd, W, H, push,
                           glm::vec4(float(m_ssaoDebug), m_ssaoStrength,
                                     m_ssaoRadius, m_ssaoBlur ? 1.0f : 0.0f));
-    }
-    if (m_volFogEnabled) {
-        barrier();
-        m_volFogPass.updateDescriptors(tgt.view, m_gpos.view, tgt.view);
-        m_volFogPass.record(cmd, W, H, push);
     }
     if (m_motionBlurEnabled) {
         gather([&] {

@@ -1,0 +1,21 @@
+# Her own remarks: read the log for "says of her own accord" (needs llama-swap).
+settle
+wait 0.5
+teleport -1.6 0.6 -26.3
+lookat -1.05 -0.2 -26.8
+wait 30.0
+lookat -1.05 -0.2 -26.8
+wait 0.3
+use
+expect flag done:sophia_talk
+teleport -9.0 0.9 -24.5
+lookat 30.0 2.0 -24.0
+wait 25.0
+wait 25.0
+wait 25.0
+wait 25.0
+wait 25.0
+wait 25.0
+wait 25.0
+wait 25.0
+log

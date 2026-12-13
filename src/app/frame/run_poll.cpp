@@ -31,6 +31,23 @@ void App::pollWorldAndTextures(float dt)
         m_pendingScenerySwitch.clear();
         switchScenery(target);
     }
+    // A micro rotation/move commit armed by the sidebar's Apply button lands
+    // HERE, between frames, for the same reason as the switch above: the
+    // reload destroys GPU buffers, and the button runs mid-recording where
+    // the in-flight frame still references them (2026-12-11 submit failure).
+    // The manifest write already happened at Apply time; this reload turns/
+    // moves the object and resets its preview with the rebuilt world table.
+    if (m_pendingMicroReload)
+    {
+        m_pendingMicroReload = false;
+        loadMicroObjects();
+        m_rotationPreviewPending = false;
+        m_rotating = false;
+        m_rotateHandle = TrackballHandle::None;
+        m_rotateLastMouse = {};
+        m_moving = false;
+        m_moveLastMouse = {};
+    }
     // live world reload: MCP/chat edits and layer toggles land in the
     // layer files; poll for changes and swap the SVO in-place. Reloads are
     // camera-distance-priority and run off the render thread (see
@@ -60,7 +77,6 @@ void App::pollWorldAndTextures(float dt)
             // layer list in step so follow-attached lights resolve against the
             // new micro placement before the light-only refresh below.
             syncWorldLayerList();
-            m_taaFirstFrame = true;
         }
         // A manifest edit may carry UI settings (vf_mcp set_ui/set_sun/
         // set_scenery). Apply between frames; field-level guards keep a GUI

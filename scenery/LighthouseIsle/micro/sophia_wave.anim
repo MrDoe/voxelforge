@@ -1,0 +1,322 @@
+{
+ "format": "vf-anim/1",
+ "name": "wave",
+ "description": "calling him over with a raised hand",
+ "layer": "micro/sophia.glb",
+ "length": 1.6,
+ "fps": 30,
+ "loop": true,
+ "clock": "time",
+ "speed": 1.0,
+ "stride": 0.9,
+ "blendIn": 0.25,
+ "body": [
+  {
+   "t": 0.0,
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "heading": 0,
+   "ease": "smooth"
+  },
+  {
+   "t": 0.4,
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "heading": 0,
+   "ease": "smooth"
+  },
+  {
+   "t": 0.8,
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "heading": 0,
+   "ease": "smooth"
+  },
+  {
+   "t": 1.2,
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "heading": 0,
+   "ease": "smooth"
+  },
+  {
+   "t": 1.6,
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "heading": 0,
+   "ease": "smooth"
+  }
+ ],
+ "tracks": [
+  {
+   "bone": 5,
+   "name": "chest",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      -2,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 0.4,
+     "rot": [
+      -2,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 0.8,
+     "rot": [
+      -2,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.2,
+     "rot": [
+      -2,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.6,
+     "rot": [
+      -2,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 7,
+   "name": "head",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      -3,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 0.4,
+     "rot": [
+      -3,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 0.8,
+     "rot": [
+      -3,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.2,
+     "rot": [
+      -3,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.6,
+     "rot": [
+      -3,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 10,
+   "name": "upperarm_l",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      -16,
+      0,
+      -138
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 0.4,
+     "rot": [
+      -16,
+      0,
+      -146
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 0.8,
+     "rot": [
+      -16,
+      0,
+      -138
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.2,
+     "rot": [
+      -16,
+      0,
+      -146
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.6,
+     "rot": [
+      -16,
+      0,
+      -138
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 11,
+   "name": "forearm_l",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      -12,
+      0,
+      -20
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 0.4,
+     "rot": [
+      -12,
+      0,
+      18
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 0.8,
+     "rot": [
+      -12,
+      0,
+      -26
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.2,
+     "rot": [
+      -12,
+      0,
+      18
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.6,
+     "rot": [
+      -12,
+      0,
+      -20
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 12,
+   "name": "upperarm_r",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      0,
+      0,
+      -12
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 0.4,
+     "rot": [
+      0,
+      0,
+      -12
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 0.8,
+     "rot": [
+      0,
+      0,
+      -12
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.2,
+     "rot": [
+      0,
+      0,
+      -12
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.6,
+     "rot": [
+      0,
+      0,
+      -12
+     ],
+     "ease": "smooth"
+    }
+   ]
+  }
+ ]
+}

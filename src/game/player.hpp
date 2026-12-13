@@ -12,6 +12,8 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace vf::game {
@@ -87,5 +89,47 @@ struct Player {
     bool unstick(const vf::voxel::SolidTest& solid, const PlayerParams& p,
                  float maxRise = 12.f);
 };
+
+// The first-person kiss staging, as pure pose math (the binding in
+// app/game/game_mode.cpp owns the timer and recomputes `face` every frame):
+// ease from the player's view to just in front of her face, hold with a
+// breath of sway, ease back to exactly the starting view. `u` is the elapsed
+// fraction of the whole shot; yaw/pitch follow core/camera's convention
+// (forward = (cos p · cos y, sin p, cos p · sin y)).
+struct KissShot {
+    glm::vec3 pos { 0.f };
+    float yaw = 0.f, pitch = 0.f;
+};
+
+inline KissShot kissShotPose(float u, const glm::vec3& fromPos, float fromYaw, float fromPitch,
+                             const glm::vec3& face)
+{
+    u = std::clamp(u, 0.f, 1.f);
+    const auto smoother = [](float x) {
+        x = std::clamp(x, 0.f, 1.f);
+        return x * x * x * (x * (x * 6.f - 15.f) + 10.f);
+    };
+    const float blend = smoother(u / 0.30f) * (1.f - smoother((u - 0.70f) / 0.30f));
+    // The end pose: 0.55 m in front of her face, on the side the player
+    // approached from, at her eye height. (0.38 m put the camera inside her
+    // hair volume on the reference-model close-up: a dark fill, no face.)
+    glm::vec3 toEnd = fromPos - face;
+    toEnd.y = 0.f;
+    toEnd = glm::length(toEnd) > 1e-4f ? glm::normalize(toEnd) : glm::vec3(0.f, 0.f, 1.f);
+    const glm::vec3 endPos = face + toEnd * 0.55f + glm::vec3(0.f, 0.03f, 0.f);
+    const glm::vec3 d = face - endPos;
+    const float endYaw = std::atan2(d.z, d.x);
+    const float len = glm::length(d);
+    const float endPitch = len > 1e-6f ? std::asin(std::clamp(d.y / len, -1.f, 1.f)) : 0.f;
+    KissShot s;
+    s.pos = glm::mix(fromPos, endPos, blend);
+    s.yaw = fromYaw + std::remainder(endYaw - fromYaw, 6.28318531f) * blend;
+    s.pitch = fromPitch + (endPitch - fromPitch) * blend;
+    // A breath of sway while held close (never while travelling).
+    const float hold = std::sin(3.14159265f * std::clamp((u - 0.30f) / 0.40f, 0.f, 1.f));
+    s.pos.y += 0.004f * std::sin(u * 25.f) * hold;
+    s.yaw += 0.004f * std::sin(u * 19.f + 1.3f) * hold;
+    return s;
+}
 
 } // namespace vf::game

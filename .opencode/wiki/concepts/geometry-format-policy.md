@@ -441,3 +441,6 @@ read everywhere else.
 - `assets/models/alpaca_mesh.stl` (18,046 binary tris, 0.90 MB, Z-up, 54,138
   verts) is the canonical actor base from 2026-10-28. The `.skin` shrank from
   2.0 MB to 423 KB with 0 unowned vertices.
+
+Deriving a mesh from a micro voxel field (the non-destructive actor
+migration): [[concepts/micro-mesh-derivation]].

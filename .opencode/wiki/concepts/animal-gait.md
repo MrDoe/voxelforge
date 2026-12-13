@@ -1,8 +1,8 @@
 ---
 title: Animal gait — planted feet, a lateral-sequence walk, turning, grazing, and the embedded recovery
 tags: [micro-voxel, animation, gait, behaviour, collision, turning, grazing]
-sourceRefs: [src/voxel/micro_behaviour.cpp, src/voxel/micro_behaviour.hpp, src/app/world/micro_objects.cpp, src/app/world/collision.cpp, src/app/frame/run_startup.cpp, tests/test_micro.cpp]
-lastReviewed: 2026-12-08
+sourceRefs: [src/voxel/micro_behaviour.cpp, src/voxel/micro_behaviour.hpp, src/app/world/micro_objects.cpp, src/app/world/collision.cpp, src/app/frame/run_startup.cpp, tests/test_micro.cpp, scenery/LighthouseIsle/micro/sophia_stand.anim]
+lastReviewed: 2026-12-12
 ---
 
 # Animal gait — planted feet, a lateral-sequence walk, turning, grazing, and the embedded recovery
@@ -128,6 +128,28 @@ always down; 0.35 steps/s per leg at 0.18 m/s (was 0.73 on curves).
   for 9-14 s; the animal walks over at 1.6 x speed, stops at 1.5 m and
   watches, then is bored for 30-50 s. Running at it still frightens it.
 - Fleeing is 5 x speed at a trot (diagonal pairs, 48 % duty, strides 1.6 x).
+
+## A conversation hold, and one-shot clips that end
+
+A *talking* character must not wander off mid-sentence, and a seated one must
+still turn to the speaker. `MicroBehaviour::converse(to)` refreshes `talkLeft`;
+while it lasts `update()` holds the Graze stance (standing still, zero step)
+and turns the WHOLE body toward the speaker through the rate-limited heading
+target. The hold deliberately bypasses `notice()`'s curious/command/clip
+guards: in clip mode the clip still owns the bones, but the locomotion yaw is
+ours, so a seated actor facets the player instead of ignoring them. The game
+binding (`App::updateMicroBehaviours`) feeds it only for the manifest layer
+named "sophia" while a dialogue plays (a voice line sounding OR an authored
+message on screen) and the player is within 8 m; it expires on its own.
+
+A TIME-clocked clip with `loop: false` is a one-shot motion primitive: when
+`clipTime` reaches its length, `update()` ends it (`startClip(nullptr)`) and
+hands the stance back to the gait in the Walk state. The shipped instance is
+`sophia_stand.anim` — the sit keys reversed over 1.1 s. The default (first,
+looping) clip is not restarted after a release: `clipReleased` is carried
+across micro reloads in-process, and the game's persistent `stood:<file>`
+flag (written by a `stage: "stand"` effect) keeps a saved game on her feet
+across processes. Looping clips are byte-identical to before.
 
 ## Turning is a step, a bank and a head lead
 

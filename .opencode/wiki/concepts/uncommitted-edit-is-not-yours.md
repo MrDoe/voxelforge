@@ -2,9 +2,9 @@
 title: "A leading ` M` is not yours to restore"
 tags: [git, attribution, assets, data-loss, world.json, hazard]
 sourceRefs:
-  - assets/world.json
+  - scenery/LakesideHamlet/world.json
   - AGENTS.md
-lastReviewed: 2026-10-08
+lastReviewed: 2026-12-12
 ---
 
 # A leading ` M` is not yours to restore
@@ -19,6 +19,13 @@ The overlay file is gitignored so its damage is invisible in `git status`
 ([[concepts/overlay-silent-write-trap]]). This page is the complementary
 hazard: a **tracked** file shows as ` M`, and it is equally not yours to
 overwrite, revert, `git checkout`, or `git stash`.
+
+> **Path note (2026-11-19):** `assets/world.json` in the incidents below moved
+> to `scenery/<name>/world.json` (shipped default
+> `scenery/LakesideHamlet/world.json`) when world content moved out of
+> `assets/`. The incidents predate the move; the rule is path-independent —
+> it applies to any tracked file that arrives ` M`, in `scenery/`, `src/`, or
+> anywhere else.
 
 ## What happened (2026-10-06) — final
 

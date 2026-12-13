@@ -57,8 +57,7 @@ splat mode). Everything after the world pass is shared.
 | 2. Micro objects | separate fine-grained voxel worlds (or raster meshes), traced into the same G-buffer | `micro_svo_pass` |
 | 3. Fur and grass cards | translucent hair and blade cards, composited over the scene | `fur_pass` |
 | 4. Exposure and post | optional auto exposure; bloom, AgX tone map, selection and brush outlines | `exposure_pass`, `post_pass` |
-| 5. Effects (opt-in) | SSR, SSAO, volumetric fog, motion blur, depth of field. By default they run after the tone map; `VF_LINEAR_FX=1` runs them on the linear HDR image before it. | the `*_pass` files |
-| 6. TAA | temporal anti-aliasing, interactive mode only, toggled with `N` | `taa_pass` |
+| 5. Effects (opt-in) | SSR, SSAO, motion blur, depth of field. By default they run after the tone map; `VF_LINEAR_FX=1` runs them on the linear HDR image before it. | the `*_pass` files |
 
 Lighting inputs:
 
@@ -340,7 +339,7 @@ the tangent, and the vertex shader orthonormalizes it against the normal
 
 **GPU** (`src/render/splat_pass.{hpp,cpp}`, `shaders/splat.{vert,frag}`):
 dynamic rendering into the same `m_hdr`/`m_gpos`/`m_gnorm` targets (plus a
-`D24_UNORM_S8_UINT` depth image), so post/TAA/`--shot` work unchanged.
+`D24_UNORM_S8_UINT` depth image), so post/`--shot` work unchanged.
 Five pipelines sharing one layout (surfel SSBO + `uHeight` + `uObjVol` +
 16 B params UBO):
 1. sky fullscreen triangle (no depth) → `skyColor` + hitType 0;
@@ -422,30 +421,22 @@ terrain/water dark blue),
 `VF_EDGE_SHRINK` (hard-edge parent reduction, launch default 0.45, above 0.25
 corners only; GUI
 **Rendering → Sharp-edge fit**) / `VF_EDGE_FILL=0` (disable derived crease
-bridges), `VF_VOLFOG` / `VF_MOTIONBLUR` / `VF_DOF` (headless overrides for the J/K/L toggles),
+bridges), `VF_MOTIONBLUR` / `VF_DOF` (headless overrides for the K/L toggles),
 `VF_SSAO_STRENGTH` (0..1, default 0.6), `VF_SSAO_RADIUS` (far-band world
 radius in metres, default 0.8; the near crease band is 0.35x that),
 `VF_SSAO_BLUR=0` (skip the cross-bilateral denoise), `VF_SSAO_DEBUG`
 (1 = raw AO view, pre-filter, sky/water read 0; 2 = G-buffer normal view).
 
-## Photorealism chain (G/H/J/K/L, `App::recordPhotorealism`)
+## Photorealism chain (G/H/K/L, `App::recordPhotorealism`)
 
 In-place LDR chain on `m_offscreen` after the post pass, shared verbatim by
-the headless and interactive frame paths (interactive runs it before TAA so
-TAA resolves the effected image):
+the headless and interactive frame paths:
 
 **Defaults**: SSR (bit 5) + SSAO (bit 6) + detail normals (bit 7) are ON by
 default (`m_renderFlags = 255`). Measured cost on the hero view: 6.92 → 7.57 ms
 at 720p, 9.99 → 11.33 ms at 1080p; `visual_check` keeps >15x headroom on the
-black-in-silhouette gate (0.15-0.32 % vs 5 %). Volumetric fog (J), motion
-blur (K) and DoF (L) stay opt-in. The fog was rewritten 2026-09-19: it now
-marches only to the G-buffer hit distance (the old version marched a fixed
-16 m from the camera regardless of the surface and darkened ~42 % of hero
-pixels below luma 20), uses the correct forward-scatter sign with a
-Henyey-Greenstein Mie lobe, bounded Beer-Lambert extinction and a
-sky-ambient term that makes it aerial perspective. `tests/fog_check.py` pins
-all of that; keep J off by default until the gate is green on your scene.
-`VF_RENDER_FLAGS` overrides the whole mask.
+black-in-silhouette gate (0.15-0.32 % vs 5 %). Motion blur (K) and DoF (L)
+stay opt-in. `VF_RENDER_FLAGS` overrides the whole mask.
 
 1. SSR (`ssr.comp`, G / bit 5): depth-aware G-buffer march with a proper
    camera projection, fresnel blend, water boosted (min 0.10 reflection).
@@ -474,15 +465,8 @@ all of that; keep J off by default until the gate is green on your scene.
    `base * (1 - strength*ao)`. Normals come from the `m_gnorm` G-buffer
    (finite-difference fallback if a backend ever stops writing it). Cost:
    ~1.2 ms at 720p / ~2.5 ms at 1080p on the hero view (two dispatches).
-3. Volumetric fog (`volumetric_fog.comp`, J): Rayleigh+Mie in-scatter
-   integrated along the view ray, terminated by the `m_gpos` hit distance
-   (sky pixels march a fixed 140 m). Exponential density falloff from the
-   water table × world-locked fbm patchiness, bounded Beer-Lambert
-   extinction, sky-ambient scatter + forward Mie sun lobe. Self-contained:
-   it needs no sky model, heightfield or object volume, so it keeps its
-   3-binding layout (scene/gpos/out). Gate: `tests/fog_check.py`.
-4. Motion blur (`motion_blur.comp`, K): velocity from reprojecting `uGPos`
-   with the previous frame's camera (`m_prevCam`, same source TAA uses);
+3. Motion blur (`motion_blur.comp`, K): velocity from reprojecting `uGPos`
+   with the previous frame's camera (`m_prevCam`);
    a still camera is a clean no-op. Extra push constants carry the prev
    camera (`MotionBlurPass::PC`, 208 B total). **`m_prevCam` is CPU state,
    not a shader input, and it must be seeded and advanced on BOTH frame
@@ -492,9 +476,8 @@ all of that; keep J off by default until the gate is green on your scene.
    world origin looking down +Z) makes every pixel reproject hundreds of
    pixels away, which reads as a full-frame smear on a completely still scene
    - that is what "motion blur is broken" was, and it was only ever visible
-   headlessly (or interactively with TAA off, which is now the default). See
-   `.opencode/wiki/concepts/motion-blur-prevcam.md`.
-5. DoF (`depth_of_field.comp`, L): CoC from G-buffer distance around
+   headlessly. See `.opencode/wiki/concepts/motion-blur-prevcam.md`.
+4. DoF (`depth_of_field.comp`, L): CoC from G-buffer distance around
    `m_dofFocusDist` (10 m) / `m_dofFocalLength` (50); sky stays sharp.
    Focus params ride trailing push constants (`DepthOfFieldPass::PC`).
 
@@ -509,18 +492,6 @@ pipelines have **three colour attachments** — `createPipelines`, the three
 Per-frame scratch/target images are transitioned UNDEFINED -> GENERAL at
 frame start (contents discarded); `m_gnorm` and `m_ssaoAo` follow the same
 rule as `m_hdr`/`m_gpos`.
-
-## TAA resolve (`taa_resolve.comp`)
-
-AABB-clamped neighborhood history blend, reprojected with the `uGPos`
-world-position G-buffer plus the previous frame's camera (both backends
-write `gpos`, so TAA works unchanged under splats). Base history blend
-factor 0.92 after the first frame; disabled entirely in headless modes so
-shots are deterministic. Shadow-border hardening: absolute AABB floor
-(~3 LDR codes, dark shadows quantize coarsely) + motion-adaptive clamp
-relaxation in uniform neighbourhoods (a moving shadow border would
-otherwise reject history every frame = flicker) + velocity-driven blend
-reduction and screen-edge fade to bound ghosting.
 
 ## Selection highlight
 
@@ -958,8 +929,8 @@ as a cylinder. The cards are stored after the grass cards in the same buffer.
   and composited as before. Without tree cards the pass is unchanged.
 - Where a tree card covers a pixel, `fur_composite.comp` writes the card's
   position to the G-buffer with **hit type 3**. This keeps the sky gain,
-  screen-space occlusion, fog and TAA from treating the pixel as whatever
-  stands behind the leaf. SSAO and SSR leave hit type 3 alone.
+  screen-space occlusion and fog from treating the pixel as whatever stands
+  behind the leaf. SSAO and SSR leave hit type 3 alone.
 - Voxels with texture slot 57 (`kShadowOnlyTex`, `surfelize.hpp`) get no
   surfels but still cast shadows. The SVO mode does draw them.
 

@@ -56,6 +56,24 @@ VoxelField plateauField()
     return f;
 }
 
+// A terrain plateau over lattice [x0,x1) x [z0,z1) with per-column top from
+// `top(x, z)` (lattice coords), for LOD ring fixtures.
+template <typename F>
+VoxelField terrainField(int x0, int x1, int z0, int z1, F&& top)
+{
+    std::vector<int16_t> colTop(kLatN * kLatN, -1);
+    std::vector<uint8_t> colMat(kLatN * kLatN, 0);
+    for (int z = z0; z < z1; ++z)
+        for (int x = x0; x < x1; ++x) {
+            colTop[size_t(z) * kLatN + size_t(x)] = int16_t(top(x, z));
+            colMat[size_t(z) * kLatN + size_t(x)] = 0;
+        }
+    VoxelField f;
+    std::vector<VoxelRecord> recs;
+    f.build(recs, colTop, colMat, {}, {});
+    return f;
+}
+
 // ---- small object shapes, buildable by both surfel paths -------------------
 // Cells are chunk-local (0..7: one brick) in chunk (8,8,8).
 using Cells = std::set<std::tuple<int, int, int>>;
@@ -199,6 +217,66 @@ TEST_CASE("surfelize flat plateau: top normals ~+Y")
     // all 25 top-face cells face up-ish (9 interior straight up, 16 edge
     // cells diagonal); the freestanding sides face sideways/down
     CHECK(upCount == 25);
+}
+
+TEST_CASE("surfelize LOD: flat plateaus merge with uncapped radii, steps do not merge")
+{
+    // 64x64-column plateaus (interior 4x4/8x8 blocks fully inside), lattice
+    // [480,544)^2. Flat: top 600 everywhere. Stepped: top 600 for x<512,
+    // 604 after (a 4-cell riser the 4x4 blocks straddle).
+    auto lodParams = [](bool flatGate) {
+        SurfelParams p;
+        p.lodRings = true;
+        p.lodFlat = flatGate;
+        p.lodRing3 = true;
+        return p;
+    };
+    auto maxRadius = [](const SurfelSet& s, const std::vector<uint32_t>& range) {
+        float m = 0.f;
+        if (range.size() < 2)
+            return m;
+        for (size_t i = range.front(); i < range.back(); ++i)
+            m = std::max(m, s.surfels[i].pos_rU.w);
+        return m;
+    };
+    auto minRadius = [](const SurfelSet& s, const std::vector<uint32_t>& range) {
+        float m = 1e9f;
+        if (range.size() < 2)
+            return m;
+        for (size_t i = range.front(); i < range.back(); ++i)
+            m = std::min(m, s.surfels[i].pos_rU.w);
+        return m;
+    };
+
+    const VoxelField flat =
+        terrainField(480, 544, 480, 544, [](int, int) { return 600; });
+    REQUIRE(flat.valid());
+    const SurfelSet flatGated = buildSurfels(flat, lodParams(true));
+    const SurfelSet flatLegacy = buildSurfels(flat, lodParams(false));
+    REQUIRE(flatGated.lod3Count > 0);
+    // lod3 (8x8) on a flat plane: covering radius ~0.64-0.81 m — the flat
+    // gate's uncapped radius exceeds the legacy 0.5 m cap.
+    CHECK(maxRadius(flatGated, flatGated.lod3Range) > 0.55f);
+    CHECK(maxRadius(flatLegacy, flatLegacy.lod3Range) <= 0.5f);
+    // lod2 floor: merged disks respect 1.4*s*0.72 = 0.40 m at s = 0.4 m.
+    CHECK(maxRadius(flatGated, flatGated.lod2Range) >= 0.40f);
+    // lod3 still thins overall vs the base run (boundary blocks that fail the
+    // gate emit members, so lod3Count can exceed lod2Count on a small plateau
+    // — the coarser gate fails on more of the perimeter).
+    CHECK(flatGated.lod3Count < flatGated.chunkRange.back());
+
+    const VoxelField step = terrainField(
+        480, 544, 480, 544, [](int x, int) { return x < 512 ? 600 : 604; });
+    REQUIRE(step.valid());
+    const SurfelSet stepGated = buildSurfels(step, lodParams(true));
+    const SurfelSet stepLegacy = buildSurfels(step, lodParams(false));
+    // The gate refuses the riser blocks: their members ride unmerged inside
+    // the ring, so the gated lod2 run is LARGER than the legacy merged one.
+    CHECK(stepGated.lod2Count > stepLegacy.lod2Count);
+    // Discriminator: legacy lod2 disks are all merged (r >= coverBase 0.30);
+    // gated fallback members keep base radii (~0.14).
+    CHECK(minRadius(stepLegacy, stepLegacy.lod2Range) >= 0.29f);
+    CHECK(minRadius(stepGated, stepGated.lod2Range) < 0.2f);
 }
 
 TEST_CASE("surfelize: a one-voxel-thick stick is exactly its voxel faces")

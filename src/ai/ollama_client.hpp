@@ -58,10 +58,21 @@ public:
 
     // Quick health check: GET /api/tags or POST /api/show
     bool ping(std::string* outError = nullptr) const;
+    // Model ids from GET /v1/models (OpenAI-compatible) or /api/tags (Ollama).
+    std::vector<std::string> listModels(std::string* outError = nullptr) const;
+
+    // Raw JSON POST (e.g. llama-swap's /v1/systemone decision endpoint).
+    void setBearer(std::string t) { m_bearer = std::move(t); }
+    bool postJson(const std::string& path, const std::string& body,
+                  std::string& outResponseBody, std::string& outError) const
+    {
+        return httpPost(path, body, outResponseBody, outError);
+    }
 
 private:
     std::string m_baseUrl;
     std::string m_model;
+    std::string m_bearer; // Authorization: Bearer <token> when set (llama-swap)
     int m_timeoutMs;
     // endpoint that last worked ("/api/chat" for Ollama,
     // "/v1/chat/completions" for llama.cpp / OpenAI-compatible servers);

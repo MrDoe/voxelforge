@@ -61,7 +61,7 @@ struct alignas(16) FurWorldRow {
     float bones[4];
     FurBoneRow bone[vf::voxel::kMicroMaxInfluences];
 };
-static_assert(sizeof(FurWorldRow) == 1792, "std140 slot size");
+static_assert(sizeof(FurWorldRow) == 3328, "std140 slot size");
 
 }  // namespace
 
@@ -1042,6 +1042,9 @@ void FurPass::setLights(const vf::voxel::LightUBO& lights)
                                  VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
     if (!m_lightsBuf.buf || !m_lightsBuf.mapped)
         return;
+    // The mapped lights buffer is read by an in-flight frame; drain the queue
+    // before rewriting it (lights change on reload/edit, never per frame).
+    vkQueueWaitIdle(m_ctx->graphicsQueue());
     memcpy(m_lightsBuf.mapped, &lights, sizeof(lights));
     vf::voxel::lampShadows().upload(static_cast<uint8_t*>(m_lightsBuf.mapped) + sizeof(lights),
                                     lights.posRadius, lights.count, m_shadowSeen);

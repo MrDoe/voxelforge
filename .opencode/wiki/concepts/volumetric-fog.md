@@ -5,7 +5,13 @@ sourceRefs: [shaders/volumetric_fog.comp, src/render/volumetric_fog_pass.cpp, sr
 lastReviewed: 2026-09-19
 ---
 
-# Volumetric fog (J)
+> **Removed 2026-12-09** (user decision): the pass, its shader, the J toggle,
+> `VF_VOLFOG`, the `volFog` ui/game settings and the game "Mist" row are gone.
+> The underwater fog is unaffected — it is analytic (`underwaterFog()` in
+> `shaders/common_base.glsl`), never part of this pass. The rest of this page
+> is the historical record of the rewrite below.
+
+# Volumetric fog (J) — historical
 
 Low-altitude Rayleigh + Mie in-scatter along the view ray. Toggle **J** /
 `VF_VOLFOG`; **off by default**. It composites on the post-tonemap LDR

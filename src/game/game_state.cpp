@@ -300,14 +300,15 @@ InteractResult GameState::interact(const GameData& d, const std::string& id,
     const InteractDef* it = d.interactable(id);
     if (!it)
         return InteractResult::Unknown;
-    if (has("done:" + id))
+    if (!it->repeat && has("done:" + id))
         return InteractResult::AlreadyDone;
     for (const std::string& need : it->needs)
         if (!has(need))
             return InteractResult::Missing;
     if (it->dusk && !isDusk(d.clock))
         return InteractResult::TooEarly;
-    flags.insert("done:" + id);
+    if (!it->repeat)
+        flags.insert("done:" + id);
     apply(it->effects);
     out.insert(out.end(), it->effects.begin(), it->effects.end());
     return InteractResult::Done;

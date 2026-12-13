@@ -148,6 +148,11 @@ struct WorldLayer {
     // A glTF layer's coat: the NAME of the model's material that grows fur
     // cards, in that surface's own colour. Empty = no fur.
     std::string fur;
+    // WEATHERING for a glTF layer (shipwreck grime): 0 = as authored, 1 =
+    // soaked and sand-caked. Darkens the albedo and drops the roughness
+    // everywhere (wet), plus a matte dirt band low on upward faces (sand
+    // contact). Applied at upload, so the file on disk stays clean.
+    float weathered = 0.f;
 };
 
 bool loadManifest(const std::string& path, std::vector<WorldLayer>& out);
@@ -307,7 +312,7 @@ struct UiSettings {
     static constexpr float kUiAbsent = -1e30f;
     float renderFlags = kUiAbsent;   // int bitmask
     std::string backend;             // "splats" | "svo"
-    float taa = kUiAbsent, volFog = kUiAbsent, motionBlur = kUiAbsent;
+    float motionBlur = kUiAbsent;
     float dof = kUiAbsent, linearFx = kUiAbsent, autoExposure = kUiAbsent;
     float exposure = kUiAbsent, tonemapLook = kUiAbsent;
     float skyHdrGain = kUiAbsent; // background-hit HDR multiplier (post pass)

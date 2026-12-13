@@ -358,6 +358,94 @@ void App::drawGameHud()
                      IM_COL32(244, 236, 220, int(255 * fade)), m.text, wrap);
             y += h + 8.f * u;
         }
+
+        // ---- live conversation with Sophia --------------------------------
+        static bool chatWasOpen = false;
+        if (g.chatting) {
+            std::string replySnap, failSnap;
+            int stateSnap = 0;
+            {
+                std::lock_guard<std::mutex> lk(g.chatMtx);
+                replySnap = g.chatReply;
+                failSnap = g.chatFail;
+                stateSnap = g.chatState;
+            }
+            const float pw = std::min(screen.x * 0.62f, 680.f * u);
+            const float fs2 = fs * 0.96f;
+            struct ChatLine { std::string who, text; };
+            std::vector<ChatLine> show;
+            const size_t from = g.chatLog.size() > 5 ? g.chatLog.size() - 5 : 0;
+            for (size_t i = from; i < g.chatLog.size(); ++i)
+                show.push_back({ g.chatLog[i].first, g.chatLog[i].second });
+            float contentH = 62.f * u;
+            for (const auto& l : show) {
+                const ImVec2 t =
+                    ui::measure(body, fs2, l.who + ": " + l.text, pw - 28.f * u);
+                contentH += t.y + 5.f * u;
+            }
+            if (stateSnap == 1 || stateSnap == 2 || !failSnap.empty())
+                contentH += 20.f * u;
+            const float ph = contentH + 46.f * u;
+            const ImVec2 a(screen.x * 0.5f - pw * 0.5f, screen.y - ph - 14.f * u);
+            // The input field needs a REAL window: this HUD otherwise draws
+            // only to the foreground list, and a widget submitted with no
+            // current window never receives keyboard focus (typing did
+            // nothing). The plate goes on the window's draw list so it
+            // stays under the field; the transcript texts keep the fg list.
+            ImGui::SetNextWindowPos(a, ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(pw, ph), ImGuiCond_Always);
+            const bool chatWin = ImGui::Begin(
+                "##chatwin", nullptr,
+                ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                    ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings |
+                    ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
+                    ImGuiWindowFlags_NoScrollWithMouse);
+            if (chatWin) {
+                ui::panel(ImGui::GetWindowDrawList(), a,
+                          ImVec2(a.x + pw, a.y + ph), u, ui::Surface::Plate);
+            }
+            ui::text(dl, body, fs, ImVec2(a.x + 14.f * u, a.y + 8.f * u), ui::kGold,
+                     "Talk with Sophia");
+            float cy = a.y + 32.f * u;
+            for (const auto& l : show) {
+                const std::string line = l.who + ": " + l.text;
+                const ImVec2 t = ui::measure(body, fs2, line, pw - 28.f * u);
+                ui::text(dl, body, fs2, ImVec2(a.x + 14.f * u, cy),
+                         l.who == "You" ? ui::kDim
+                                        : IM_COL32(244, 236, 220, 255),
+                         line, pw - 28.f * u);
+                cy += t.y + 5.f * u;
+            }
+            if (stateSnap == 1)
+                ui::text(dl, body, fs2, ImVec2(a.x + 14.f * u, cy), ui::kDim,
+                         "Sophia is thinking...");
+            else if (stateSnap == 2)
+                ui::text(dl, body, fs2, ImVec2(a.x + 14.f * u, cy), ui::kDim,
+                         "Sophia is about to speak...");
+            if (!failSnap.empty())
+                ui::text(dl, body, fs2, ImVec2(a.x + 14.f * u, cy),
+                         IM_COL32(255, 150, 130, 255), failSnap);
+            static char chatBuf[512] = "";
+            const bool chatFresh = !chatWasOpen;
+            chatWasOpen = true;
+            if (chatWin) {
+                ImGui::SetCursorScreenPos(ImVec2(a.x + 14.f * u, a.y + ph - 40.f * u));
+                ImGui::SetNextItemWidth(pw - 28.f * u);
+                if (chatFresh)
+                    ImGui::SetKeyboardFocusHere(0);
+                if (ImGui::InputText("##chatsay", chatBuf, sizeof(chatBuf),
+                                     ImGuiInputTextFlags_EnterReturnsTrue)) {
+                    gameChatSend(std::string(chatBuf));
+                    chatBuf[0] = '\0';
+                }
+            }
+            ImGui::End();
+            ui::text(dl, body, fs * 0.8f,
+                     ImVec2(a.x + 14.f * u, a.y + ph - 15.f * u), ui::kDim,
+                     "Enter to send · Esc to stop");
+        } else {
+            chatWasOpen = false;
+        }
         return;
     }
 
@@ -891,8 +979,8 @@ void App::drawGameOptions()
                      Row { "shadows", "Shadows" }, Row { "ao", "Ambient occlusion" },
                      Row { "ssao", "Contact shading" }, Row { "reflections", "Reflections" },
                      Row { "detail", "Surface detail" }, Row { "grass", "Grass and leaves" },
-                     Row { "grassShadows", "Grass shadows" }, Row { "taa", "Smooth edges (TAA)" },
-                     Row { "fog", "Mist" }, Row { "motionBlur", "Motion blur" },
+                     Row { "grassShadows", "Grass shadows" },
+                     Row { "motionBlur", "Motion blur" },
                      Row { "depthOfField", "Depth of field" },
                      Row { "animalFur", "Animal fur" } }) {
                 ImGui::TableNextColumn();
@@ -1006,6 +1094,98 @@ void App::drawGameOptions()
         check({ "spatialAudio", "3D audio (headphones)" });
         ImGui::TextWrapped("Places sounds all around you. Switch it off for "
                            "loudspeakers.");
+        ImGui::Spacing();
+        ImGui::EndTabItem();
+    }
+    if (ImGui::BeginTabItem("Chat", nullptr,
+                            g.showPage == "chat" ? ImGuiTabItemFlags_SetSelected : 0)) {
+        // Sophia's live-chat LLM: llama.cpp (OpenAI-compatible endpoint) or
+        // the local OpenCode service, with the model list fetched from the
+        // chosen provider (synchronous localhost HTTP, cached per key).
+        static std::vector<std::string> llmModels;
+        static std::string llmModelsKey, llmModelsErr;
+        const bool useOpencode = g.settings.llmProvider == "opencode";
+        ImGui::TextUnformatted("Provider");
+        ImGui::SetNextItemWidth(-1.f);
+        if (ImGui::BeginCombo("##llm-provider",
+                              useOpencode ? "OpenCode"
+                                          : "llama.cpp (OpenAI-compatible)")) {
+            if (ImGui::Selectable("llama.cpp (OpenAI-compatible)", !useOpencode)) {
+                g.settings.llmProvider = "openai";
+                vf::game::saveSettings(g.settingsFile, g.settings);
+                g.audio.play("click");
+            }
+            if (ImGui::Selectable("OpenCode", useOpencode)) {
+                g.settings.llmProvider = "opencode";
+                vf::game::saveSettings(g.settingsFile, g.settings);
+                g.audio.play("click");
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::BeginDisabled(useOpencode);
+        ImGui::TextUnformatted("Endpoint");
+        ImGui::SetNextItemWidth(-1.f);
+        char urlbuf[256];
+        std::snprintf(urlbuf, sizeof(urlbuf), "%s", g.settings.llmUrl.c_str());
+        if (ImGui::InputText("##llm-url", urlbuf, sizeof(urlbuf),
+                             ImGuiInputTextFlags_EnterReturnsTrue) ||
+            ImGui::IsItemDeactivatedAfterEdit()) {
+            if (g.settings.llmUrl != urlbuf) {
+                g.settings.llmUrl = urlbuf;
+                vf::game::saveSettings(g.settingsFile, g.settings);
+            }
+        }
+        ImGui::EndDisabled();
+        const std::string listKey = g.settings.llmProvider + "|" + g.settings.llmUrl;
+        auto fetchModels = [&]() {
+            llmModels.clear();
+            llmModelsErr.clear();
+            std::string err;
+            if (g.settings.llmProvider == "opencode") {
+                vf::ai::OpenCodeClient oc([](const vf::ai::OpenCodeEvent&) {});
+                if (oc.connect(&err)) {
+                    for (const auto& m : oc.listModels(
+                             std::filesystem::current_path().string(), &err))
+                        llmModels.push_back(m.providerID + "/" + m.id);
+                }
+                oc.stop();
+            } else {
+                vf::ai::OllamaClient client(g.settings.llmUrl, g.settings.llmModel, 5000);
+                llmModels = client.listModels(&err);
+            }
+            if (llmModels.empty())
+                llmModelsErr = err;
+            llmModelsKey = listKey;
+        };
+        if (llmModelsKey != listKey)
+            fetchModels();
+        ImGui::TextUnformatted("Model");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Refresh"))
+            fetchModels();
+        ImGui::SetNextItemWidth(-1.f);
+        if (ImGui::BeginCombo("##llm-model",
+                              g.settings.llmModel.empty() ? "(none)"
+                                                          : g.settings.llmModel.c_str())) {
+            if (llmModels.empty())
+                ImGui::TextDisabled("%s",
+                                    llmModelsErr.empty()
+                                        ? "(no models — is the server running?)"
+                                        : ("unavailable: " + llmModelsErr).c_str());
+            for (const std::string& m : llmModels) {
+                if (ImGui::Selectable(m.c_str(), m == g.settings.llmModel)) {
+                    g.settings.llmModel = m;
+                    vf::game::saveSettings(g.settingsFile, g.settings);
+                    g.audio.play("click");
+                }
+                if (m == g.settings.llmModel)
+                    ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::TextWrapped("Applies to Sophia's live chat. For llama.cpp the "
+                           "VF_LLM_URL / VF_LLM_MODEL environment variables "
+                           "override these values when set.");
         ImGui::Spacing();
         ImGui::EndTabItem();
     }

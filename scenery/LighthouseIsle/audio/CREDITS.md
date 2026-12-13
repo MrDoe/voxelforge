@@ -36,3 +36,8 @@ the project owner's paid account:
 Synthesised with [CosyVoice 3](https://github.com/FunAudioLLM/CosyVoice) from
 short reference clips supplied by the project owner (player: "Jax"; the
 keeper's cassette: "Mara"). The reference clips are not part of the repository.
+Sophia, the other survivor (`sophia_hello` … `sophia_kiss_loop`), is cloned
+from the "Clio" reference — deliberately not "Mara", so her living voice is
+never confused with the keeper's cassette. The intro line was re-spoken with
+"Jax" when she was added to the story. Her model is the Renderpeople free
+animated person "Sophia" (idling take), re-posed and textured at 2048².

@@ -90,7 +90,10 @@ void MicroBehaviour::reset(glm::vec3 pos, float seedIn)
     scanAge = 1e9f;
     escapeValid = false;
     turnLean = 0.f;
+    slopePitch = slopeRoll = slopePitchTarget = slopeRollTarget = 0.f;
     yawVel = 0.f;
+    pivoting = false;
+    setOff = 1.f;
     yawTotal = 0.f;
     watching = false;
     watchBlend = 0.f;
@@ -98,6 +101,9 @@ void MicroBehaviour::reset(glm::vec3 pos, float seedIn)
     approaching = false;
     interestLeft = 0.f;
     boredLeft = 0.f;
+    talkLeft = 0.f;
+    talkTo = glm::vec2(0.f);
+    clipReleased = false;
     legMotion = 0.f;
     grazeShuffle = 0.f;
     trot = 0.f;
@@ -351,6 +357,18 @@ void MicroBehaviour::notice(glm::vec2 to, bool running)
     }
 }
 
+void MicroBehaviour::converse(glm::vec2 to, float seconds)
+{
+    // A conversation hold, refreshed by the game while a dialogue plays. It
+    // deliberately bypasses the `curious`/command/clip guards in notice():
+    // a seated actor turns to the person talking to it, and a wandering one
+    // stops where it is instead of strolling out of the conversation.
+    if (glm::length(to) < 1e-4f)
+        return;
+    talkTo = to;
+    talkLeft = std::max(talkLeft, seconds);
+}
+
 void MicroBehaviour::flockWith(const FlockView& v)
 {
     flockView = v;
@@ -388,6 +406,12 @@ void MicroBehaviour::update(float dt)
         clip->length > 0.f)
         clipTime = wrapClipTime(clipTime + dt * clipSpeed, clip->length,
                                 clip->loop);
+    // A ONE-SHOT clip (the stand-up) ENDS at its length. `clipMode` was
+    // captured above, so the pose the clip yields this frame is still used
+    // and the hand-over happens at the end of update().
+    const bool clipFinishes =
+        clipMode && clipPlaying && clip->clock == ClipClock::Time &&
+        !clip->loop && clip->length > 0.f && clipTime >= clip->length - 1e-4f;
 
     // FROZEN: skip locomotion, heading wander and the state machine. The
     // clip clock above still advances (the studio owns the phase), so the
@@ -506,6 +530,26 @@ void MicroBehaviour::update(float dt)
             stateT = 0.f;
         }
     }
+
+    // A CONVERSATION: while it lasts the object stands still and turns to
+    // the speaker. It runs after the state machine and after notice() (the
+    // App calls that first this frame), so it wins over both, and it applies
+    // in clip mode too - a seated actor turns where it sits instead of
+    // ignoring the person talking to it.
+    const bool talking = talkLeft > 0.f;
+    if (talking) {
+        talkLeft = std::max(0.f, talkLeft - dt);
+        watching = true;
+        approaching = false;
+        watchYaw = std::atan2(talkTo.x, talkTo.y);
+        if (!clipMode && state != State::Graze) {
+            state = State::Graze;
+            stateT = 0.f;
+        }
+        headingTarget = watchYaw;
+        hasHeadingTarget =
+            std::abs(std::remainder(watchYaw - heading, 6.28318531f)) > 0.1f;
+    }
     watchBlend += std::clamp((watching && fleeLeft <= 0.f ? 1.f : 0.f) - watchBlend,
                              -1.2f * dt, 1.2f * dt);
 
@@ -556,8 +600,14 @@ void MicroBehaviour::update(float dt)
     // slows into its end. A sheep turns about 60 degrees a second, not 115 as
     // the old fixed rate said, and a small crab twice as fast.
     const float hurry = fleeLeft > 0.f ? 2.5f : 1.f; // startled: quicker in everything
-    const float maxTurn = (rigid ? 2.6f : 1.05f) * hurry;  // rad/s
-    const float turnAccel = (rigid ? 10.f : 3.2f) * hurry; // rad/s^2
+    // Two legs turn far quicker than four: a person faces about in a second
+    // and a half, a sheep takes its time.
+    // (only a turn towards something: idle weaving stays unhurried, or the
+    // planted feet slide)
+    const bool upright = !rigid && rig.legCount == 2;
+    const bool brisk = upright && hasHeadingTarget;
+    const float maxTurn = (rigid ? 2.6f : brisk ? 2.3f : 1.05f) * hurry;  // rad/s
+    const float turnAccel = (rigid ? 10.f : brisk ? 6.f : 3.2f) * hurry; // rad/s^2
     float remaining = 0.f; // the angle left to a target, signed
     float wantRate = 0.f;
     if (hasHeadingTarget) {
@@ -565,6 +615,10 @@ void MicroBehaviour::update(float dt)
         while (remaining > 3.14159265f) remaining -= 6.28318531f;
         while (remaining < -3.14159265f) remaining += 6.28318531f;
         wantRate = glm::clamp(remaining * 2.2f, -maxTurn, maxTurn);
+        if (upright) // quick through the middle, settling softly without overshoot
+            wantRate = std::copysign(std::min({ maxTurn, 5.f * std::abs(remaining),
+                                                std::sqrt(9.f * std::abs(remaining)) }),
+                                     remaining);
     } else {
         // The wander bends the path in curves of a few metres (the rate is
         // the speed over the radius): 0.45 rad/s at a sheep's 0.18 m/s was a
@@ -620,10 +674,18 @@ void MicroBehaviour::update(float dt)
     // it all but pivots on the spot (with its feet stepping, see below). A
     // gentle wander curve costs only a little speed.
     float moveFrac = 1.f;
-    if (hasHeadingTarget)
+    if (hasHeadingTarget && upright) // a person walks on through a bend
+        moveFrac = 1.f - 0.9f * smoothstep01((std::abs(remaining) - 0.5f) / 1.1f);
+    else if (hasHeadingTarget)
         moveFrac = 1.f - 0.92f * smoothstep01((std::abs(remaining) - 0.2f) / 0.8f);
     else
         moveFrac = 1.f - 0.5f * std::min(1.f, std::abs(yawVel) / 0.6f);
+    // What lies behind is not walked to in an arc: stop, step round, set off.
+    const float toGo = upright && hasHeadingTarget ? std::abs(remaining) : 0.f;
+    pivoting = upright && (pivoting ? toGo > 0.3f : toGo > 1.3f);
+    setOff = pivoting ? 0.f : std::min(1.f, setOff + 4.f * dt);
+    if (upright)
+        moveFrac *= setOff;
     // A body banks into a corner it is walking through, not into a turn on the spot.
     const float leanTarget =
         glm::clamp(-turnRate * 0.12f * std::max(moveFrac, 0.25f), -0.12f, 0.12f);
@@ -685,7 +747,12 @@ void MicroBehaviour::update(float dt)
         if (way > 0.f) {
             const float walkShare = travelled / way;
             const float strideEff = glm::mix(0.35f * stride, strideNow(), walkShare);
-            gait += way / std::max(0.05f, strideEff) * 6.28318531f;
+            float cycles = way / std::max(0.05f, strideEff);
+            // a person coming round steps often enough to keep their feet
+            // under them, however little ground the turn itself covers
+            if (upright)
+                cycles = std::max(cycles, std::abs(yawDelta) / 1.3f);
+            gait += cycles * 6.28318531f;
         }
     }
     clockIdle += std::clamp((gait - gaitBefore > 1e-4f ? 0.f : 1.f) - clockIdle, -8.f * dt, 3.f * dt);
@@ -696,6 +763,16 @@ void MicroBehaviour::update(float dt)
     // top of it through renderRot()/renderOffset().
     if (clipMode) {
         rot = axisRotation(glm::vec3(0, 1, 0), heading);
+        if (clipFinishes) {
+            // The motion primitive is over: the gait owns the stance again.
+            // A stand-up hands over into a WALK (it was a sit animation that
+            // kept her in the Graze stance, and a fresh graze timer would
+            // park her where she got up).
+            startClip(nullptr);
+            clipReleased = true;
+            state = State::Walk;
+            stateT = 0.f;
+        }
         return;
     }
 
@@ -712,13 +789,23 @@ void MicroBehaviour::update(float dt)
     // declared, so the initializer read an uninitialised value (gcc's
     // -Wmaybe-uninitialized said so) and the gait roll was garbage instead of
     // the configured peak. Same for `bob`.
+    // The slope tilt eases toward the App's targets (the terrain gradient
+    // under the stance, recomputed every frame there): a step limit instead
+    // of a snap, so walking over a texel step tilts the body over a few
+    // frames rather than jerking it. Zero targets (a pinned pose, a unit
+    // test, the studio) keep the body level, exactly as before.
+    {
+        const float step = 1.5f * dt;
+        slopePitch += std::clamp(slopePitchTarget - slopePitch, -step, step);
+        slopeRoll += std::clamp(slopeRollTarget - slopeRoll, -step, step);
+    }
     const float sway = walking ? std::sin(gait) * this->sway : 0.f;
     const float bob = walking ? std::sin(gait * 2.f) * this->bob : 0.f;
-    const float pitch = graze * grazePitch;
+    const float pitch = graze * grazePitch + slopePitch;
 
     const glm::mat3 yaw = axisRotation(glm::vec3(0, 1, 0), heading + (sideways ? 1.5707963f : 0.f));
     const glm::mat3 roll =
-        axisRotation(glm::vec3(0, 0, 1), sway + turnLean);
+        axisRotation(glm::vec3(0, 0, 1), sway + turnLean + slopeRoll);
     const glm::mat3 tilt = axisRotation(glm::vec3(1, 0, 0), pitch);
     rot = yaw * roll * tilt;
     // The bob is COSMETIC: it lives in its own field, never in `offset.y`.
@@ -747,6 +834,7 @@ void MicroBehaviour::pinPose(glm::vec3 offsetIn, float headingDeg,
     // A pinned pose must be exactly reproducible: no bank, no recovery step.
     turnLean = 0.f;
     turnStep = 0.f;
+    slopePitch = slopeRoll = slopePitchTarget = slopeRollTarget = 0.f;
     trot = 0.f;
     // a pinned pose steps as far as its graze blend lets it (see animateBones),
     // on the analytic stride: it has no history to lock its feet to
@@ -757,6 +845,15 @@ void MicroBehaviour::pinPose(glm::vec3 offsetIn, float headingDeg,
     // The same yaw the walk applies; the sway/bob are gait-driven and are
     // deliberately left out - a pinned pose must be exactly reproducible.
     rot = axisRotation(glm::vec3(0, 1, 0), heading);
+    // A clip clock pinned past a one-shot clip's end is a finished clip:
+    // release it so the pinned gait poses (the frozen update path never
+    // reaches the natural hand-over at the end of update()).
+    if (clip && clipActive && clip->clock == ClipClock::Time && !clip->loop &&
+        clipTime >= clip->length - 1e-4f) {
+        startClip(nullptr);
+        clipReleased = true;
+        state = State::Walk;
+    }
     animateBones();
     gaitBob = -walkDrop * dropFactor(); // the stride's own sink, so the feet are on the ground
     footDrop = 0.f;
@@ -852,7 +949,11 @@ void MicroBehaviour::animateBones()
     // How far down the animal is leaning (0 = standing, 1 = fully bowed).
     // `grazeBlend()` is the ONE implementation, shared with update(), so the
     // neck and the state timer cannot disagree; a pinned pose overrides it.
-    const float grazeBlend = this->grazeBlend();
+    // A biped does not graze: its "graze" beat is standing and looking about,
+    // so the bow shrinks to a slight bend (the head still dips to look at
+    // what is at its feet). The state machine in update() keeps the shared
+    // grazeBlend() timings - only the posed bend is scaled, here.
+    const float grazeBlend = this->grazeBlend() * (rig.legCount == 2 ? 0.12f : 1.f);
     // The head/neck chain's TOTAL tip angle. The links share it, so the neck
     // curves; see the Neck/Head case below.
     // A grazing sheep does not hold its nose to the ground like a statue: it tugs at
@@ -895,7 +996,10 @@ void MicroBehaviour::animateBones()
     };
     const auto legBeat = [&](const MicroBone& hip) {
         LegBeat r;
-        r.front = glm::dot(hip.a, fwd) > glm::dot(rig.center, fwd);
+        // A biped has no front/hind: both hips sit over the centre, and one
+        // classifying by a centimetre of stance would put the beats a quarter
+        // cycle apart - both feet in the air for a ninth of every stride.
+        r.front = rig.legCount != 2 && glm::dot(hip.a, fwd) > glm::dot(rig.center, fwd);
         const bool leftSide = glm::dot(hip.a - rig.center, side) >= 0.f;
         // WHEN in the cycle each hoof lands. A beat is taken FROM the clock:
         // added to it, the order ran backwards, left hind then RIGHT front.
@@ -903,11 +1007,53 @@ void MicroBehaviour::animateBones()
         // the front right's trot beat is 1, not 0 (the same instant), so that
         // easing into a trot moves it a quarter cycle and not three quarters
         const float trotBeat = r.front ? (leftSide ? 0.5f : 1.f) : (leftSide ? 0.f : 0.5f);
-        r.duty = glm::mix(kWalkDuty, 0.48f, trot);
+        // Human walk duty ~0.62: always a foot down, brief double support,
+        // no flight phase (the quadruped 0.64 was close but biped-specific).
+        r.duty = glm::mix(rig.legCount == 2 ? 0.62f : kWalkDuty, 0.48f, trot);
         r.u = gaitPhase / 6.28318531f - glm::mix(walkBeat, trotBeat, trot);
         r.u -= std::floor(r.u);
         return r;
     };
+    // Biped arm swing: each arm counterswings against the OPPOSITE leg.
+    // The sweeps are precomputed with the same beat math the Leg case uses,
+    // keyed by the legBeat leftSide classification so arms pair by side.
+    float armSweepSide[2] = { 0.f, 0.f };
+    float armForeSweepSide[2] = { 0.f, 0.f };
+    float legSweepByIndex[2] = { 0.f, 0.f };
+    if (rig.legCount == 2) {
+        for (size_t li = 0; li < rig.bones.size(); ++li) {
+            const MicroBone& lb = rig.bones[li];
+            if (lb.role != BoneRole::Leg)
+                continue;
+            const LegBeat beat = legBeat(lb);
+            // The WHOLE leg (thigh + shin) sets the sweep amplitude: the
+            // thigh alone overstates it ~2x, which over-swung the arms
+            // and flapped the old foot compensation.
+            float legLen = glm::length(lb.b - lb.a);
+            if (lowerOf[li] >= 0)
+                legLen += glm::length(rig.bones[size_t(lowerOf[li])].b -
+                                      rig.bones[size_t(lowerOf[li])].a);
+            legLen = std::max(0.05f, legLen);
+            const float amp =
+                glm::clamp(0.5f * strideNow() * beat.duty / legLen, 0.10f, 0.55f);
+            auto sweepAt = [&](float u) {
+                if (u < beat.duty)
+                    return -1.f + 2.f * (u / beat.duty);
+                const float s = (u - beat.duty) / (1.f - beat.duty);
+                return 1.f - 2.f * smoothstep01(s);
+            };
+            const float sweep = sweepAt(beat.u);
+            const bool ls = glm::dot(lb.a - rig.center, side) >= 0.f;
+            armSweepSide[ls ? 1 : 0] = sweep * amp;
+            if (lb.legIndex >= 0 && lb.legIndex < 2)
+                legSweepByIndex[lb.legIndex] = sweep * amp;
+            // Lagged copy for the forearm: the elbow trails the shoulder by
+            // ~0.6 rad of gait phase instead of moving as one rigid piece.
+            float u2 = beat.u - 0.0955f;
+            u2 -= std::floor(u2);
+            armForeSweepSide[ls ? 1 : 0] = sweepAt(u2) * amp;
+        }
+    }
     for (size_t i = 0; i < n; ++i) {
         const MicroBone& b = rig.bones[i];
         float angle = 0.f;
@@ -952,6 +1098,11 @@ void MicroBehaviour::animateBones()
             // the animal would no longer stand on four feet. The head reaches
             // down through the neck instead.
             angle = grazeBlend * 0.15f;
+            // A biped carries a slight constant forward lean while walking
+            // (~1deg here, on top of the model's own rest lean); more reads
+            // as bending over the stride (user call, 2026-12-12).
+            if (rig.legCount == 2)
+                angle += 0.015f * stepping;
             axis = side;
             break;
         }
@@ -964,6 +1115,30 @@ void MicroBehaviour::animateBones()
             // where the animal is going - shared across the links like the
             // pitch, so the neck curves rather than kinking.
             angle = headTotal / float(std::max(1, neckLinks));
+            // A biped carries its head a touch forward of vertical so the
+            // gaze sits slightly down against the torso lean (net of the
+            // two pitches, the head stays near level, chin just down).
+            if (rig.legCount == 2)
+                angle += 0.02f / float(std::max(1, neckLinks));
+            // Eye contact: while talked to, pitch the chain toward the
+            // speaker's eyes (yaw already comes from the heading hold).
+            if (hasLook && talkLeft > 0.f) {
+                const MicroBone* hb = nullptr;
+                for (const MicroBone& bb : rig.bones)
+                    if (bb.role == BoneRole::Head) {
+                        hb = &bb;
+                        break;
+                    }
+                if (hb) {
+                    const glm::vec3 hw = toWorld(hb->a) + glm::vec3(0.f, 0.14f, 0.f);
+                    const glm::vec3 dd = lookEye - hw;
+                    const float hd =
+                        std::max(0.05f, glm::length(glm::vec2(dd.x, dd.z)));
+                    const float want =
+                        std::clamp(-std::atan2(dd.y, hd), -0.35f, 0.40f);
+                    angle += want / float(std::max(1, neckLinks));
+                }
+            }
             axis = side;
             isNeckHead = true;
             break;
@@ -973,6 +1148,57 @@ void MicroBehaviour::animateBones()
                 ? smoothstep01(std::sin(wander * 1.3f + seed * 2.f) * 6.f - 5.f) : 0.f;
             angle = 0.22f * std::sin(gaitPhase + 1.1f) + 0.45f * std::sin(wander * 12.f) * flick;
             axis = up;
+            break;
+        }
+        case BoneRole::Arm: {
+            // Biped arm swing (GLB rigs only; quadrupeds have no Arm bones):
+            // the upper arm counterswings against the opposite leg, the
+            // forearm adds a small constant bend that lags the swing.
+            if (rig.legCount == 2) {
+                const bool ls = glm::dot(b.a - rig.center, side) >= 0.f;
+                const float opp = armSweepSide[ls ? 0 : 1];
+                const float foreOpp = armForeSweepSide[ls ? 0 : 1];
+                const bool fore = b.parent >= 0 &&
+                                  rig.bones[size_t(b.parent)].role == BoneRole::Arm;
+                // Elbow flexion is NEGATIVE in this axis (positive rotates
+                // the forearm BACKWARD): a soft ~17deg bend that deepens
+                // as the arm swings forward and eases as it swings back.
+                // The old +0.22 base bent the elbow backwards.
+                angle = fore ? (-0.30f * (0.35f + 0.65f * stepping) +
+                                0.35f * foreOpp * stepping)
+                             : opp * 0.60f * stepping;
+                axis = side;
+            }
+            break;
+        }
+        case BoneRole::Foot: {
+            // Ankle through the stride: flat sole in stance (counter the
+            // shin pitch: its leg's sweep plus a nominal knee bend), toe
+            // clearance in swing. A rigid shin-foot reads as toe-dragging.
+            // A biped is posed AFTER legIK below, from the IK-solved shin
+            // pitch (the sweep approximation alone landed heel- or
+            // toe-only): this case is then only a placeholder.
+            if (rig.legCount == 2)
+                break;
+            if (b.legIndex >= 0 && b.legIndex < 2 && stepping > 0.f) {
+                const MicroBone* legBone = nullptr;
+                for (const MicroBone& lb : rig.bones)
+                    if (lb.role == BoneRole::Leg && lb.legIndex == b.legIndex)
+                        legBone = &lb;
+                float u = 0.f, duty = 0.5f;
+                if (legBone) {
+                    const LegBeat beat = legBeat(*legBone);
+                    u = beat.u;
+                    duty = beat.duty;
+                }
+                if (u < duty) {
+                    angle = -(legSweepByIndex[b.legIndex] + 0.10f) * stepping;
+                } else {
+                    const float s = (u - duty) / std::max(1e-4f, 1.f - duty);
+                    angle = (0.45f * std::sin(s * 3.14159265f) - 0.08f) * stepping;
+                }
+            }
+            axis = side;
             break;
         }
         default:
@@ -992,6 +1218,87 @@ void MicroBehaviour::animateBones()
         const LegBeat r = legBeat(hip);
         return glm::vec3(r.u, r.duty, r.front ? 1.f : 0.f);
     });
+    if (rig.legCount == 2) {
+        // BIPED ANKLE + KNEE, posed from the IK solution (not the sweep
+        // approximation, which landed heel- or toe-only): the foot's local
+        // angle is the desired ABSOLUTE pitch change minus the shin
+        // absolute pitch legIK just solved, so a flat stance stays flat
+        // whatever the thigh/knee did. Positive angle about `side` =
+        // toe DOWN (plantarflexion).
+        const auto planarAngle = [&](const glm::mat3& R) {
+            const glm::vec3 Ru = R * up;
+            return std::atan2(glm::dot(glm::cross(up, Ru), side), glm::dot(up, Ru));
+        };
+        const auto composedRot = [&](int idx) {
+            int chain[16];
+            int cn = 0;
+            for (int k = idx; k >= 0 && cn < 16; k = rig.bones[size_t(k)].parent)
+                chain[cn++] = k;
+            glm::mat3 R(1.f);
+            for (int ci = cn - 1; ci >= 0; --ci)
+                R = R * localRot[size_t(chain[ci])];
+            return R;
+        };
+        const auto pitchAt = [](const float* xs, const float* ys, int cnt, float x) {
+            if (x <= xs[0])
+                return ys[0];
+            for (int k = 1; k < cnt; ++k) {
+                if (x <= xs[k]) {
+                    float t = (x - xs[k - 1]) / (xs[k] - xs[k - 1]);
+                    t = t * t * (3.f - 2.f * t);
+                    return ys[k - 1] + (ys[k] - ys[k - 1]) * t;
+                }
+            }
+            return ys[cnt - 1];
+        };
+        // Desired absolute pitch change from the rest (flat-foot) pose:
+        // stance = flat through mid-stance, heel rise in the last third
+        // to a plantarflexed toe-off; swing = dorsiflexed (toe up) for
+        // clearance, settling flat at the next contact. The magnitudes
+        // are changes from REST, and the rest toe already points ~35deg
+        // below horizontal (toe joint 9cm below the ankle), so a +0.62
+        // toe-off change would drive the toe decimetres into the floor
+        // at the ankle height the fiction-point IK gives: measured toe
+        // joint dig was 6.5cm at +0.32. Toe-off peaks at +0.20 here, with
+        // the ankle raised by the heel-rise target lift in legIK.
+        static const float kStanceX[] = { 0.f, 0.12f, 0.50f, 0.75f, 0.90f, 1.f };
+        static const float kStanceP[] = { -0.08f, 0.f, 0.f, 0.04f, 0.12f, 0.20f };
+        static const float kSwingX[] = { 0.f, 0.12f, 0.35f, 0.70f, 1.f };
+        static const float kSwingP[] = { 0.20f, -0.10f, -0.35f, -0.28f, -0.08f };
+        for (size_t i = 0; i < n; ++i) {
+            const MicroBone& b = rig.bones[i];
+            if (b.role == BoneRole::Knee) {
+                // Half the shin bend, as clips do, so the back of the knee
+                // blends thigh -> helper -> shin instead of pinching.
+                int shin = -1;
+                for (size_t k = 0; k < n; ++k)
+                    if (rig.bones[k].role == BoneRole::LowerLeg &&
+                        rig.bones[k].legIndex == b.legIndex)
+                        shin = int(k);
+                if (shin >= 0)
+                    localRot[i] = axisRotation(
+                        side, 0.5f * planarAngle(localRot[size_t(shin)]));
+            } else if (b.role == BoneRole::Foot && b.parent >= 0) {
+                int legBone = -1;
+                for (size_t k = 0; k < n; ++k)
+                    if (rig.bones[k].role == BoneRole::Leg &&
+                        rig.bones[k].legIndex == b.legIndex)
+                        legBone = int(k);
+                float desired = 0.f;
+                if (legBone >= 0) {
+                    const LegBeat lb = legBeat(rig.bones[size_t(legBone)]);
+                    desired = lb.u < lb.duty
+                        ? pitchAt(kStanceX, kStanceP, 6, lb.u / lb.duty)
+                        : pitchAt(kSwingX, kSwingP, 5,
+                                  (lb.u - lb.duty) / std::max(1e-4f, 1.f - lb.duty));
+                }
+                const float shinPitch = planarAngle(composedRot(b.parent));
+                const float local = glm::clamp(desired * stepping - shinPitch,
+                                               -1.1f, 1.1f);
+                localRot[i] = axisRotation(side, local);
+            }
+        }
+    }
     composeBones(localRot);
 }
 
@@ -1009,7 +1316,7 @@ void MicroBehaviour::legIK(std::vector<glm::mat3>& localRot, const std::vector<i
     float dropNeed = 0.f, armSum = 0.f;
     int legCount = 0;
     const float sNow = strideNow();
-    const float duty = glm::mix(kWalkDuty, 0.48f, trot);
+    const float duty = glm::mix(rig.legCount == 2 ? 0.62f : kWalkDuty, 0.48f, trot);
     // The spine is the root: the legs hang off it, so their targets are put
     // into its frame (a grazing bow then does not lift the hind feet).
     const glm::mat3 spineR = localRot.empty() ? glm::mat3(1.f) : localRot[0];
@@ -1031,6 +1338,29 @@ void MicroBehaviour::legIK(std::vector<glm::mat3>& localRot, const std::vector<i
     walkDrop = dropNeed;
     footArm = armSum / float(legCount);
     const float drop = walkDrop * dropFactor();
+
+    // The world height of the rest plane under ONE hoof at (wx, wz): flat
+    // (F.y + offset.y), or — when the App fed terrain — that hoof's own ground
+    // corrected by the body's height error at the PIVOT (the rest plane's
+    // height there minus the terrain under it). The correction is one number
+    // for the whole body and vanishes as the clamp settles, so a settled
+    // walker plants its hooves exactly on the surface; while the clamp is
+    // still descending from an authored height it keeps the leg geometry it
+    // had on the flat instead of over-extending toward a ground it has not
+    // reached yet. (Anchoring the correction at each hoof's REST spot drifts
+    // mid-stance — the rest spot walks away from the planted spot — which
+    // lifted planted hooves off a slope by the slope's drop over the stance.)
+    const auto groundY = [&](const glm::vec3& restTip, float wx, float wz) {
+        const float flat = restTip.y + offset.y;
+        if (!groundAt)
+            return flat;
+        const float gHere = groundAt(wx, wz);
+        const float gPivot = groundAt(pivot.x + offset.x, pivot.z + offset.z);
+        if (!std::isfinite(gHere) || !std::isfinite(gPivot) || gHere <= -1e8f ||
+            gPivot <= -1e8f)
+            return flat;
+        return gHere + (flat - gPivot);
+    };
 
     // How far each foot's neutral spot moved since the last frame; their mean
     // is what the gait clock counts (update()), so a foot that travels further
@@ -1103,7 +1433,14 @@ void MicroBehaviour::legIK(std::vector<glm::mat3>& localRot, const std::vector<i
             // the hip's height over the ground the rest hoof stands on (a bowed
             // spine lifts the hind hips a little)
             const float height = glm::dot(H - F, up);
-            for (const glm::vec3& p : { now, F - dirL * half }) {
+            // A biped's sink is phase-shaped (dropFactor): only the planted
+            // foot's CURRENT reach needs drop here; the future
+            // end-of-stance sample would pin the sink at full walkDrop
+            // all cycle and erase the pelvis bob.
+            const glm::vec3 ends[2] = { now, F - dirL * half };
+            const int nEnds = rig.legCount == 2 ? 1 : 2;
+            for (int ei = 0; ei < nEnds; ++ei) {
+                const glm::vec3& p = ends[ei];
                 glm::vec3 o = p - H;
                 o -= up * glm::dot(o, up);
                 const float hz = glm::length(o);
@@ -1122,7 +1459,11 @@ void MicroBehaviour::legIK(std::vector<glm::mat3>& localRot, const std::vector<i
         const MicroBone& lb = rig.bones[j];
         const glm::vec3 beat = beatOf(ub);
         const float u = beat.x;
-        const bool front = beat.z > 0.5f;
+        // A biped's knee bends FORWARD like a front leg's, not backward
+        // like a hind leg's hock: the beat's front flag is false for a
+        // biped (it only times the beats), so the knee direction needs
+        // this override or the swing knee folds the wrong way.
+        const bool front = beat.z > 0.5f || rig.legCount == 2;
         const glm::vec3 H = ub.a, K = ub.b, F = lb.b;
         const float L1 = std::max(1e-3f, glm::length(K - H));
         const float L2 = std::max(1e-3f, glm::length(F - K));
@@ -1136,7 +1477,7 @@ void MicroBehaviour::legIK(std::vector<glm::mat3>& localRot, const std::vector<i
         // reach behind the hip. Pinned (no history) it is the analytic stride.
         const float cyc = footLock && f.valid ? f.cycle : sNow;
         const float half = 0.5f * duty * cyc;
-        const float liftH = (0.16f + 0.06f * trot) * (L1 + L2) * stepping;
+        const float liftH = ((rig.legCount == 2 ? 0.055f : 0.16f) + 0.06f * trot) * (L1 + L2) * stepping;
         const bool stance = u < duty;
         const float sw = stance ? 0.f : (u - duty) / (1.f - duty);
 
@@ -1164,8 +1505,10 @@ void MicroBehaviour::legIK(std::vector<glm::mat3>& localRot, const std::vector<i
                     f.at = homeW + f.dir * (half * (1.f - 2.f * u / duty));
                 }
                 // on the ground in the WORLD: the clamp's height (offset.y) under
-                // the rest hoof, so a rolled or lowered body keeps it there
-                target = toLocal(glm::vec3(f.at.x, F.y + offset.y, f.at.z));
+                // the rest hoof — or this hoof's own terrain when the App fed
+                // groundAt — so a rolled, lowered or slope-tilted body keeps
+                // it there
+                target = toLocal(glm::vec3(f.at.x, groundY(F, f.at.x, f.at.z), f.at.z));
                 // OUT OF REACH. A few millimetres short (the body sinks for it
                 // from the next frame, footDrop): the target is drawn in towards
                 // the hip, so the hoof hovers a hair for a moment and does not
@@ -1201,8 +1544,8 @@ void MicroBehaviour::legIK(std::vector<glm::mat3>& localRot, const std::vector<i
                 // when it has stopped does a raised foot come down at its spot.
                 const float going = 1.f - clockIdle;
                 const glm::vec3 w = glm::mix(homeW, glm::mix(f.liftAt, landW, smoothstep01(sw)), going);
-                const float lift = std::sin(3.14159265f * sw) * (0.16f + 0.06f * trot) * (L1 + L2) * going;
-                target = toLocal(glm::vec3(w.x, F.y + offset.y + lift, w.z));
+                const float lift = std::sin(3.14159265f * sw) * ((rig.legCount == 2 ? 0.055f : 0.16f) + 0.06f * trot) * (L1 + L2) * going;
+                target = toLocal(glm::vec3(w.x, groundY(F, w.x, w.z) + lift, w.z));
                 f.at = w;
             }
             f.stance = stance;
@@ -1229,6 +1572,14 @@ void MicroBehaviour::legIK(std::vector<glm::mat3>& localRot, const std::vector<i
                     f.at = toWorld(target);
                 }
             }
+        }
+        if (rig.legCount == 2 && stance) {
+            // Heel rise: raising the fiction-point target in late stance
+            // lifts the ankle (and folds the pre-swing knee) so the toe
+            // can plantarflex to the ground instead of digging through
+            // it at the ankle height a ground-level target gives.
+            const float xs = u / std::max(1e-4f, duty);
+            target.y += 0.075f * smoothstep01(glm::clamp((xs - 0.62f) / 0.38f, 0.f, 1.f));
         }
         f.target = target;
         const glm::vec3 T = glm::transpose(spineR) * (target - spineJ) + spineJ;
@@ -1284,6 +1635,32 @@ void MicroBehaviour::composeBones(const std::vector<glm::mat3>& localRot)
     // and the offline proof tool cannot diverge: a bone's transform is its
     // parent's composed with its own.
     composeBoneChain(rig, localRot, boneRot, boneXform);
+}
+
+int MicroBehaviour::hoofTips(std::vector<glm::vec3>& restOut,
+                             std::vector<glm::vec3>& posedOut) const
+{
+    restOut.clear();
+    posedOut.clear();
+    const size_t n = rig.bones.size();
+    const bool posed = boneRot.size() == n && boneXform.size() == n;
+    for (size_t k = 0; k < n; ++k) {
+        const MicroBone& b = rig.bones[k];
+        bool tip = b.role == BoneRole::LowerLeg;
+        if (b.role == BoneRole::Leg && !tip) {
+            // a one-piece leg: its tip is the hoof, unless a LowerLeg hangs
+            // off it (that child's tip is the hoof instead)
+            tip = true;
+            for (const MicroBone& o : rig.bones)
+                if (o.role == BoneRole::LowerLeg && o.parent == int(k))
+                    tip = false;
+        }
+        if (!tip)
+            continue;
+        restOut.push_back(b.b);
+        posedOut.push_back(posed ? boneRot[k] * b.b + boneXform[k] : b.b);
+    }
+    return int(restOut.size());
 }
 
 glm::vec3 MicroBehaviour::toWorld(glm::vec3 p) const

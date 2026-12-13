@@ -111,24 +111,37 @@ FrameSync& App::waitFrameSlot()
     const uint32_t f = m_frameIdx % kMaxFramesInFlight;
     FrameSync& fr = m_frames[f];
     vkWaitForFences(m_ctx.device(), 1, &fr.inFlight, VK_TRUE, UINT64_MAX);
-    // ONE frame in flight. The splat pass's depth image, its Hi-Z pyramid and
-    // the GPU cull's compaction/plane/occlusion state are SHARED by every
-    // frame slot (single images, a single descriptor set). With more than one
-    // frame in flight the next prepass clears and rewrites the depth while the
-    // previous submission still EQUAL-tests against it: harmless when the
-    // camera is still (identical depth), but a turn makes the two views differ
-    // and the base pass drops the leading band to the sky - only the micro
-    // pass survives there, because it never reads that depth. Waiting for the
-    // frame submitted immediately before this one serializes the GPU, so no
-    // later frame can overwrite state an earlier one still reads.
-    // Proper fix: per-slot depth / Hi-Z / cull state; this wait then goes.
-    if (m_frameIdx > 0) {
-        FrameSync& prev = m_frames[(m_frameIdx - 1) % kMaxFramesInFlight];
-        vkWaitForFences(m_ctx.device(), 1, &prev.inFlight, VK_TRUE, UINT64_MAX);
-    }
+    // ONE GPU frame in flight, but the CPU records the next one WHILE the GPU
+    // executes this one: the wait for the previous submission moved to
+    // waitPreviousSubmit(), just before vkQueueSubmit. The GPU-side images
+    // (depth, Hi-Z, G-buffer, ...) are still single-buffered and safe because
+    // no two submissions ever execute together; only the HOST-written
+    // per-frame state is ringed (SplatPass sets/buffers, selection UBOs, the
+    // micro/fur tables), since the CPU writes it for frame N+1 while frame N
+    // still reads it.
+    // The tile path (VF_TILE) is out of that scope and stays fully
+    // serialized: its single descriptor set and giant buffers are not
+    // ringed, so the previous submission must be waited BEFORE recording.
+    if (const char* tile = getenv("VF_TILE"); tile && atoi(tile) != 0 &&
+                                                 m_lastSubmitSlot >= 0)
+        vkWaitForFences(m_ctx.device(), 1, &m_frames[m_lastSubmitSlot].inFlight,
+                        VK_TRUE, UINT64_MAX);
     // that slot's submission (3 frames ago) is complete: harvest its marks
     accumulateProf(f, m_frameIdx);
     return fr;
+}
+
+// Called immediately before vkQueueSubmit: the previous submission's reads
+// must be ordered before this one's writes. Waiting here (not in
+// waitFrameSlot) is what lets the CPU record this frame while the GPU is
+// still executing the previous one - frame time becomes max(CPU, GPU)
+// instead of CPU + GPU.
+void App::waitPreviousSubmit()
+{
+    if (m_lastSubmitSlot < 0)
+        return;
+    FrameSync& prev = m_frames[uint32_t(m_lastSubmitSlot)];
+    vkWaitForFences(m_ctx.device(), 1, &prev.inFlight, VK_TRUE, UINT64_MAX);
 }
 
 // Automated mode: zero window-system interaction. Records offscreen, submits,
@@ -209,7 +222,8 @@ int App::recordHeadlessFrame(FrameSync& fr)
                                              : 0.0f);
                 m_splatPass.record(fr.cmd, push,
                                    { m_offscreen.extent.width,
-                                     m_offscreen.extent.height });
+                                     m_offscreen.extent.height },
+                                   uint32_t(m_frameIdx % kMaxFramesInFlight));
                 // --mode 3dgs: accumulate all surfels into the OIT targets with
                 // no depth rejection, then composite into m_hdr. record()
                 // above already filled the G-buffer + depth for the FX chain.
@@ -317,7 +331,7 @@ int App::recordHeadlessFrame(FrameSync& fr)
                                 VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
                                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                                 VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-            m_svoPass.record(fr.cmd, push);
+            m_svoPass.record(fr.cmd, push, uint32_t(m_frameIdx % kMaxFramesInFlight));
             // barrier: HDR/G-buffer written -> read by post pass. FRAGMENT in
             // the dst covers the micro pass's raster half writing these images.
             VkMemoryBarrier2 mb { VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
@@ -386,24 +400,28 @@ int App::recordHeadlessFrame(FrameSync& fr)
                 // then let the tone map spend the gain it derived.
                 if (m_autoExposure)
                     m_expoPass.record(fr.cmd, uint32_t(push.a.z), uint32_t(push.a.w), push);
-                m_postPass.record(fr.cmd, push, m_skyHdrGain);
+                m_postPass.record(fr.cmd, push,
+                                  uint32_t(m_frameIdx % kMaxFramesInFlight), m_skyHdrGain);
             } else {
                 if (m_autoExposure)
                     m_expoPass.record(fr.cmd, uint32_t(push.a.z), uint32_t(push.a.w), push);
-                m_postPass.record(fr.cmd, push, m_skyHdrGain);
+                m_postPass.record(fr.cmd, push,
+                                  uint32_t(m_frameIdx % kMaxFramesInFlight), m_skyHdrGain);
                 profMark(2);
                 // ---- photorealism passes (G/H/J/K/L toggles, shared helper) --
                 recordPhotorealism(fr.cmd, push);
             }
             profMark(3);
-            profMark(4); // no TAA in headless: fx == taa mark, tail = 0
+            profMark(4); // fx done; tail = 0
         }
         profMark(5);
         vkEndCommandBuffer(fr.cmd);
+        waitPreviousSubmit();
         VkSubmitInfo hsi { VK_STRUCTURE_TYPE_SUBMIT_INFO };
         hsi.commandBufferCount = 1;
         hsi.pCommandBuffers = &fr.cmd;
         vkQueueSubmit(m_ctx.graphicsQueue(), 1, &hsi, fr.inFlight);
+        m_lastSubmitSlot = int32_t(m_frameIdx % kMaxFramesInFlight);
         // DIAGNOSTIC (env-gated, default off): drain the queue after every
         // submit so no two frames are ever in flight together. A single-image
         // resource that one frame DESTROYS (a depth CLEAR, a snapshot copy)

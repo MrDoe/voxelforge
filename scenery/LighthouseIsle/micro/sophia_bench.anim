@@ -1,0 +1,813 @@
+{
+ "format": "vf-anim/1",
+ "name": "bench",
+ "description": "sitting on the log at the fire: feet on the ground, hands on the knees",
+ "layer": "micro/sophia.glb",
+ "length": 4.0,
+ "fps": 30,
+ "loop": true,
+ "clock": "time",
+ "speed": 1.0,
+ "stride": 0.9,
+ "blendIn": 0.25,
+ "body": [
+  {
+   "t": 0.0,
+   "offset": [
+    0,
+    -0.681,
+    0
+   ],
+   "heading": 0,
+   "ease": "smooth"
+  },
+  {
+   "t": 1.3,
+   "offset": [
+    0,
+    -0.681,
+    0
+   ],
+   "heading": 0,
+   "ease": "smooth"
+  },
+  {
+   "t": 2.7,
+   "offset": [
+    0,
+    -0.681,
+    0
+   ],
+   "heading": 0,
+   "ease": "smooth"
+  },
+  {
+   "t": 4.0,
+   "offset": [
+    0,
+    -0.681,
+    0
+   ],
+   "heading": 0,
+   "ease": "smooth"
+  }
+ ],
+ "tracks": [
+  {
+   "bone": 2,
+   "name": "thigh_l",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      -108,
+      0,
+      -9
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.3,
+     "rot": [
+      -108,
+      0,
+      -9
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 2.7,
+     "rot": [
+      -108,
+      0,
+      -9
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 4.0,
+     "rot": [
+      -108,
+      0,
+      -9
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 3,
+   "name": "thigh_r",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      -101,
+      0,
+      8
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.3,
+     "rot": [
+      -101,
+      0,
+      8
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 2.7,
+     "rot": [
+      -101,
+      0,
+      8
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 4.0,
+     "rot": [
+      -101,
+      0,
+      8
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 4,
+   "name": "spine",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      -23,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.3,
+     "rot": [
+      -21.4,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 2.7,
+     "rot": [
+      -23,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 4.0,
+     "rot": [
+      -23,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 5,
+   "name": "chest",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      -16,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.3,
+     "rot": [
+      -14.4,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 2.7,
+     "rot": [
+      -16,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 4.0,
+     "rot": [
+      -16,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 6,
+   "name": "neck",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      17,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.3,
+     "rot": [
+      17,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 2.7,
+     "rot": [
+      17,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 4.0,
+     "rot": [
+      17,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 7,
+   "name": "head",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      27,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.3,
+     "rot": [
+      27,
+      4,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 2.7,
+     "rot": [
+      27,
+      -4,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 4.0,
+     "rot": [
+      27,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 8,
+   "name": "shin_l",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      74,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.3,
+     "rot": [
+      74,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 2.7,
+     "rot": [
+      74,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 4.0,
+     "rot": [
+      74,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 16,
+   "name": "shin_l_knee",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      37.0,
+      0.0,
+      0.0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.3,
+     "rot": [
+      37.0,
+      0.0,
+      0.0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 2.7,
+     "rot": [
+      37.0,
+      0.0,
+      0.0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 4.0,
+     "rot": [
+      37.0,
+      0.0,
+      0.0
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 9,
+   "name": "shin_r",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      56,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.3,
+     "rot": [
+      56,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 2.7,
+     "rot": [
+      56,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 4.0,
+     "rot": [
+      56,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 17,
+   "name": "shin_r_knee",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      28.0,
+      0.0,
+      0.0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.3,
+     "rot": [
+      28.0,
+      0.0,
+      0.0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 2.7,
+     "rot": [
+      28.0,
+      0.0,
+      0.0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 4.0,
+     "rot": [
+      28.0,
+      0.0,
+      0.0
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 10,
+   "name": "upperarm_l",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      34.75,
+      0,
+      13.0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.3,
+     "rot": [
+      34.75,
+      0,
+      13.0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 2.7,
+     "rot": [
+      34.75,
+      0,
+      13.0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 4.0,
+     "rot": [
+      34.75,
+      0,
+      13.0
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 11,
+   "name": "forearm_l",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      -2,
+      0,
+      7.5
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.3,
+     "rot": [
+      -2,
+      0,
+      7.5
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 2.7,
+     "rot": [
+      -2,
+      0,
+      7.5
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 4.0,
+     "rot": [
+      -2,
+      0,
+      7.5
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 12,
+   "name": "upperarm_r",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      34.75,
+      0,
+      -13.0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.3,
+     "rot": [
+      34.75,
+      0,
+      -13.0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 2.7,
+     "rot": [
+      34.75,
+      0,
+      -13.0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 4.0,
+     "rot": [
+      34.75,
+      0,
+      -13.0
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 13,
+   "name": "forearm_r",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      -2,
+      0,
+      -7.5
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.3,
+     "rot": [
+      -2,
+      0,
+      -7.5
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 2.7,
+     "rot": [
+      -2,
+      0,
+      -7.5
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 4.0,
+     "rot": [
+      -2,
+      0,
+      -7.5
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 14,
+   "name": "foot_l",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      20,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.3,
+     "rot": [
+      20,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 2.7,
+     "rot": [
+      20,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 4.0,
+     "rot": [
+      20,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 15,
+   "name": "foot_r",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      30,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.3,
+     "rot": [
+      30,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 2.7,
+     "rot": [
+      30,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 4.0,
+     "rot": [
+      30,
+      0,
+      0
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 18,
+   "name": "hand_l",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      -53.02,
+      -27.28,
+      -116.51
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.3,
+     "rot": [
+      -53.02,
+      -27.28,
+      -116.51
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 2.7,
+     "rot": [
+      -53.02,
+      -27.28,
+      -116.51
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 4.0,
+     "rot": [
+      -53.02,
+      -27.28,
+      -116.51
+     ],
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "bone": 19,
+   "name": "hand_r",
+   "keys": [
+    {
+     "t": 0.0,
+     "rot": [
+      -44.33,
+      34.2,
+      112.62
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 1.3,
+     "rot": [
+      -44.33,
+      34.2,
+      112.62
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 2.7,
+     "rot": [
+      -44.33,
+      34.2,
+      112.62
+     ],
+     "ease": "smooth"
+    },
+    {
+     "t": 4.0,
+     "rot": [
+      -44.33,
+      34.2,
+      112.62
+     ],
+     "ease": "smooth"
+    }
+   ]
+  }
+ ]
+}

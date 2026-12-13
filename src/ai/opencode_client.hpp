@@ -67,8 +67,11 @@ public:
     bool setEnvironment(const std::map<std::string, std::string>& vars,
                         std::string* err = nullptr);
     // Raw API call (mostly for the model/agent pickers). Returns body text.
+    // timeoutSec < 0 keeps the legacy caps (GET 1 s / POST 5 s, for prompt
+    // enqueues that ack fast); a raw generate call passes ~60.
     std::string request(const std::string& method, const std::string& path,
-                        const std::string& body, std::string* err = nullptr);
+                        const std::string& body, std::string* err = nullptr,
+                        int timeoutSec = -1);
     void stop();
     bool connected() const { return m_connected.load(); }
     std::string status() const;

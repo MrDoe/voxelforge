@@ -50,16 +50,20 @@ public:
     // culled per frame; empty = draw all water in one call (legacy).
     // edgeStart optionally marks the end of base parents in each chunk; the
     // following small hard-edge bridges remain in the always-on opaque range.
-    // lod1Range/lod2Range hold the merged-terrain LOD ring runs per chunk
-    // (same layout); draw-time selection picks a ring by chunk distance
-    // (VF_LOD1/VF_LOD2, default 30/90 m) with base-range fallback for
-    // object-only chunks.
+    // lod1Range/lod2Range/lod3Range hold the merged-terrain LOD ring runs per
+    // chunk (same layout; lod3 = 8x8x8 blocks); draw-time selection picks a
+    // ring per chunk by projected disk size in pixels (VF_LOD_PX, default
+    // 2 px, with the VF_LOD1/VF_LOD2 metre thresholds as outer caps;
+    // VF_LOD_PX=0 restores the pure metre thresholds) with base-range
+    // fallback for object-only chunks.
     void setSurfels(const void* data, size_t bytes, size_t count,
                     const std::vector<uint32_t>& chunkRange, uint32_t waterStart,
                     const std::vector<uint32_t>& waterChunkRange = {},
                     const std::vector<uint32_t>& edgeStart = {},
                     const std::vector<uint32_t>& lod1Range = {},
-                    const std::vector<uint32_t>& lod2Range = {});
+                    const std::vector<uint32_t>& lod2Range = {},
+                    const std::vector<uint32_t>& lod3Range = {},
+                    const std::vector<uint32_t>& microStart = {});
 
     // Live-edit patch: replace one chunk's surfels (e.g. after a voxel edit).
     // The paged layout reserves per-chunk capacity, so the common case is an
@@ -182,7 +186,12 @@ public:
 
     // Record sky + opaque chunks + water. Assumes hdr/gpos already in
     // GENERAL and m_depth in DEPTH_ATTACHMENT_OPTIMAL (App transitions).
-    void record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D extent);
+    // `frameSlot` is the frame loop's in-flight slot (m_frameIdx % slots):
+    // every host-written per-frame buffer and the descriptor set are indexed
+    // by it, so a frame being recorded never touches what an in-flight frame
+    // reads.
+    void record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D extent,
+                uint32_t frameSlot);
 
     // --mode 3dgs: bind the three OIT targets (owned by App::createOffscreen).
     // `backdrop` receives the sky, `accum` the summed premultiplied colour,
@@ -232,8 +241,15 @@ private:
 
     const Context* m_ctx = nullptr;
     VkPipelineLayout m_layout = VK_NULL_HANDLE;
+    // One descriptor set and one copy of every HOST-written per-frame buffer
+    // per frame slot: the CPU records frame N+1 while the GPU still executes
+    // frame N, so a single instance would be rewritten under an in-flight
+    // frame (torn reads on the mapped buffers, illegal set updates).
+    // m_set is the current slot's set during record().
+    static constexpr uint32_t kSlots = 3;
     VkDescriptorSetLayout m_setLayout = VK_NULL_HANDLE;
     VkDescriptorPool m_pool = VK_NULL_HANDLE;
+    VkDescriptorSet m_sets[kSlots] {};
     VkDescriptorSet m_set = VK_NULL_HANDLE;
     VkPipeline m_skyPipe = VK_NULL_HANDLE;
     VkPipeline m_skyFlatPipe = VK_NULL_HANDLE; // the same, for rendering without depth
@@ -263,7 +279,7 @@ private:
     Buffer m_compactBuf {};  // slot -> surfel index (identity at upload)
     size_t m_compactBytes = 0;
     Buffer m_selBufs[3] {};  // per-frame selection entries {first, count, 0, 0}
-    Buffer m_planesBuf {};   // per-frame frustum planes (inward normals)
+    Buffer m_planesBuf[3] {}; // per-frame frustum planes (inward normals), per slot
 
     // ---- tile splat path (splat_tile_{bin,scan,base,render}.comp) ----
     // VF_TILE=1: project+bin surfels into 16x16 tiles via a (tile, entry)
@@ -307,21 +323,21 @@ private:
     VkImageView m_depthSampleView = VK_NULL_HANDLE; // depth aspect only
     VkFormat m_depthFormat = VK_FORMAT_UNDEFINED; // chosen per GPU in init()
     bool floatDepth() const { return m_depthFormat == VK_FORMAT_D32_SFLOAT_S8_UINT; }
-    Buffer m_paramsBuf {}; // persistently mapped 2xvec4 kernel-tuning UBO
+    Buffer m_paramsBuf[kSlots] {}; // persistently mapped kernel-tuning UBO, per slot
     // Brush hover preview: persistently mapped 4xvec4 UBO (bind 13). The
     // metadata lane optionally restricts tint/debug to one owning layer.
-    Buffer m_brushBuf {};
+    Buffer m_brushBuf[kSlots] {};
     glm::vec4 m_brush[6] { glm::vec4(0.f), glm::vec4(0.f), glm::vec4(0.f),
                            glm::vec4(0.f), glm::vec4(0.f), glm::vec4(0.f) };
     // Explicit point lights (bind 25; same UBO in the forward and tile sets).
     Buffer m_lightsBuf {};
     std::array<uint32_t, vf::voxel::kShadowLampSlots> m_shadowSeen {}; // maps in it
-    VkDescriptorSet m_lightsBoundSet = VK_NULL_HANDLE; // set binding 25 was written to
+    bool m_lightsBound = false; // binding 25 was written to every slot set
     VkDescriptorSet m_lightsBoundTile = VK_NULL_HANDLE;
     // Live selected-layer transform (bind 14): exact owner rotation plus an
     // optional world translation for Move mode, shared by forward, cull and
     // tile paths. The target ID occupies row2.w; row4.xyz is translation.
-    Buffer m_rotBuf {};
+    Buffer m_rotBuf[kSlots] {};
     glm::vec4 m_rot[5] { glm::vec4(0.f), glm::vec4(0.f, 1.f, 0.f, 0.f),
                          glm::vec4(1.f, 0.f, 0.f, 0.f), glm::vec4(0.f, 0.f, 1.f, 0.f),
                          glm::vec4(0.f) };
@@ -334,7 +350,7 @@ private:
     VkSampler m_irrSampler = VK_NULL_HANDLE; // irradiance volume (binding 26)
     VkSampler m_depthSampler = VK_NULL_HANDLE;
     int m_hizNumMips = 0;
-    Buffer m_occlBuf {}; // OcclParams {occlEnabled, hizNumMips}
+    Buffer m_occlBuf[kSlots] {}; // OcclParams {occlEnabled, hizNumMips}, per slot
     // Hi-Z build pipeline (own layout/set — splat_hiz.comp has different bindings)
     VkDescriptorSetLayout m_hizSetLayout = VK_NULL_HANDLE;
     VkDescriptorPool m_hizPool = VK_NULL_HANDLE;
@@ -392,6 +408,8 @@ private:
         float debugVal = 0.0f;
         float lod1Dist = 20.0f;
         float lod2Dist = 60.0f;
+        float lodPx = 4.0f; // spacing threshold in px; 0 = metres only
+        bool microCull = true; // pixel-cull the micro-detail tail; VF_MICRO_CULL=0 off
         float sigma = -1.0f;   // <0 = not set
         float extent = -1.0f;  // <0 = not set
         float radius = -1.0f;  // <0 = not set
@@ -426,14 +444,20 @@ private:
     // and water tail regions (absolute ranges shifted on relayout). Empty
     // vectors = no chunking info (legacy single-run draw).
     std::vector<uint32_t> m_chunkStart, m_chunkCount, m_chunkCap;
-    std::vector<uint8_t> m_lod1Valid, m_lod2Valid; // per-chunk ring freshness
+    std::vector<uint8_t> m_lod1Valid, m_lod2Valid, m_lod3Valid; // per-chunk ring freshness
+    // Current ring per chunk (screen-space hysteresis state, reset on
+    // upload/patch).
+    std::vector<int> m_lodRingState;
+    uint32_t m_frameHeightPx = 0; // set by record() before computeDraws
     uint32_t m_opaqueCap = 0;  // reserved opaque slots before the tail
     uint32_t m_opaqueHigh = 0; // next free relocation slot
     uint32_t m_bufSlots = 0;   // total slots in m_surfelBuf
     std::vector<uint32_t> m_waterChunkRange; // GRID_N^3 + 1 absolute offsets, or empty
     std::vector<uint32_t> m_edgeStart;       // per-chunk base/edge split, or empty
+    std::vector<uint32_t> m_microStart;      // per-chunk base+edge/micro split, or empty
     std::vector<uint32_t> m_lod1Range;       // merged-terrain LOD rings, or empty
     std::vector<uint32_t> m_lod2Range;
+    std::vector<uint32_t> m_lod3Range;
     VkImageView m_hdrView = VK_NULL_HANDLE;
     VkImageView m_gposView = VK_NULL_HANDLE;
     VkImageView m_gnormView = VK_NULL_HANDLE;

@@ -215,7 +215,6 @@ void App::applyWorldReload()
     if (m_rotationPreviewPending) {
         m_splatPass.setRotatePreview({}, glm::mat3(1.f), false, 0);
         m_rotationPreviewPending = false;
-        m_taaFirstFrame = true;
     } else {
         // An unrelated layer/manifest reload invalidates an uncommitted draft;
         // never silently apply a stale staged delta to the new world.

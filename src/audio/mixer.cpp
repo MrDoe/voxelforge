@@ -154,6 +154,34 @@ std::string Mixer::speaking() const
     return m_speech.empty() ? std::string() : m_speech.front().name;
 }
 
+float Mixer::speakingLevel() const
+{
+    if (m_speech.empty())
+        return -1.f;
+    const Clip* c = m_speech.front().clip;
+    if (!c || c->frames() == 0 || m_speechGap > 0)
+        return 0.f;
+    const size_t ch = size_t(c->channels);
+    const auto rms = [&](size_t from, size_t to) {
+        double sum = 0.0;
+        size_t n = 0;
+        for (size_t f = from; f < to && f < c->frames(); f += 4, ++n) {
+            const double v = c->pcm[f * ch] / 32768.0;
+            sum += v * v;
+        }
+        return n ? float(std::sqrt(sum / double(n))) : 0.f;
+    };
+    // the loudest 40 ms stretch of the line sets the scale
+    const size_t win = size_t(kSampleRate) / 25;
+    float peak = 0.f;
+    for (size_t f = 0; f < c->frames(); f += win)
+        peak = std::max(peak, rms(f, f + win));
+    if (peak < 1e-4f)
+        return 0.f;
+    const size_t at = m_speechAt > win / 2 ? m_speechAt - win / 2 : 0;
+    return std::clamp(rms(at, at + win) / (0.7f * peak), 0.f, 1.f);
+}
+
 bool Mixer::queued(const std::string& name) const
 {
     return std::any_of(m_speech.begin(), m_speech.end(),

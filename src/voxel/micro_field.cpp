@@ -91,7 +91,12 @@ namespace {
 
 struct BfsDist {
     std::vector<float> dist;
-    void run(const std::vector<uint8_t>& occ, glm::ivec3 dim, bool seedOnOccupied)
+    // `limit` caps the expansion: cells past it keep INF and the caller's
+    // clamp produces exactly the same field (the SDF byte cannot represent
+    // more than kMicroSdfMaxSteps anyway), while mostly-air grids stop
+    // walking the moment the band is covered.
+    void run(const std::vector<uint8_t>& occ, glm::ivec3 dim, bool seedOnOccupied,
+             float limit)
     {
         const size_t n = occ.size();
         const float INF = std::numeric_limits<float>::infinity();
@@ -139,7 +144,7 @@ struct BfsDist {
                         const size_t ni = (size_t(nz) * size_t(dim.y) +
                                            size_t(ny)) *
                                               size_t(dim.x) + size_t(nx);
-                        if (dist[ni] == INF) {
+                        if (dist[ni] == INF && dist[cur] < limit) {
                             dist[ni] = dist[cur] + 1.0f;
                             queue.push_back(uint32_t(ni));
                         }
@@ -191,8 +196,8 @@ void buildMicroSdf(MicroField& out)
                     pad[pidx(x + 1, y + 1, z + 1)] = out.solid[out.idx(x, y, z)];
 
         BfsDist fromSolid, fromAir;
-        fromSolid.run(pad, pd, true);   // 0 on solid, grows into air
-        fromAir.run(pad, pd, false);    // 0 on air, grows into solid
+        fromSolid.run(pad, pd, true, float(kMicroSdfMaxSteps));  // 0 on solid
+        fromAir.run(pad, pd, false, float(kMicroSdfMaxSteps));   // 0 on air
 
         out.sdf.assign(n, 0.0f);
         for (int z = 0; z < out.dim.z; ++z)

@@ -184,7 +184,6 @@ bool App::importMeshFromGui()
         out << "; existing manifest pose/orientation preserved";
     m_meshStatus = out.str();
     m_meshStatusError = m_meshSolid && stats.leak;
-    m_taaFirstFrame = true;
     requestWorldReload();
     spdlog::info("mesh GUI import: {} ({} voxels)", m_meshStatus, records.size());
     return true;

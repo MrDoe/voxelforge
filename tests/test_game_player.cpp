@@ -423,3 +423,27 @@ TEST_CASE("game player: jumping lets go of the palm; a weak or far player cannot
     back.yaw = 3.14159f; // looking away
     CHECK_FALSE(away.stepClimb(ground(), kPalm, back, {}, kDt));
 }
+
+TEST_CASE("game player: the kiss shot eases to her face and back")
+{
+    const glm::vec3 from(2.0f, 1.6f, 0.0f);
+    const glm::vec3 face(0.0f, 1.85f, 0.0f);
+    const vf::game::KissShot start = vf::game::kissShotPose(0.f, from, 3.13f, 0.05f, face);
+    CHECK(glm::length(start.pos - from) < 1e-5f);
+    CHECK(std::abs(start.yaw - 3.13f) < 1e-5f);
+    const vf::game::KissShot mid = vf::game::kissShotPose(0.5f, from, 3.13f, 0.05f, face);
+    const float dist = glm::length(mid.pos - face);
+    CHECK(dist > 0.47f);
+    CHECK(dist < 0.63f);
+    // looking at her face (core/camera forward convention)
+    const glm::vec3 fwd(std::cos(mid.pitch) * std::cos(mid.yaw), std::sin(mid.pitch),
+                        std::cos(mid.pitch) * std::sin(mid.yaw));
+    const glm::vec3 toFace = glm::normalize(face - mid.pos);
+    CHECK(glm::dot(fwd, toFace) > 0.99f);
+    const vf::game::KissShot end = vf::game::kissShotPose(1.f, from, 3.13f, 0.05f, face);
+    CHECK(glm::length(end.pos - from) < 1e-4f);
+    CHECK(std::abs(end.yaw - 3.13f) < 1e-4f);
+    // yaw takes the short way round (never spins the long way through her)
+    const vf::game::KissShot wrap = vf::game::kissShotPose(0.5f, from, -3.13f, 0.f, face);
+    CHECK(std::abs(wrap.yaw) > 3.0f);
+}

@@ -63,6 +63,9 @@ public:
     // What is going on (for the game's tests).
     const std::string& musicName() const { return m_musicName; }
     std::string speaking() const;          // the current line, "" if silent
+    // How loud that line is right now, 0..1 of its own loud passages; -1 when
+    // nothing is being spoken. Drives a speaking mouth.
+    float speakingLevel() const;
     bool queued(const std::string& name) const; // current or waiting
     size_t soundCount() const { return m_shots.size() + m_loops.size(); }
     unsigned timesPlayed(const std::string& name) const;

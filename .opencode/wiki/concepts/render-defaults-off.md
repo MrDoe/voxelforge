@@ -5,6 +5,9 @@ sourceRefs: [src/app/app.hpp, src/app/frame/record_interactive.cpp, src/app/ui/p
 lastReviewed: 2026-10-09
 ---
 
+> **2026-12-09:** TAA (third row) was removed entirely — pass, shader, toggle,
+> settings and hotkey. The bridges/caps rows stand as recorded below.
+
 The three optional appearance features that a viewer can toggle but that a
 headless reference shot never exercised were shipped **off** on 2026-10-09:
 

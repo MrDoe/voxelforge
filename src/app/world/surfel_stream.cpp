@@ -288,7 +288,6 @@ void App::setRenderMode(RenderMode m)
     if (m == m_renderMode)
         return;
     m_renderMode = m;
-    m_taaFirstFrame = true;
     if (m != RenderMode::Svo && m_layers.loaded() &&
         stickStyleWanted() != m_bakedStickStyle)
         requestWorldReload();
@@ -318,6 +317,15 @@ vf::voxel::SurfelParams App::surfelParams(bool fullBake) const
     sp.lodMaterialSplit = true;
     if (const char* e = getenv("VF_LOD_SPLIT"))
         sp.lodMaterialSplit = atoi(e) != 0;
+    // flatness-gated LOD merging + uncapped covering radius (VF_LOD_FLAT=0:
+    // legacy merge-everything rings, bit-exact)
+    sp.lodFlat = true;
+    if (const char* e = getenv("VF_LOD_FLAT"))
+        sp.lodFlat = atoi(e) != 0;
+    // third ring (8x8x8): only safe with the flat gate's uncapped radius
+    sp.lodRing3 = sp.lodRings && sp.lodFlat;
+    if (const char* e = getenv("VF_LOD3"))
+        sp.lodRing3 = sp.lodRing3 && atoi(e) != 0;
     // anisotropic footprints: disks stretch along local creases (VF_ANISO=0)
     sp.anisotropy = true;
     if (const char* e = getenv("VF_ANISO"))
@@ -390,13 +398,14 @@ void App::rebuildSurfels()
     m_splatPass.setSurfels(set.surfels.data(),
                            set.surfels.size() * sizeof(vf::voxel::Surfel),
                            set.surfels.size(), set.chunkRange, waterStart, waterRange,
-                           set.edgeStart, set.lod1Range, set.lod2Range);
+                           set.edgeStart, set.lod1Range, set.lod2Range, set.lod3Range,
+                           set.microStart);
     spdlog::info("splat backend: {} surfels ({} water, {} edge bridges on {} parents), "
-                 "{} chunks, lod1 {} lod2 {}",
+                 "{} chunks, lod1 {} lod2 {} lod3 {}",
                  set.surfels.size(), m_waterSurfels.size(), set.edgeBridgeCount,
                  set.edgeParentCount,
                  set.chunkRange.empty() ? 0 : set.chunkRange.size() - 1,
-                 set.lod1Count, set.lod2Count);
+                 set.lod1Count, set.lod2Count, set.lod3Count);
 }
 
 std::vector<uint32_t> App::updateWaterBuckets()

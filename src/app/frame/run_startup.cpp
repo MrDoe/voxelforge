@@ -385,9 +385,9 @@ void App::setupCameraAndShots()
 void App::advancePrevCam()
 {
     m_prevCam.pos = m_camera.pos;
-    m_prevCam.right = m_taaJitterOn ? m_taaRight : m_camera.right();
-    m_prevCam.up = m_taaJitterOn ? m_taaUp : m_camera.up();
-    m_prevCam.fwd = m_taaJitterOn ? m_taaFwd : m_camera.forward();
+    m_prevCam.right = m_camera.right();
+    m_prevCam.up = m_camera.up();
+    m_prevCam.fwd = m_camera.forward();
     m_prevCam.tanHalfFov = tanHalfFov60();
     // The swapchain aspect is the projection the G-buffer was rendered with
     // (both recorders build push.a from it), so a reprojection must use the
@@ -595,18 +595,44 @@ void App::runCollisionSelfCheck()
             const glm::vec3 grid = o.worldOffset + f.origin;
             const glm::vec3 lo = grid + glm::vec3(f.solidMin) * f.voxel;
             const glm::vec3 hi = grid + glm::vec3(f.solidMax + 1) * f.voxel;
-            float ground =
-                terrainTopAt(0.5f * (lo.x + hi.x) + b.offset.x,
-                                0.5f * (lo.z + hi.z) + b.offset.z);
-            const float xs[2] = { lo.x + b.offset.x, hi.x + b.offset.x };
-            const float zs[2] = { lo.z + b.offset.z, hi.z + b.offset.z };
-            for (float x : xs)
-                for (float z : zs)
-                    ground = std::max(ground, terrainTopAt(x, z));
-            const float bottom = lo.y + b.offset.y;
-            if (ground > -1e8f) {
-                minClear = std::min(minClear, bottom - ground);
-                if (bottom < ground - 0.005f) {
+            // The same per-hoof clearance the clamp serves (micro_objects):
+            // the lowest posed hoof bottom against ITS ground. The older
+            // rest-bottom vs highest-AABB-corner metric measured the phantom
+            // corner, not a hoof, and read "sunken" whenever a corner stood
+            // over high ground no hoof touches. A rig with no leg tips falls
+            // back to that AABB metric.
+            float walkerClear = 1e9f;
+            {
+                thread_local std::vector<glm::vec3> restTips, posedTips;
+                const int nh = b.hoofTips(restTips, posedTips);
+                for (int k = 0; k < nh; ++k) {
+                    const float skirt = restTips[size_t(k)].y - lo.y;
+                    const glm::vec3 w =
+                        b.rot * (posedTips[size_t(k)] - b.pivot) + b.pivot;
+                    const float g =
+                        terrainTopAt(w.x + b.offset.x, w.z + b.offset.z);
+                    if (g <= -1e8f)
+                        continue;
+                    walkerClear =
+                        std::min(walkerClear,
+                                 (w.y - skirt + b.renderOffset().y) - g);
+                }
+            }
+            if (walkerClear >= 1e8f) {
+                float ground =
+                    terrainTopAt(0.5f * (lo.x + hi.x) + b.offset.x,
+                                    0.5f * (lo.z + hi.z) + b.offset.z);
+                const float xs[2] = { lo.x + b.offset.x, hi.x + b.offset.x };
+                const float zs[2] = { lo.z + b.offset.z, hi.z + b.offset.z };
+                for (float x : xs)
+                    for (float z : zs)
+                        ground = std::max(ground, terrainTopAt(x, z));
+                if (ground > -1e8f)
+                    walkerClear = (lo.y + b.renderOffset().y) - ground;
+            }
+            if (walkerClear < 1e8f) {
+                minClear = std::min(minClear, walkerClear);
+                if (walkerClear < -0.005f) {
                     ++sunken;
                     worstSunkenRun = std::max(worstSunkenRun, ++sunkenRun[i]);
                 } else {
@@ -742,8 +768,6 @@ void App::applyStartupEnvOverrides(FrameInputs& fx)
     // the final flag value is known (surface init built it for the default).
     rebuildGrassCards();
     // headless/CI overrides for the photorealism toggles (default off = deterministic)
-    if (const char* e = getenv("VF_VOLFOG"))
-        m_volFogEnabled = atoi(e) != 0;
     if (const char* e = getenv("VF_MOTIONBLUR"))
         m_motionBlurEnabled = atoi(e) != 0;
     if (const char* e = getenv("VF_DOF"))
@@ -778,14 +802,6 @@ void App::applyStartupEnvOverrides(FrameInputs& fx)
         m_ssaoDebug = atoi(e);
     if (const char* e = getenv("VF_SSAO_BLUR"))
         m_ssaoBlur = atoi(e) != 0;
-    // TAA history blend override (debug): 1.0 = pure reprojected history.
-    // In a static scene that must stay coherent while rotating (1 frame of
-    // lag); if it tears instead, the G-buffer reprojection itself is broken.
-    if (const char* e = getenv("VF_TAA_BLEND"))
-        m_taaBlend = std::clamp(float(atof(e)), 0.0f, 1.0f);
-    // VF_TAA=1 / 0: temporal anti-aliasing on or off from the first frame (CI and comparisons).
-    if (const char* e = getenv("VF_TAA"))
-        m_taaEnabled = atoi(e) != 0;
     // Point-light budget (adjustable cost control): global emitter cap N and
     // per-pixel nearest-K. Applied here at startup, then re-uploaded so the
     // first frame already uses them; the GUI owns the members afterwards.

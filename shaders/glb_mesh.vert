@@ -8,17 +8,45 @@
 #define VF_MICRO_VERTEX 1
 #include "micro_rig.glsl"
 
+// Per-world face animation (binding 15): [anim(jaw,yaw,pitch,lid), jaw
+// anchor+radius, eyeL anchor+radius, eyeR anchor+radius] per world. Rest
+// space centres from the model's own jaw/eye joints (zero radius = off).
+layout(std430, set = 0, binding = 15) readonly buffer FaceTable { vec4 uFace[]; };
+
+mat3 rotAxis(vec3 u, float a)
+{
+    const float c = cos(a), s = sin(a), ic = 1.0 - c;
+    return mat3(c + u.x * u.x * ic, u.y * u.x * ic + u.z * s, u.z * u.x * ic - u.y * s,
+                u.x * u.y * ic - u.z * s, c + u.y * u.y * ic, u.z * u.y * ic + u.x * s,
+                u.x * u.z * ic + u.y * s, u.y * u.z * ic - u.x * s, c + u.z * u.z * ic);
+}
+
+vec3 faceEye(vec3 p, vec3 C, float R, mat3 Rg, float lid)
+{
+    const float wt = 1.0 - smoothstep(R * 0.35, R, length(p - C));
+    if (wt <= 0.0)
+        return p;
+    vec3 q = C + Rg * (p - C);
+    q.y = C.y + (q.y - C.y) * lid;
+    return mix(p, q, wt);
+}
+
 // GlbGpuVertex
 layout(location = 0) in vec3 aPos;    // rest, in the rig's frame (m)
 layout(location = 1) in vec4 aNormal; // snorm; w = ambient occlusion
 layout(location = 2) in vec4 aColor;  // sqrt(linear albedo), roughness
 layout(location = 3) in uvec4 aBone;
 layout(location = 4) in vec4 aWeight; // the file's own skinning weights
+layout(location = 5) in vec2 aUV;     // TEXCOORD_0, into the material textures
+layout(location = 6) in vec4 aTangent; // xyz tangent, w = handedness sign
+layout(location = 7) in vec4 aFace;    // x = the file's jaw weight (_JAW)
 
 layout(location = 0) out vec3 vWorld;
 layout(location = 1) out vec3 vNormal;
 layout(location = 2) out vec4 vColor;
 layout(location = 3) out float vAo;
+layout(location = 4) out vec2 vUV;
+layout(location = 5) out vec4 vTangent;
 
 // micro_mesh.vert's near clip distance: both write one depth attachment
 const float kMeshNear = 0.02;
@@ -26,26 +54,88 @@ const float kMeshNear = 0.02;
 void main()
 {
     const int w = int(pc.b.z + 0.5);
-    vec3 p = aPos;
+    vec3 restPos = aPos;
+    // Face deformation in rest space: her file weights no verts to the jaw
+    // or eye joints (every facial vert rides the head bone), so the jaw
+    // hinge and eyeballs are posed here about their joint centres with
+    // distance falloff, before skinning. Zero params = identity. Normals
+    // are left unrotated (small angles; the shading difference is nil).
+    // NOTE: the skinning branch below recomputes p from the rest position,
+    // so the deformation must happen HERE, on the value fed to microRebone.
+    {
+        const vec4 f0 = uFace[w * 6 + 0];
+        const vec3 jawC = uFace[w * 6 + 1].xyz;
+        const float jawR = uFace[w * 6 + 1].w;
+        const vec3 eyeL = uFace[w * 6 + 2].xyz;
+        const float eyeLR = uFace[w * 6 + 2].w;
+        const vec3 eyeR = uFace[w * 6 + 3].xyz;
+        const float eyeRR = uFace[w * 6 + 3].w;
+        const vec4 windV = uFace[w * 6 + 4];
+        const vec4 headV = uFace[w * 6 + 5];
+        if (eyeLR > 0.0 && eyeRR > 0.0) {
+            const vec3 lat = normalize(eyeR - eyeL);
+            // A negative radius: the file paints the lower jaw itself
+            // (a cut mouth), else the falloff about the joint guesses it.
+            if (jawR != 0.0 && abs(f0.x) > 1e-4) {
+                const float wt =
+                    jawR < 0.0 ? aFace.x
+                               : 1.0 - smoothstep(jawR * 0.35, jawR, length(restPos - jawC));
+                if (wt > 0.0)
+                    restPos = mix(restPos, jawC + rotAxis(lat, f0.x) * (restPos - jawC), wt);
+            }
+            if (abs(f0.y) > 1e-4 || abs(f0.z) > 1e-4 || f0.w < 0.999) {
+                const mat3 Rg = rotAxis(vec3(0.0, 1.0, 0.0), f0.y) *
+                                rotAxis(lat, -f0.z);
+                restPos = faceEye(restPos, eyeL, eyeLR, Rg, f0.w);
+                restPos = faceEye(restPos, eyeR, eyeRR, Rg, f0.w);
+            }
+        }
+        // Hair wind: verts in the head shell (below/behind the crown, face
+        // front spared) ride gusts by their length below the crown.
+        if (headV.w > 0.0 && windV.w > 0.0 && eyeLR > 0.0 && eyeRR > 0.0) {
+            const vec3 headC = headV.xyz;
+            const float headR = headV.w;
+            const vec3 rel = restPos - headC;
+            const float dist = length(rel);
+            const vec3 fwd = normalize((eyeL + eyeR) * 0.5 - headC + vec3(1e-5));
+            float wt = smoothstep(headR * 0.55, headR * 1.15, dist) *
+                       (1.0 - smoothstep(headR * 1.7, headR * 2.4, dist));
+            wt *= clamp(0.55 - dot(normalize(rel + vec3(1e-6)), fwd) * 0.75, 0.0, 1.0);
+            const float len = clamp((headC.y + headR * 0.55 - restPos.y) /
+                                        (headR * 2.2) + 0.25,
+                                    0.0, 1.0);
+            const float gust = 0.6 + 0.4 * sin(dot(restPos.xz, windV.xz) * 1.5 -
+                                                 pc.misc.y * 2.4 + restPos.y * 6.0);
+            restPos += windV.xyz * (gust * wt * len);
+        }
+    }
+    vec3 p = restPos;
     vec3 n = aNormal.xyz;
     const float sum = dot(aWeight, vec4(1.0));
     // bones.x is 0 until a pose moves one
+    vec3 tan3 = aTangent.xyz;
     if (sum > 0.0 && int(wt.uWorlds[w].bones.x) > 0) {
         p = vec3(0.0);
         n = vec3(0.0);
+        tan3 = vec3(0.0);
         for (int i = 0; i < 4; ++i) {
             if (aWeight[i] <= 0.0)
                 continue;
             const float k = aWeight[i] / sum;
-            p += microRebone(w, aPos, int(aBone[i])) * k;
+            p += microRebone(w, restPos, int(aBone[i])) * k;
             n += microDirRebone(w, aNormal.xyz, int(aBone[i])) * k;
+            tan3 += microDirRebone(w, aTangent.xyz, int(aBone[i])) * k;
         }
+        if (dot(tan3, tan3) < 1e-8)
+            tan3 = aTangent.xyz;
     }
     const vec3 world = microShadeFromBaked(w, p);
     vWorld = world;
     vNormal = microDirFromBaked(w, n);
     vColor = aColor;
     vAo = aNormal.w;
+    vUV = aUV;
+    vTangent = vec4(dot(tan3, tan3) > 1e-8 ? normalize(tan3) : tan3, aTangent.w);
 
     // the tracer's own projection (micro_mesh.vert)
     const vec3 d = world - pc.camPos.xyz;

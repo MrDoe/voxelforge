@@ -1,0 +1,321 @@
+// Sophia's answers (game/sophia_intent) and the mixer's mouth level.
+#include "audio/mixer.hpp"
+#include "game/sophia_intent.hpp"
+#include "game/walk_path.hpp"
+#include "voxel/glb_mesh.hpp"
+#include "voxel/micro_behaviour.hpp"
+
+#include <doctest/doctest.h>
+
+#include <cmath>
+#include <functional>
+#include <vector>
+
+using namespace vf::game;
+
+TEST_CASE("sophia: a model answer is words and a known deed")
+{
+    const std::vector<std::string> known { "come", "chop_wood" };
+    SophReply r = parseSophiaReply(R"({"say": "On it.", "action": "chop_wood"})", known);
+    CHECK(r.say == "On it.");
+    CHECK(r.action == "chop_wood");
+    r = parseSophiaReply("```json\n{\"action\":\"COME\",\"say\":\"Sophia: \\\"Here\\\" I am\"}\n```",
+                         known);
+    CHECK(r.say == "\"Here\" I am");
+    CHECK(r.action == "come");
+    r = parseSophiaReply(R"({"say": "No.", "action": "fly"})", known);
+    CHECK(r.action == "none"); // an invented deed does nothing
+    r = parseSophiaReply("I am only talking.", known);
+    CHECK(r.say == "I am only talking.");
+    CHECK(r.action == "none");
+    r = parseSophiaReply(R"({"say": "cut off)", known);
+    CHECK(r.say.empty()); // a broken object is never read aloud
+}
+
+TEST_CASE("sophia: a plain request is understood without the model")
+{
+    const std::vector<SophPhrase> words { { "chop_wood", { "wood" } }, { "follow", { "follow" } } };
+    CHECK(sophiaActionFromRequest("Could you get some WOOD?", words) == "chop_wood");
+    CHECK(sophiaActionFromRequest("follow me", words) == "follow");
+    CHECK(sophiaActionFromRequest("nice day", words) == "none");
+}
+
+TEST_CASE("mixer: the speaking level follows the loudness of the line")
+{
+    vf::audio::Mixer m;
+    // half a second loud, half a second silent
+    vf::audio::Clip c;
+    const size_t half = 24000;
+    c.pcm.assign(half * 2, 0);
+    for (size_t i = 0; i < half; ++i)
+        c.pcm[i] = int16_t(i % 2 ? 12000 : -12000);
+    m.define("voice:x", { c });
+    CHECK(m.speakingLevel() < 0.f); // silent: no line
+    m.say("voice:x");
+    std::vector<float> out(2 * 4800);
+    m.render(out.data(), 4800);
+    CHECK(m.speakingLevel() > 0.8f);
+    for (int i = 0; i < 6; ++i)
+        m.render(out.data(), 4800);
+    CHECK(m.speakingLevel() < 0.2f);
+}
+
+TEST_CASE("walk path: round a wall, never over water")
+{
+    // flat ground at 0.5, a wall along z = 0 with its gap far to the east
+    const auto solid = [](const glm::vec3& p) {
+        if (p.y < 0.5f)
+            return true;
+        return std::abs(p.z) < 0.3f && p.x < 3.f && p.y < 3.f;
+    };
+    const auto path = findWalkPath(solid, { 0.f, 0.5f, -3.f }, { 0.f, 3.f }, 0.4f);
+    REQUIRE(!path.empty());
+    CHECK(glm::distance(path.back(), glm::vec2(0.f, 3.f)) <= 0.4f);
+    float east = 0.f;
+    for (const glm::vec2 p : path)
+        east = std::max(east, p.x);
+    CHECK(east > 3.f); // it went round
+    const auto pond = [](const glm::vec3& p) { return p.y < (std::abs(p.z) < 1.f ? 0.1f : 0.5f); };
+    const auto dry = findWalkPath(pond, { 0.f, 0.5f, -3.f }, { 0.f, 3.f }, 0.4f);
+    for (const glm::vec2 p : dry)
+        CHECK(p.y < -0.9f); // it stops at the shore
+}
+
+namespace {
+
+using Solid = std::function<bool(const glm::vec3&)>;
+
+// Flat ground at 0.5.
+bool ground(const glm::vec3& p) { return p.y < 0.5f; }
+
+// Sweep a body 0.4 m wide along the route, much finer than the search looks,
+// and count the places where it is inside something.
+int bodyHits(const Solid& solid, glm::vec2 at, const std::vector<glm::vec2>& path)
+{
+    int hits = 0;
+    for (const glm::vec2 next : path) {
+        const float len = glm::distance(at, next);
+        for (float t = 0.f; t <= len; t += 0.03f) {
+            const glm::vec2 q = len > 0.f ? glm::mix(at, next, t / len) : at;
+            bool in = false;
+            for (float dx = -0.2f; dx <= 0.2f && !in; dx += 0.04f)
+                for (float dz = -0.2f; dz <= 0.2f && !in; dz += 0.04f)
+                    for (float y = 1.0f; y <= 2.0f && !in; y += 0.05f)
+                        in = dx * dx + dz * dz <= 0.04f && solid({ q.x + dx, y, q.y + dz });
+            hits += in ? 1 : 0;
+        }
+        at = next;
+    }
+    return hits;
+}
+
+} // namespace
+
+TEST_CASE("walk path: open ground is crossed in a straight line")
+{
+    const auto path = findWalkPath(ground, { 0.f, 0.5f, 0.f }, { 7.f, 3.f }, 0.4f);
+    REQUIRE(!path.empty());
+    CHECK(path.size() <= 2); // not a staircase of grid steps
+    CHECK(glm::distance(path.back(), glm::vec2(7.f, 3.f)) <= 0.4f);
+}
+
+TEST_CASE("walk path: a thin wall between two grid cells is not walked through")
+{
+    const Solid wall = [](const glm::vec3& p) {
+        return ground(p) || (p.z > 0.32f && p.z < 0.42f && p.x < 2.f && p.y < 3.f);
+    };
+    const auto path = findWalkPath(wall, { 0.f, 0.5f, -2.f }, { 0.f, 2.5f }, 0.4f);
+    REQUIRE(!path.empty());
+    CHECK(glm::distance(path.back(), glm::vec2(0.f, 2.5f)) <= 0.4f);
+    CHECK(bodyHits(wall, { 0.f, -2.f }, path) == 0);
+}
+
+TEST_CASE("walk path: a rail at hip height is gone round")
+{
+    const Solid rail = [](const glm::vec3& p) {
+        return ground(p) ||
+               (std::abs(p.z) < 0.08f && p.x > -3.f && p.x < 1.5f && p.y > 1.16f && p.y < 1.3f);
+    };
+    const auto path = findWalkPath(rail, { 0.f, 0.5f, -2.f }, { 0.f, 2.f }, 0.4f);
+    REQUIRE(!path.empty());
+    CHECK(glm::distance(path.back(), glm::vec2(0.f, 2.f)) <= 0.4f);
+    CHECK(bodyHits(rail, { 0.f, -2.f }, path) == 0);
+}
+
+TEST_CASE("walk path: no corner of a trunk is clipped")
+{
+    // trunks 0.3 m across, scattered (edges on the voxel grid, as in the world)
+    const Solid grove = [](const glm::vec3& p) {
+        if (ground(p))
+            return true;
+        for (const glm::vec2 c : { glm::vec2(1.35f, 1.15f), glm::vec2(2.25f, 2.65f),
+                                   glm::vec2(3.65f, 2.25f), glm::vec2(2.95f, 0.75f),
+                                   glm::vec2(4.45f, 3.95f), glm::vec2(3.15f, 3.85f) })
+            if (std::abs(p.x - c.x) < 0.15f && std::abs(p.z - c.y) < 0.15f && p.y < 3.f)
+                return true;
+        return false;
+    };
+    const auto path = findWalkPath(grove, { 0.f, 0.5f, 0.f }, { 5.f, 4.5f }, 0.4f);
+    REQUIRE(!path.empty());
+    CHECK(glm::distance(path.back(), glm::vec2(5.f, 4.5f)) <= 0.4f);
+    CHECK(bodyHits(grove, { 0.f, 0.f }, path) == 0);
+}
+
+TEST_CASE("micro behaviour: a person turns round briskly, but not on a pin")
+{
+    using namespace vf::voxel;
+    MicroBehaviour b;
+    REQUIRE(b.configure("grazer 1.2 2 1.15"));
+    b.reset(glm::vec3(0.f), 0.f);
+    b.rig.legCount = 2;
+    b.command = MicroBehaviour::Command::Walk;
+    b.heading = 0.f;
+    b.headingTarget = 3.0f;
+    b.hasHeadingTarget = true;
+    float t = 0.f, peak = 0.f, jump = 0.f, last = 0.f;
+    while (t < 8.f && b.hasHeadingTarget) {
+        b.update(1.f / 60.f);
+        t += 1.f / 60.f;
+        peak = std::max(peak, std::abs(b.yawVel));
+        jump = std::max(jump, std::abs(b.yawVel - last));
+        last = b.yawVel;
+    }
+    CHECK(t < 2.2f);             // about two seconds for an about-face
+    CHECK(peak > 2.0f);
+    CHECK(peak < 2.5f);          // never a spin: the feet must keep up
+    CHECK(jump <= 8.5f / 60.f); // eased into and out of
+}
+
+TEST_CASE("micro behaviour: a person walks on through a gentle corner")
+{
+    using namespace vf::voxel;
+    MicroBehaviour b;
+    REQUIRE(b.configure("grazer 1.2 2 1.15"));
+    b.reset(glm::vec3(0.f), 0.f);
+    b.rig.legCount = 2;
+    b.command = MicroBehaviour::Command::Walk;
+    b.heading = 0.f;
+    b.headingTarget = 0.6f;
+    b.hasHeadingTarget = true;
+    for (int i = 0; i < 60; ++i)
+        b.update(1.f / 60.f);
+    CHECK(glm::length(glm::vec2(b.offset.x, b.offset.z)) > 0.95f); // of 1.2 m
+}
+
+TEST_CASE("walking a route: on to the next turning point, not before she is at this one")
+{
+    const std::vector<glm::vec2> path { { 2.f, 0.f }, { 2.f, 2.f } };
+    CHECK(nextTurnPoint(path, 0, { 0.f, 0.f }) == 0);
+    CHECK(nextTurnPoint(path, 0, { 1.5f, 0.f }) == 0);   // half a metre short: keep on
+    CHECK(nextTurnPoint(path, 0, { 1.8f, 0.05f }) == 1); // there
+    CHECK(nextTurnPoint(path, 0, { 2.2f, 0.4f }) == 1);  // gone past it: do not go back
+    CHECK(nextTurnPoint(path, 1, { 2.f, 1.9f }) == 2);   // the end
+}
+
+TEST_CASE("facing someone: the head follows first, the body only when it must")
+{
+    CHECK_FALSE(turnsBody(0.5f, false));  // a glance over the shoulder does it
+    CHECK(turnsBody(1.0f, false));        // too far round for the neck
+    CHECK(turnsBody(0.5f, true));         // once turning, finish the turn
+    CHECK_FALSE(turnsBody(0.1f, true));   // there
+    CHECK(turnsBody(-1.0f, false));       // either way
+}
+
+TEST_CASE("micro behaviour: her feet hold while she turns briskly")
+{
+    using namespace vf::voxel;
+    GlbModel model;
+    std::string err;
+    REQUIRE(loadGlb(std::string(VOXELFORGE_ASSET_DIR) +
+                        "/../scenery/LighthouseIsle/micro/sophia.glb",
+                    model, err));
+    GlbActor actor;
+    REQUIRE(makeGlbActor(model, 1.15f, actor, err));
+    // about-faces on the spot, then a walk with a sharp corner every 1.5 s:
+    // the mean slide of a planted foot while the body is turning
+    for (int walking = 0; walking < 2; ++walking) {
+        MicroBehaviour b;
+        REQUIRE(b.configure("grazer 1.2 3.5 1.15"));
+        b.rig = actor.rig;
+        const glm::vec3 at(-2.f, 0.55f, -21.f);
+        placeMicroRig(b.rig, at);
+        b.pivot = glm::vec3(actor.rig.center.x + at.x, 0.f, actor.rig.center.z + at.z);
+        b.reset(glm::vec3(0.f), 0.f);
+        b.command = walking ? MicroBehaviour::Command::Walk : MicroBehaviour::Command::Stop;
+        std::vector<size_t> feet;
+        for (size_t i = 0; i < b.rig.bones.size(); ++i)
+            if (b.rig.bones[i].role == BoneRole::LowerLeg)
+                feet.push_back(i);
+        REQUIRE(feet.size() == 2);
+        std::vector<glm::vec3> plant(feet.size());
+        std::vector<bool> was(feet.size(), false);
+        float slip = 0.f, side = 1.f;
+        int n = 0;
+        for (int fr = 0; fr < 20 * 60; ++fr) {
+            if (fr % (walking ? 90 : 180) == 0) {
+                b.headingTarget = b.heading + side * (walking ? 1.2f : 3.0f);
+                b.hasHeadingTarget = true;
+                side = -side;
+            }
+            b.update(1.f / 60.f);
+            b.animateBones();
+            for (size_t k = 0; k < feet.size(); ++k) {
+                const size_t i = feet[k];
+                const glm::vec3 foot = b.toWorld(b.boneRot[i] * b.rig.bones[i].b + b.boneXform[i]);
+                const bool down = b.feet[size_t(b.rig.bones[i].parent)].stance;
+                if (down && !was[k])
+                    plant[k] = foot;
+                if (down && std::abs(b.yawVel) > 0.3f) {
+                    slip += glm::length(glm::vec2(foot.x - plant[k].x, foot.z - plant[k].z));
+                    ++n;
+                }
+                was[k] = down;
+            }
+        }
+        REQUIRE(n > 0);
+        CAPTURE(walking);
+        CHECK(slip / float(n) < (walking ? 0.013f : 0.006f));
+    }
+}
+
+TEST_CASE("walk path: a search asks sparingly")
+{
+    int asked = 0;
+    const Solid open = [&](const glm::vec3& p) {
+        ++asked;
+        return ground(p);
+    };
+    REQUIRE(!findWalkPath(open, { 0.f, 0.5f, 0.f }, { 12.f, 9.f }, 0.7f).empty());
+    MESSAGE("open ground: " << asked);
+    CHECK(asked < 20000);
+    asked = 0;
+    const Solid wall = [&](const glm::vec3& p) {
+        ++asked;
+        return ground(p) || (std::abs(p.z - 6.f) < 0.3f && p.x < 8.f && p.y < 3.f);
+    };
+    REQUIRE(!findWalkPath(wall, { 0.f, 0.5f, 0.f }, { 0.f, 14.f }, 0.7f).empty());
+    MESSAGE("round a wall: " << asked);
+    CHECK(asked < 200000); // detours cost the most: some 60 ms in the game
+}
+
+TEST_CASE("micro behaviour: turning back, a person does not swing wide")
+{
+    using namespace vf::voxel;
+    MicroBehaviour b;
+    REQUIRE(b.configure("grazer 1.8 2 1.15"));
+    b.reset(glm::vec3(0.f), 0.f);
+    b.rig.legCount = 2;
+    b.command = MicroBehaviour::Command::Walk;
+    b.heading = 0.f; // facing +z, wanted: back the way she came
+    float side = 0.f, ahead = 0.f;
+    for (int i = 0; i < 180; ++i) {
+        b.headingTarget = 3.1f;
+        b.hasHeadingTarget = std::abs(std::remainder(3.1f - b.heading, 6.28318531f)) > 0.01f;
+        b.update(1.f / 60.f);
+        side = std::max(side, std::abs(b.offset.x));
+        ahead = std::max(ahead, b.offset.z);
+    }
+    CHECK(side < 0.2f);  // a route keeps about this much room to a wall
+    CHECK(ahead < 0.2f);
+    CHECK(b.offset.z < -1.0f); // and then she is on her way
+}

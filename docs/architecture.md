@@ -42,7 +42,7 @@ Two more rules follow from this:
                         SplatPass (default)   SvoPass (reference)   3DGS / OIT path
                                └─────────────────┬───────────────────┘
                                                  ▼
-                    micro objects ─► fur ─► tone map ─► effects ─► TAA ─► screen
+                    micro objects ─► fur ─► tone map ─► effects ─► screen
                                             (VF_LINEAR_FX=1: effects before tone map)
 ```
 
@@ -132,12 +132,10 @@ top, so brush edits survive layer changes.
 | File | Responsibility |
 |---|---|
 | `render/svo_pass.{hpp,cpp}` | Compute pipeline around `svo_raymarch.comp`; owns the five SSBOs, descriptor set, selection/hover UBO; defines `RaymarchPush` (128 B). |
-| `render/taa_pass.{hpp,cpp}` | TAA resolve compute pass (AABB-clamped history blend, no reprojection). Interactive mode only. |
 | `render/splat_pass.{hpp,cpp}` | Primary Gaussian-surfel raster backend: sky/opaque/water pipelines, chunk draws, frustum + GPU cull + Hi-Z occlusion. |
 | `render/post_pass.{hpp,cpp}` | Deferred post: bloom, AgX tonemap, selection/hover/depth-marker outlines, bounding-box wireframe. |
 | `render/ssao_pass.{hpp,cpp}` | Two-band SSAO (raw AO + apply/blur) over the G-buffer. |
 | `render/ssr_pass.{hpp,cpp}` | Screen-space reflections. |
-| `render/volumetric_fog_pass.{hpp,cpp}` | Volumetric fog march to the G-buffer hit (opt-in). |
 | `render/motion_blur_pass.{hpp,cpp}` | Motion blur using previous-frame camera. |
 | `render/dof_pass.{hpp,cpp}` | Depth of field (focus distance / focal length). |
 | `render/micro_svo_pass.{hpp,cpp}` | Overlay of separate micro-voxel SVO worlds into the main G-buffer, and the RASTER MESH actor path (winding-oriented at load, depth prepass + `EQUAL`). |
@@ -230,9 +228,8 @@ record:
   world pass         splats | SVO | 3DGS (+ OIT composite)
   micro objects      overlay into the same G-buffer
   fur cards
-  post + effects     exposure → tone map + outlines → SSR, SSAO, fog, motion blur, DoF
+  post + effects     exposure → tone map + outlines → SSR, SSAO, motion blur, DoF
                      (VF_LINEAR_FX=1 swaps this: effects on linear HDR, then tone map)
-  TAA                interactive only, when enabled
   copy to swapchain
   sidebar / HUD      ImGui inside its own dynamic-rendering pass
 present
@@ -240,9 +237,9 @@ present
 
 - Two frames are in flight. There is one acquire semaphore per swapchain
   image, which avoids a present deadlock on NVIDIA with X11.
-- Headless modes (`--shot`, `--selftest`, `--smoke`) skip TAA, window
-  events and presenting. The animation clock only advances in interactive
-  mode, so headless frames are reproducible.
+- Headless modes (`--shot`, `--selftest`, `--smoke`) skip window events
+  and presenting. The animation clock only advances in interactive mode,
+  so headless frames are reproducible.
 
 ## Threads
 

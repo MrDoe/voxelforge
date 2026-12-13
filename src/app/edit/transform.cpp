@@ -3,6 +3,10 @@
 // pos/rot/rotX/rotZ, reached from the sidebar's Apply buttons.
 #include "app/app.hpp"
 
+#include "voxel/micro_clip.hpp"
+
+#include <algorithm>
+#include <cctype>
 #include <limits>
 #include <spdlog/spdlog.h>
 
@@ -64,12 +68,17 @@ void App::commitRotation()
         // is applied to the RECORDS at load time, so the re-bake turns it -
         // the same destination-driven map the panel's inspector uses, so the
         // shape keeps its solidity.
-        loadMicroObjects();
-        m_rotationStaged = false;
+        // DEFERRED to pollWorldAndTextures (between frames): this runs from
+        // the sidebar's Apply button, mid-recording, and reload destroys the
+        // buffers the in-flight frame references (2026-12-11 submit failure
+        // on a GLB rotation apply). The manifest is already persisted above;
+        // the reload turns the object when it lands, preview held until then.
+        m_pendingMicroReload = true;
+        m_rotationPreviewPending = true;
         m_rotating = false;
         m_rotateHandle = TrackballHandle::None;
+        m_rotateLastMouse = {};
         m_rotateDy = m_rotateDx = m_rotateDz = 0.f;
-        m_taaFirstFrame = true;
         return;
     }
     // Keep the final GPU preview active until the rebuilt world is swapped in;
@@ -82,7 +91,6 @@ void App::commitRotation()
     refreshPreviewLights();
     m_previewLightsHold = true;
     m_rotationPreviewPending = true;
-    m_taaFirstFrame = true;
     m_rotating = false;
     m_rotateHandle = TrackballHandle::None;
     m_rotateLastMouse = {};
@@ -131,13 +139,17 @@ void App::commitMove()
         // A MICRO object is its own world: re-bake ONLY it (milliseconds)
         // instead of the whole world (seconds), and clear the preview - the
         // object is now where the manifest says it is.
-        updateMicroMovePreview();
-        loadMicroObjects();
+        // DEFERRED like commitRotation: the reload lands in
+        // pollWorldAndTextures between frames, never mid-recording. The drag
+        // preview is already live in the passes, so nothing jumps meanwhile;
+        // the reload puts the object at the persisted pos when it lands (and
+        // resets the preview with the rebuilt world table).
+        m_pendingMicroReload = true;
+        m_rotationPreviewPending = true;
         m_moveStaged = false;
         m_moving = false;
         m_moveDelta = glm::vec3(0.f);
         m_moveLastMouse = {};
-        m_taaFirstFrame = true;
         return;
     }
     m_pendingWorldReload = false;
@@ -151,7 +163,6 @@ void App::commitMove()
     m_moving = false;
     m_moveDelta = glm::vec3(0.f);
     m_moveLastMouse = {};
-    m_taaFirstFrame = true;
 }
 
 void App::cancelMove()
@@ -273,6 +284,71 @@ void App::refreshPreviewLights()
     if (getenv("VF_TRACE"))
         spdlog::info("preview lights: layer {} shifted {} derived clusters",
                      layer, shiftedDerived);
+}
+
+bool App::savePoseAsAnimation(const std::string& layerFile, const std::string& clipName)
+{
+    // The world editor's pose lives in the manifest "pose" array (static
+    // quads). This persists it as a one-key animation clip and hands
+    // playback to the first-clip default, so the saved pose holds in normal
+    // runs exactly where the pose array held it (same entry point as the
+    // World panel's button and the VF_TEST_SAVE_ANIM hook).
+    auto it = std::find_if(
+        m_worldLayers.begin(), m_worldLayers.end(),
+        [&](const vf::voxel::worldfile::WorldLayer& l) { return l.file == layerFile; });
+    if (it == m_worldLayers.end()) {
+        spdlog::warn("save-pose: layer '{}' not in the manifest", layerFile);
+        return false;
+    }
+    if (!isMicroLayer(layerFile)) {
+        spdlog::warn("save-pose: layer '{}' is not a micro layer", layerFile);
+        return false;
+    }
+    if (it->pose.empty()) {
+        spdlog::warn("save-pose: layer '{}' has no pose to save", layerFile);
+        return false;
+    }
+    for (char c : clipName) {
+        if (!(std::isalnum((unsigned char)c) || c == '_')) {
+            spdlog::warn("save-pose: clip name '{}' must be [a-z0-9_]", clipName);
+            return false;
+        }
+    }
+    const int mi = microWorldIndex(layerFile);
+    if (mi < 0 || size_t(mi) >= m_microBehaviours.size() ||
+        m_microBehaviours[size_t(mi)].rig.bones.empty()) {
+        spdlog::warn("save-pose: layer '{}' has no rig to pose", layerFile);
+        return false;
+    }
+    const vf::voxel::MicroRig& rig = m_microBehaviours[size_t(mi)].rig;
+    vf::voxel::MicroClip clip = vf::voxel::microClipFromPose(
+        rig, it->pose, clipName, layerFile, "saved from the world editor pose");
+    const std::vector<std::string> issues = clip.validate(rig);
+    if (!issues.empty()) {
+        for (const auto& iss : issues)
+            spdlog::warn("save-pose: '{}': {}", layerFile, iss);
+        return false;
+    }
+    const size_t slash = layerFile.find_last_of('/');
+    const std::string dir = slash == std::string::npos ? std::string("micro")
+                                                       : layerFile.substr(0, slash);
+    const std::string base = layerFile.substr(
+        slash == std::string::npos ? 0 : slash + 1);
+    const std::string stem = base.substr(0, base.find_last_of('.'));
+    const std::string rel = dir + "/" + stem + "_" + clipName + ".anim";
+    if (!vf::voxel::writeMicroClip(vf::voxel::scenery::root() + "/" + rel, clip)) {
+        spdlog::warn("save-pose: cannot write '{}'", rel);
+        return false;
+    }
+    if (std::find(it->clips.begin(), it->clips.end(), rel) == it->clips.end())
+        it->clips.push_back(rel);
+    it->pose.clear(); // single source of truth: the clip wins over the array
+    it->listed = true;
+    persistWorldLayers();
+    loadMicroObjects(); // the first-clip default starts the saved pose
+    spdlog::info("save-pose: layer '{}' pose -> '{}' ({} tracks)", layerFile, rel,
+                 clip.tracks.size());
+    return true;
 }
 
 } // namespace app

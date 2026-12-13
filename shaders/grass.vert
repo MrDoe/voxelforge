@@ -85,8 +85,21 @@ void main()
     const float seed = fract(sin(float(ci) * 12.9898 + 78.233) * 43758.5453);
     // still air (no "wind" in the scenery) leaves the blade exactly as authored
     const bool windy = pc.b.x > 0.0;
-    const vec3 bend = windy ? windBend(root, len, seed) : vec3(0.0);
-    const vec3 axis = windy ? normalize(dir * len + bend) : dir;
+    // Distance LOD for the sway itself: below ~8 px blade height the motion
+    // is invisible and only shimmers (temporal aliasing), so fade it out;
+    // below ~1.2 px the blade is sub-pixel altogether — collapse the quad to
+    // its root (zero area, no fragments, and the wind math is skipped).
+    // Measured on the meadow camera: grass is the dominant fragment cost
+    // there, and most blades are in the collapsed class.
+    const float dist0 = max(length(pc.camPos.xyz - root), 1e-3);
+    const float mpp0 = 2.0 * pc.a.x * dist0 / max(pc.a.w, 1.0);
+    const float bladePx = len / mpp0;
+    const bool buried = bladePx < 1.2;
+    const float windFade = smoothstep(2.0, 8.0, bladePx);
+    vec3 bend = vec3(0.0);
+    if (windy && windFade > 0.0)
+        bend = windBend(root, len, seed) * windFade;
+    const vec3 axis = (windy && !buried) ? normalize(dir * len + bend) : dir;
 
     // Billboard the card about its strand: the width axis is perpendicular
     // to the strand AND to the camera, so the blade is never edge-on.
@@ -106,7 +119,9 @@ void main()
 
     const float s = (gl_VertexIndex & 2) == 0 ? 0.0 : 1.0;
     const float us = (gl_VertexIndex & 1) == 0 ? -1.0 : 1.0;
-    const vec3 pos = root + dir * (s * len) + bend * s + side * (us * wEff * 0.5);
+    vec3 pos = root + dir * (s * len) + bend * s + side * (us * wEff * 0.5);
+    if (buried)
+        pos = root; // sub-pixel blade: degenerate quad at the root
 
     vWorld = pos;
     vN = n;

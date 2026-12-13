@@ -165,7 +165,7 @@ implies the whole (world-load-dominated) `test-live-edit` matrix. See
   `thresh=0` (exact bytes) by **2.6 %**. State which one you used. The earlier
   "~1.25 %" figure quoted in a few places is an unfiltered exact-diff number
   from a different cell and camera — do not mix it with `thresh=10` results.
-- Debug view 15 passes through tonemap + TAA, so its magenta is **not**
+- Debug view 15 passes through the tonemap, so its magenta is **not**
   `(255,0,255)`. A tight threshold reads a real 2900-px mask as *zero* pixels.
   Match loosely: `r-g > 20 and b-g > 20`.
 - A **top-down camera foreshortens a vertical depth line to a point**. Judge the

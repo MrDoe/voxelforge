@@ -14,6 +14,7 @@
 // layered_world.cpp).
 #include "game/player.hpp"
 #include "app/app.hpp"
+#include "game/walk_path.hpp"
 
 #include "voxel/parallel_for.hpp"
 #include "voxel/glb_mesh.hpp"
@@ -69,17 +70,37 @@ uint64_t fileStamp(const std::string& path)
 void App::bakeMeshSun(std::vector<glm::vec4>& verts) const
 {
     const glm::vec3 sun = glm::vec3(m_sunDir);
-    std::map<std::array<int, 3>, float> known;
-    for (glm::vec4& v : verts) {
-        const glm::vec3 p = glm::vec3(v);
-        const glm::ivec3 q = glm::ivec3(glm::round(p * 25.0f));
+    // Unique 4 cm corners first, marches in parallel over that list, then
+    // scatter. Same representative point per key and the same pure visibility
+    // function, so the baked bytes are unchanged - only the scheduling
+    // differs: per-item serial baking was the micro-load tail (one item's
+    // 7-ray marches running alone while the other cores idled).
+    std::map<std::array<int, 3>, uint32_t> keyOf;
+    std::vector<glm::vec3> corners;
+    std::vector<uint32_t> vertCorner(verts.size());
+    for (size_t vi = 0; vi < verts.size(); ++vi) {
+        const glm::ivec3 q =
+            glm::ivec3(glm::round(glm::vec3(verts[vi]) * 25.0f));
         const std::array<int, 3> key { q.x, q.y, q.z };
-        auto it = known.find(key);
-        if (it == known.end())
-            it = known.emplace(key, vf::voxel::bakedSunVisibility(m_layers.field(), p, sun))
-                     .first;
-        v.w = glm::uintBitsToFloat(
-            vf::voxel::meshVertexSun(glm::floatBitsToUint(v.w), it->second));
+        const auto it = keyOf.find(key);
+        if (it == keyOf.end()) {
+            const uint32_t id = uint32_t(corners.size());
+            keyOf.emplace(key, id);
+            corners.push_back(glm::vec3(verts[vi]));
+            vertCorner[vi] = id;
+        } else {
+            vertCorner[vi] = it->second;
+        }
+    }
+    std::vector<float> vis(corners.size());
+    const auto& field = m_layers.field();
+    vf::voxel::parallelFor(corners.size(), [&](size_t i) {
+        vis[i] = vf::voxel::bakedSunVisibility(field, corners[i], sun);
+    });
+    for (size_t vi = 0; vi < verts.size(); ++vi) {
+        glm::vec4& v = verts[vi];
+        v.w = glm::uintBitsToFloat(vf::voxel::meshVertexSun(
+            glm::floatBitsToUint(v.w), vis[vertCorner[vi]]));
     }
 }
 
@@ -476,9 +497,22 @@ void App::loadMicroObjects()
             vf::voxel::placeMicroRig(rig, offset);
             world.rig = rig;
             microRigs.push_back(rig);
+            // Face anchors in the verts' anchored frame (glbGpuVertices adds
+            // `offset`): rest joint + offset, by joint name when present.
+            auto faceJoint = [&](const char* n, float radius) {
+                for (const auto& j : p.glb->model.joints)
+                    if (j.name == n)
+                        return glm::vec4(j.pos + offset, radius);
+                return glm::vec4(0.f);
+            };
             pendingGlb.push_back({ size_t(microWorldCount),
-                                   vf::voxel::glbGpuVertices(*p.glb, offset),
-                                   p.glb->model.indices });
+                                   vf::voxel::glbGpuVertices(*p.glb, offset, l.weathered),
+                                   p.glb->model.indices,
+                                   vf::voxel::glbAlbedoTexture(p.glb->model),
+                                   vf::voxel::glbNormalTexture(p.glb->model),
+                                   faceJoint("jaw", p.glb->model.jawPainted ? -0.11f : 0.11f),
+                                   faceJoint("eye_l", 0.045f),
+                                   faceJoint("eye_r", 0.045f), faceJoint("head", 0.14f) });
         } else {
             vf::voxel::MicroRig rig;
             vf::voxel::MicroBehaviour kindOf;
@@ -638,6 +672,16 @@ void App::loadMicroObjects()
     // Second pass: NOW that no more fields can move, point the occluders at
     // them. See the reserve above.
     m_microBehaviours.clear();
+    // Sophia's resolved index for the face augmentation (sophiaFace): the
+    // manifest layer NAMED "sophia", matched by file like every other
+    // micro-role lookup. -1 when the scenery has none.
+    m_sophiaMicro = -1;
+    m_sophiaFile.clear();
+    for (const auto& l : layers)
+        if (l.name == "sophia") {
+            m_sophiaFile = l.file;
+            break;
+        }
     // The clip sets are rebuilt from scratch too: they used to be only ever
     // APPENDED to, so a world reload left the old sets in front of the new
     // ones and every index past the first reload pointed at the wrong clip.
@@ -650,6 +694,8 @@ void App::loadMicroObjects()
         oc.aabbMin = m_microFields[i].origin + occluderOffsets[i];
         oc.aabbMax = oc.aabbMin + m_microFields[i].extent();
         m_microOccluders.push_back(oc);
+        if (oc.layerFile == m_sophiaFile)
+            m_sophiaMicro = int(i);
         // a glTF model's box is for the game, not a shape that casts a shadow
         if (oc.layerFile.ends_with(".glb"))
             m_microOccluders.back().castsBaked = false;
@@ -701,6 +747,7 @@ void App::loadMicroObjects()
             b.airTime = was.airTime;
             b.open = was.open; // a door stays as it was left
             b.swing = was.swing;
+            b.clipReleased = was.clipReleased; // a stood-up actor stays up
         }
         // A manifest-issued POSE (rigged movement) overrides the gait: the
         // bones hold the authored rotations.
@@ -789,7 +836,11 @@ void App::loadMicroObjects()
                 }
             }
         }
-        // If a clip set exists, the first clip is the default.
+        // If a clip set exists, the first clip is the default - unless the
+        // policy already ENDED it (a seated actor stood up). `clipReleased`
+        // is carried across reloads in this process; `stood:<file>` is the
+        // game's persistent intent (a `stage:"stand"` effect wrote it), so a
+        // saved game loads her on her feet instead of sitting back down.
         if (!m_microClips.back().empty()) {
             b.active = true;
             if (!wants) {
@@ -798,7 +849,10 @@ void App::loadMicroObjects()
                 if (i < microRigs.size())
                     b.rig = microRigs[i];
             }
-            b.startClip(m_microClips.back().front().get());
+            if (m_game.active && m_game.state.has("stood:" + oc.layerFile))
+                b.clipReleased = true;
+            if (!b.clipReleased)
+                b.startClip(m_microClips.back().front().get());
         }
 
         // A manifest-issued command (from MCP/chat) overrides the default.
@@ -958,6 +1012,11 @@ bool App::animalOnRay(glm::vec3 ro, glm::vec3 rd, float maxDist) const
         const vf::voxel::MicroBehaviour& b = m_microBehaviours[i];
         const vf::voxel::MicroOccluder& o = m_microOccluders[i];
         if (!b.active || !o.field || (b.kind != Kind::Grazer && b.kind != Kind::Soar && b.kind != Kind::Swim))
+            continue;
+        // The first-person body rides at the camera: its field surrounds the
+        // ray origin, so every dig/use would read as "aimed at an animal"
+        // (same exclusion gameSolid makes).
+        if (o.layerFile == "../../assets/models/player_body.glb")
             continue;
         const glm::vec3 lro = b.toLocal(ro), lrd = b.dirToLocal(rd);
         const glm::vec3 inv = glm::vec3(1.0f) / lrd;
@@ -1313,6 +1372,115 @@ void App::toggleDoor(int door)
     spdlog::info("door '{}' {}", group, open ? "opening" : "closing");
 }
 
+// Sophia's face: jaw/gaze/blink params fed to the GLB vertex shader, which
+// deforms jaw/eye verts in rest space about their joint centres (her file
+// weights no verts to those joints - every facial vert rides the head bone,
+// so bone augmentation cannot move them). Envelope from the sounding line,
+// gaze pursuing the camera with saccades, blink by lid squash in-shader.
+// See [[concepts/sophia-arc-plan]].
+void App::sophiaFace(vf::voxel::MicroBehaviour& b, float dt)
+{
+    // Speech: the mixer's current line, or the test hook outside the game
+    // (VF_TEST_SOPHIA_SPEAK forces a speaking loop for headless captures).
+    std::string line;
+    float level = -1.f;
+    if (m_game.active) {
+        auto mix = m_game.audio.mixer();
+        line = mix->speaking();
+        level = mix->speakingLevel();
+    }
+    if (getenv("VF_TEST_SOPHIA_SPEAK"))
+        line = "voice:test_sophia";
+    if (line != m_sophiaLine) {
+        m_sophiaLine = line;
+        m_sophiaLineT = 0.f;
+    }
+    m_sophiaLineT += dt;
+    float env = 0.f;
+    if (m_sophiaLine.find("sophia") != std::string::npos && level >= 0.f) {
+        env = std::sqrt(level); // the recording itself, quiet syllables lifted
+    } else if (m_sophiaLine.find("sophia") != std::string::npos) {
+        // Syllable-ish envelope with phrase gaps (deterministic; the mixer
+        // exposes speaking() but no RMS getter).
+        const float t = m_sophiaLineT;
+        if (std::fmod(t, 3.4f) < 2.9f)
+            env = std::clamp(0.55f + 0.45f * std::sin(t * 12.7f) *
+                                          std::sin(t * 5.3f + 1.7f),
+                             0.f, 1.f);
+    }
+    m_jawAngle += (env * 0.30f - m_jawAngle) * std::min(1.f, dt * 16.f);
+    // test hook: hold the mouth at a given opening for headless captures
+    static const char* const hold = getenv("VF_TEST_SOPHIA_JAW");
+    if (hold)
+        m_jawAngle = std::clamp(float(std::atof(hold)), 0.f, 0.5f);
+    // (jaw angle itself is applied in-shader; see glb_mesh.vert)
+    // Gaze: pursue the camera with saccade jitter; blink by squashing the
+    // eye bones about their joints in anchored-frame Y.
+    m_saccadeT -= dt;
+    auto nextRand = [&]() {
+        m_saccadeSeed = m_saccadeSeed * 1664525u + 1013904223u;
+        return float(m_saccadeSeed >> 8) / 16777216.f;
+    };
+    if (m_saccadeT <= 0.f) {
+        m_saccadeT = 1.6f + nextRand() * 2.2f;
+        m_saccadeOff = glm::vec2((nextRand() - 0.5f) * 0.35f,
+                                  (nextRand() - 0.5f) * 0.22f);
+    }
+    m_blinkT -= dt;
+    if (m_blinkT <= 0.f) {
+        m_blinkT = 2.8f + nextRand() * 2.8f;
+        m_blinkPhase = 0.22f;
+    }
+    float lid = 1.f;
+    if (m_blinkPhase > 0.f) {
+        m_blinkPhase -= dt;
+        const float u = std::clamp(1.f - std::max(m_blinkPhase, 0.f) / 0.22f, 0.f, 1.f);
+        lid = 1.f - 0.85f * std::sin(u * 3.14159f);
+    }
+    // Gaze angles in world terms (the shader applies them in rest space;
+    // her behaviour rotation is yaw-only, so the angles carry over), from
+    // her head to the camera (+ saccade offset), smoothed pursuit.
+    glm::vec3 headA = 0.5f * (m_microOccluders[size_t(m_sophiaMicro)].aabbMin +
+                              m_microOccluders[size_t(m_sophiaMicro)].aabbMax);
+    for (const auto& bone : b.rig.bones)
+        if (bone.name == "head") {
+            headA = bone.a;
+            break;
+        }
+    const glm::vec3 headW = b.toWorld(headA);
+    // While she speaks, hold eye contact: shrink the saccade wander so the
+    // gaze stays on the speaker's face instead of roaming.
+    const float gazeAmp =
+        (!line.empty() && line.find("sophia") != std::string::npos) ? 0.3f : 1.f;
+    const glm::vec3 toCam = m_camera.pos +
+                            glm::vec3(m_saccadeOff.x, m_saccadeOff.y, 0.f) * gazeAmp -
+                            headW;
+    float yawT = 0.f, pitchT = 0.f;
+    const float wl = glm::length(toCam);
+    if (wl > 1e-4f) {
+        const glm::vec3 d = toCam / wl;
+        const glm::vec3 fwdW = glm::normalize(b.rot * b.rig.forward);
+        const float crossY = fwdW.z * d.x - fwdW.x * d.z;
+        const float dotH = fwdW.x * d.x + fwdW.z * d.z;
+        yawT = std::clamp(std::atan2(crossY, dotH), -0.32f, 0.32f);
+        pitchT = std::clamp(std::asin(std::clamp(d.y, -1.f, 1.f)), -0.2f, 0.2f);
+    }
+    const float sm = std::min(1.f, dt * 9.f);
+    m_gazeYaw += (yawT - m_gazeYaw) * sm;
+    m_gazePitch += (pitchT - m_gazePitch) * sm;
+    m_microSvoPass.setFaceAnim(size_t(m_sophiaMicro),
+                               glm::vec4(m_jawAngle, m_gazeYaw, m_gazePitch, lid));
+    // Hair wind: scenery wind direction into rest space (her behaviour
+    // rotation is yaw-only), scaled to a tip displacement in the shader.
+    if (m_windStrength > 0.f) {
+        const float a = glm::radians(m_windHeadingDeg);
+        const glm::vec3 windW(std::cos(a), 0.f, std::sin(a));
+        const glm::vec3 windRest = glm::transpose(b.rot) * windW;
+        m_microSvoPass.setFaceWind(size_t(m_sophiaMicro),
+                                   glm::vec4(windRest * (m_windStrength * 0.06f), 1.f));
+    }
+}
+
 void App::updateMicroBehaviours(float dt)
 {
     // VF_TRACE_BEHAVIOUR cost accounting: cumulative milliseconds per frame
@@ -1345,6 +1513,13 @@ void App::updateMicroBehaviours(float dt)
     // staged move or a staged rotation): then the transform is the user's,
     // not the animal's.
     std::string shut; // the door group heard falling shut this frame
+
+    // GAME: is a dialogue playing? The game's own notion is the voice line
+    // being said plus the authored messages still on screen. Both advance in
+    // updateGame, so this reads last frame's state - one frame is nothing.
+    const bool dialoguePlaying =
+        m_game.active && (m_game.audio.mixer()->speaking() != "" ||
+                          !m_game.messages.empty());
 
     // THE FLOCKS: what each flock animal sees of the others, from last
     // frame's poses (the order of the loop below must not matter).
@@ -1478,12 +1653,12 @@ void App::updateMicroBehaviours(float dt)
             }
             b.animateBones();
             m_microSvoPass.setWorldAnimation(
-                i, b.offset, b.rot, b.pivot, true,
+                i, b.renderOffset(), b.rot, b.pivot, true,
                 b.kind == vf::voxel::MicroBehaviour::Kind::Hinge);
             if (!b.boneRot.empty())
                 m_microSvoPass.setBoneRotations(i, b.boneRot, b.boneXform);
             if (fi >= 0)
-                m_furPass.setWorldAnimation(size_t(fi), b.offset, b.rot, b.pivot, true);
+                m_furPass.setWorldAnimation(size_t(fi), b.renderOffset(), b.rot, b.pivot, true);
             continue;
         }
 
@@ -1496,9 +1671,264 @@ void App::updateMicroBehaviours(float dt)
         if (!frozen) {
             if (m_game.active) { // an animal sees the player on its own level
                 const glm::vec3 to = m_game.player.pos - (b.pivot + b.offset);
+                const glm::vec2 flat(to.x, to.z);
                 if (std::abs(to.y) < 2.0f)
-                    b.notice(glm::vec2(to.x, to.z), m_game.running);
+                    b.notice(flat, m_game.running);
+                // AN ORDER (hers or the player's) owns her feet: see
+                // sophia_mind.cpp.
+                // (only her own voice holds her up - a note on screen does not)
+                // Read first, in a statement of its own: mixer() holds the audio
+                // lock until its expression ends, and she plays sounds herself.
+                const bool herVoice =
+                    int(i) == m_sophiaMicro &&
+                    m_game.audio.mixer()->speaking().find("sophia") != std::string::npos;
+                const bool minded =
+                    int(i) == m_sophiaMicro && sophiaMindSteer(i, b, dt, herVoice);
+                // THE CONVERSATION. The character the dialogue belongs to
+                // (the manifest layer named "sophia") holds still and faces
+                // the speaker while a line sounds or a message is on screen -
+                // even while a clip owns her stance (the opening sit).
+                if (int(i) == m_sophiaMicro &&
+                    !minded && (dialoguePlaying || m_game.chatting) &&
+                    glm::length(flat) < 8.0f) {
+                    // Sophia turns her whole body only when her neck cannot.
+                    bool round = int(i) != m_sophiaMicro;
+                    if (!round && !(b.clip && b.clipActive)) {
+                        const float off =
+                            std::remainder(std::atan2(flat.x, flat.y) - b.heading, 6.28318531f);
+                        m_game.mind.turning = vf::game::turnsBody(off, m_game.mind.turning);
+                        round = m_game.mind.turning;
+                    }
+                    if (round)
+                        b.converse(flat);
+                    // Eye contact: the head pitches toward the speaker's
+                    // eyes while she speaks (cleared when the dialogue ends).
+                    b.lookEye = m_camera.pos;
+                    b.hasLook = true;
+                } else if (int(i) == m_sophiaMicro) {
+                    b.hasLook = false;
+                }
+                // FIRE SIT: while the fire burns, Sophia keeps it — she
+                // walks over and sits at the pit, beside the player when he
+                // sits there (as close as the pit allows), else at her own
+                // seat on the approach side, facing the flames; when the
+                // fire dies (or he stands) she rises through her stand clip.
+                // Steering is App-side (heading target + walker response).
+                const bool benchSeat = m_game.data.fire.seatY > 0.f;
+                const std::string seatClip = benchSeat ? "bench" : "sit";
+                if (int(i) == m_sophiaMicro && m_game.active && !herVoice &&
+                    !minded && !m_game.chatting && m_game.data.fire.enabled &&
+                    m_game.state.fireBurns() &&
+                    (m_game.sitting || m_game.state.has("done:sophia_talk"))) {
+                    const glm::vec3 firePos = m_game.data.fire.pos;
+                    const glm::vec3 centre0 =
+                        0.5f * (m_microOccluders[i].aabbMin + m_microOccluders[i].aabbMax);
+                    const glm::vec3 cur = centre0 + b.offset;
+                    glm::vec2 spot;
+                    if (m_game.sitting) {
+                        glm::vec2 toFire(m_game.sitPos.x - firePos.x,
+                                         m_game.sitPos.z - firePos.z);
+                        const float fl = glm::length(toFire);
+                        toFire = fl > 1e-4f ? toFire / fl : glm::vec2(1.f, 0.f);
+                        glm::vec2 lat(-toFire.y, toFire.x);
+                        if (glm::dot(lat, glm::vec2(cur.x, cur.z) -
+                                              glm::vec2(m_game.sitPos.x,
+                                                        m_game.sitPos.z)) < 0.f)
+                            lat = -lat;
+                        spot = glm::vec2(m_game.sitPos.x + lat.x * 0.62f,
+                                         m_game.sitPos.z + lat.y * 0.62f);
+                    } else if (benchSeat) {
+                        spot = glm::vec2(firePos.x, firePos.z) +
+                               m_game.data.fire.seatDir * (m_game.data.fire.radius + 0.45f);
+                    } else {
+                        glm::vec2 fromFire(cur.x - firePos.x, cur.z - firePos.z);
+                        if (glm::length(fromFire) < 1e-4f)
+                            fromFire = glm::vec2(0.f, 1.f);
+                        fromFire = glm::normalize(fromFire);
+                        const float r = m_game.data.fire.radius + 0.55f;
+                        spot = glm::vec2(firePos.x + fromFire.x * r,
+                                         firePos.z + fromFire.y * r);
+                    }
+                    const float dist =
+                        glm::length(glm::vec2(cur.x, cur.z) - spot);
+                    const bool seatedHere = m_game.sophiaFireSit && b.clip &&
+                                            b.clipActive && b.clip->name == seatClip;
+                    auto findClip = [&](const char* nm) {
+                        const vf::voxel::MicroClip* found = nullptr;
+                        if (i < m_microClips.size())
+                            for (const auto& c : m_microClips[i])
+                                if (c->name == nm) {
+                                    found = c.get();
+                                    break;
+                                }
+                        return found;
+                    };
+                    if (seatedHere) {
+                        b.converse(glm::vec2(firePos.x, firePos.z) -
+                                   glm::vec2(cur.x, cur.z));
+                        // the last of the way onto the seat, eased
+                        const float k = std::min(1.f, dt * 4.f);
+                        b.offset.x += (spot.x - cur.x) * k;
+                        b.offset.z += (spot.y - cur.z) * k;
+                    } else if (dist < 0.85f) {
+                        if (const vf::voxel::MicroClip* sit = findClip(seatClip.c_str())) {
+                            b.startClip(sit);
+                            m_game.sophiaFireSit = true;
+                            spdlog::info("game: sophia sits by the fire");
+                        }
+                    } else if (b.clip && b.clipActive && b.clip->name == "sit") {
+                        // Seated somewhere else (the beach): stand first.
+                        b.startClip(findClip("stand"));
+                        b.clipReleased = true;
+                    } else {
+                        // round whatever is between, not straight at it
+                        m_game.sophiaSteering = true;
+                        sophiaWalkTo(i, b, dt, spot, 0.6f);
+                    }
+                } else if (int(i) == m_sophiaMicro &&
+                           (m_game.sophiaFireSit || m_game.sophiaSteering) &&
+                           !m_game.chatting && !herVoice && !minded) {
+                    if (m_game.sophiaFireSit) {
+                        const vf::voxel::MicroClip* stand = nullptr;
+                        if (i < m_microClips.size() && !benchSeat) // off a log: just up
+                            for (const auto& c : m_microClips[i])
+                                if (c->name == "stand") {
+                                    stand = c.get();
+                                    break;
+                                }
+                        b.startClip(stand);
+                        spdlog::info("game: sophia rises from the fire");
+                    }
+                    // Steering that never arrived (the player stood first)
+                    // must not leak Command::Walk forever.
+                    m_game.sophiaFireSit = false;
+                    m_game.sophiaSteering = false;
+                    b.hasHeadingTarget = false;
+                    if (b.command == vf::voxel::MicroBehaviour::Command::Walk)
+                        b.command = vf::voxel::MicroBehaviour::Command::Auto;
+                }
+                // GETTING UP. A `stage:"stand"` effect (gameUse) recorded
+                // the intent; once the talking is over she stands. The stand
+                // clip is an authored one-shot motion primitive; without one
+                // the stance simply hands back to the gait.
+                if (int(i) == m_sophiaMicro && !dialoguePlaying &&
+                    !m_game.sophiaFireSit &&
+                    m_game.state.has("stood:" + m_microOccluders[i].layerFile) &&
+                    b.clip && b.clipActive && b.clip->name == "sit") {
+                    const vf::voxel::MicroClip* stand = nullptr;
+                    if (i < m_microClips.size())
+                        for (const auto& c : m_microClips[i])
+                            if (c->name == "stand") {
+                                stand = c.get();
+                                break;
+                            }
+                    const std::string was = b.clip->name;
+                    b.startClip(stand);
+                    b.clipReleased = true;
+                    spdlog::info("micro: '{}' {} ({})",
+                                 m_microOccluders[i].layerFile,
+                                 stand ? "stands up" : "released its clip",
+                                 was);
+                }
             }
+            // FIRST-PERSON BODY: pin this behaviour to the player. The feed
+            // runs before update() so the gait poses from the speed actually
+            // walked (the previous frame's final transform — behaviours
+            // update before the game moves the player, and the render lands
+            // on the camera either way).
+            if (m_game.active &&
+                m_microOccluders[i].layerFile ==
+                    "../../assets/models/player_body.glb") {
+                const vf::voxel::MicroOccluder& oc = m_microOccluders[i];
+                const glm::vec3 size = oc.aabbMax - oc.aabbMin;
+                const glm::vec3 cRel(0.5f * size.x, 0.f, 0.5f * size.z);
+                const glm::vec3 fwd = m_camera.forward();
+                b.heading = std::atan2(fwd.x, fwd.z);
+                b.hasHeadingTarget = false;
+                const float hy = b.heading;
+                const glm::mat3 Ry(glm::vec3(std::cos(hy), 0.f, -std::sin(hy)),
+                                   glm::vec3(0.f, 1.f, 0.f),
+                                   glm::vec3(std::sin(hy), 0.f, std::cos(hy)));
+                // seated a little behind the eyes: the chest must never stand
+                // in the forward view, and looking down still finds it
+                constexpr float kBehindEyes = 0.22f;
+                b.offset = m_game.player.pos - oc.aabbMin - Ry * cRel -
+                           glm::vec3(std::sin(hy), 0.f, std::cos(hy)) * kBehindEyes;
+                static float lastWalked = -1.f;
+                const float walked = m_game.player.walked;
+                const float speedInst =
+                    (lastWalked >= 0.f && dt > 1e-4f && walked >= lastWalked)
+                        ? (walked - lastWalked) / dt
+                        : 0.f;
+                lastWalked = walked;
+                if (m_game.sitting) {
+                    b.command = vf::voxel::MicroBehaviour::Command::Stop;
+                    // hips on the ground, so the folded legs lie below the view
+                    // (on a log: hips on its top, which is where he stands)
+                    const bool bench = m_game.data.fire.seatY > 0.f &&
+                                       glm::distance(glm::vec2(m_game.sitPos.x, m_game.sitPos.z),
+                                                     glm::vec2(m_game.data.fire.pos.x,
+                                                               m_game.data.fire.pos.z)) < 3.f;
+                    b.offset.y -= bench ? 0.84f : 0.62f;
+                    {
+                        b.poseRot.assign(b.rig.bones.size(), glm::mat3(1.f));
+                        auto setPose = [&](const char* nm, glm::vec3 deg) {
+                            for (size_t bi = 0; bi < b.rig.bones.size(); ++bi)
+                                if (b.rig.bones[bi].name == nm)
+                                    b.poseRot[bi] = vf::voxel::boneEulerMatrix(
+                                        b.rig.bones[bi].role ==
+                                                vf::voxel::BoneRole::Knee
+                                            ? deg * 0.5f
+                                            : deg);
+                        };
+                        // Floor sit, legs crossed: thighs forward+out, shins
+                        // folded back under, hands resting toward the knees.
+                        setPose("thigh_l", bench ? glm::vec3(-104.f, -8.f, 0.f)
+                                                 : glm::vec3(-95.f, -38.f, 14.f));
+                        setPose("thigh_r", bench ? glm::vec3(-104.f, 8.f, 0.f)
+                                                 : glm::vec3(-95.f, 38.f, -14.f));
+                        setPose("shin_l", glm::vec3(bench ? 104.f : 128.f, 0.f, 0.f));
+                        setPose("shin_r", glm::vec3(bench ? 104.f : 128.f, 0.f, 0.f));
+                        setPose("foot_l", glm::vec3(-18.f, 0.f, 0.f));
+                        setPose("foot_r", glm::vec3(-18.f, 0.f, 0.f));
+                        setPose("spine", glm::vec3(9.f, 0.f, 0.f));
+                        setPose("chest", glm::vec3(7.f, 0.f, 0.f));
+                        setPose("neck", glm::vec3(2.f, 0.f, 0.f));
+                        setPose("head", glm::vec3(-12.f, 0.f, 0.f));
+                        setPose("upperarm_l", glm::vec3(-34.f, 0.f, 8.f));
+                        setPose("upperarm_r", glm::vec3(-34.f, 0.f, -8.f));
+                        setPose("forearm_l", glm::vec3(-42.f, 0.f, 0.f));
+                        setPose("forearm_r", glm::vec3(-42.f, 0.f, 0.f));
+                        b.poseActive = true;
+                    }
+                } else {
+                    const bool moving =
+                        speedInst > 0.15f && m_game.player.onGround;
+                    // standing still, hold the body upright: left to itself a
+                    // grazer's idle bends it forward, into the eyes
+                    b.poseActive = !moving;
+                    if (!moving)
+                        b.poseRot.assign(b.rig.bones.size(), glm::mat3(1.f));
+                    b.command = moving
+                                    ? vf::voxel::MicroBehaviour::Command::Walk
+                                    : vf::voxel::MicroBehaviour::Command::Stop;
+                    if (moving) {
+                        b.speed = std::clamp(speedInst, 0.2f, 6.f);
+                        b.stride = std::clamp(speedInst * 0.55f, 0.7f, 1.7f);
+                    }
+                }
+                // Swimming/climbing: the camera IS the body then, own limbs
+                // would block the view — sink it out of sight.
+                static const bool hidden = [] {
+                    const char* e = getenv("VF_FP_BODY");
+                    return e && e[0] == '0';
+                }();
+                if (hidden || m_game.player.inWater || m_game.player.onTrunk ||
+                    m_game.player.climbing)
+                    b.offset.y -= 60.f;
+            }
+            if (m_game.active && int(i) == m_sophiaMicro)
+                sophiaStance(b, dt);
             b.update(dt);
             // How long the cached escape answer has stood unanswered.
             b.scanAge += dt;
@@ -1514,8 +1944,17 @@ void App::updateMicroBehaviours(float dt)
         double probeMs = 0.0;
         bool blockedNow = false;
         int whyNow = 0; // 1 water, 2 world object cell, 3 another micro object
-        if (!frozen && i < m_microFields.size()) {
-            blockedNow = microFootprintBlocked(int(i), b.offset, &whyNow);
+        if (!frozen && i < m_microFields.size() &&
+            m_microOccluders[i].layerFile !=
+                "../../assets/models/player_body.glb") {
+            // (the first-person body is pinned to the player by the feed
+            // above; obstacle withdrawal/escape would fight it every frame)
+            // Sophia on an errand follows a way searched for her own width
+            // (walk_path); the animals' round footprint would refuse gaps it fits.
+            blockedNow = !(int(i) == m_sophiaMicro &&
+                           ((m_game.mind.order != "none" && !m_game.mind.path.empty()) ||
+                            m_game.sophiaFireSit)) &&
+                         microFootprintBlocked(int(i), b.offset, &whyNow);
             if (costTrace) {
                 probeMs = nowMs() - tObst0;
                 cProbe += probeMs;
@@ -1737,16 +2176,84 @@ void App::updateMicroBehaviours(float dt)
         // animal's feet must not sink into the terrain). The bone transforms
         // are in the ANCHORED frame and independent of the locomotion offset,
         // so re-running animateBones after the clamp would be identical.
+        // SLOPE FEED. A legged `followGround` walker gets the terrain under
+        // its hooves BEFORE the bones are posed: groundAt makes legIK plant
+        // each hoof on its own ground, and the slope targets (the terrain
+        // gradient across the stance, recomputed every frame) tilt the body
+        // onto the local slope — eased inside update(), so this frame's pose
+        // uses last frame's tilt and the targets apply from the next. Without
+        // it a rigid flat body touches a slope with only its highest hoof.
+        // Skipped for a frozen (pinned) pose, whose determinism is the point.
+        // (The studio target needs no exemption: with no world loaded every
+        // terrainTopAt sample is invalid and both the targets and legIK's
+        // groundY fall back to the flat plane; with --anim-world the terrain
+        // is real and the feed is correct there too.)
+        {
+            const bool slopeWanted = b.followGround && !frozen;
+            b.groundAt =
+                slopeWanted
+                    ? std::function<float(float, float)>(
+                          [this](float x, float z) { return terrainTopAt(x, z); })
+                    : std::function<float(float, float)>();
+            b.slopePitchTarget = 0.f;
+            b.slopeRollTarget = 0.f;
+            if (slopeWanted && !b.rig.bones.empty()) {
+                thread_local std::vector<glm::vec3> restTips, posedTips;
+                const int nh = b.hoofTips(restTips, posedTips);
+                glm::vec3 fwdR = b.rig.forward;
+                const float fl = glm::length(fwdR);
+                if (nh > 0 && fl > 1e-4f) {
+                    fwdR /= fl;
+                    glm::vec3 sideR = glm::cross(b.rig.up, fwdR);
+                    const float sl = glm::length(sideR);
+                    if (sl > 1e-4f) {
+                        sideR /= sl;
+                        float halfL = 0.f, halfW = 0.f;
+                        for (const glm::vec3& t : restTips) {
+                            const glm::vec3 d = t - b.rig.center;
+                            halfL = std::max(halfL, std::abs(glm::dot(d, fwdR)));
+                            halfW = std::max(halfW, std::abs(glm::dot(d, sideR)));
+                        }
+                        if (halfL > 0.05f && halfW > 0.03f) {
+                            const float yaw =
+                                b.heading + (b.sideways ? 1.5707963f : 0.f);
+                            const glm::vec3 fwdW(std::sin(yaw), 0.f, std::cos(yaw));
+                            const glm::vec3 sideW(std::cos(yaw), 0.f, -std::sin(yaw));
+                            const float cx = b.pivot.x + b.offset.x;
+                            const float cz = b.pivot.z + b.offset.z;
+                            const float gF = terrainTopAt(cx + fwdW.x * halfL,
+                                                          cz + fwdW.z * halfL);
+                            const float gB = terrainTopAt(cx - fwdW.x * halfL,
+                                                          cz - fwdW.z * halfL);
+                            const float gS = terrainTopAt(cx + sideW.x * halfW,
+                                                          cz + sideW.z * halfW);
+                            const float gO = terrainTopAt(cx - sideW.x * halfW,
+                                                          cz - sideW.z * halfW);
+                            if (gF > -1e8f && gB > -1e8f && gS > -1e8f && gO > -1e8f) {
+                                b.slopePitchTarget =
+                                    std::clamp(-std::atan2(gF - gB, 2.f * halfL),
+                                               -0.35f, 0.35f);
+                                b.slopeRollTarget =
+                                    std::clamp(std::atan2(gS - gO, 2.f * halfW),
+                                               -0.35f, 0.35f);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         b.animateBones();
-        // GROUND CLAMP. A grazing animal stands on the terrain: bring its
-        // lowest SOLID cell to the highest ground under the footprint (the max
-        // at the four corners is what stops a slope swallowing the downhill
-        // edge). `followGround` walkers correct BOTH ways - an animal authored
-        // a little above the heightfield must settle onto it, not hover - and
-        // do so gently so a step in the terrain eases the body instead of
-        // snapping it. `offset.y` is the locomotion channel: it is NOT reset
-        // by the gait bob (which lives in `bodyOffset`), so this correction
-        // accumulates across frames.
+        // GROUND CLAMP. A grazing animal stands on the terrain. For a legged
+        // rig the clamp is PER-HOOF (below): each posed hoof bottom against
+        // the terrain under itself, tightest constraint wins. `followGround`
+        // walkers correct BOTH ways - an animal authored a little above the
+        // heightfield must settle onto it, not hover - and do so gently so a
+        // step in the terrain eases the body instead of snapping it.
+        // `offset.y` is the locomotion channel: it is NOT reset by the gait
+        // bob (which lives in `bodyOffset`), so this correction accumulates
+        // across frames. A rig with no legs (a rigid scuttler) keeps the
+        // older AABB rule: lowest posed AABB corner to the highest corner
+        // ground, which is exact for a single rigid box.
         if (i < m_microFields.size() && i < m_microOccluders.size()) {
             const vf::voxel::MicroField& f = m_microFields[i];
             const vf::voxel::MicroOccluder& o = m_microOccluders[i];
@@ -1757,6 +2264,63 @@ void App::updateMicroBehaviours(float dt)
                 const glm::vec3 lo = grid + glm::vec3(f.solidMin) * f.voxel;
                 const glm::vec3 hi =
                     grid + glm::vec3(f.solidMax + 1) * f.voxel;
+                // PER-HOOF GROUND CONTACT, the normal path for a legged
+                // walker: each hoof's posed bottom (tip minus the skirt below
+                // the joint, measured against the rest AABB bottom `lo.y`, so
+                // at rest every hoof bottom IS lo.y) against the terrain under
+                // itself; offset.y moves by the tightest constraint. A lifted
+                // swing hoof never binds. The rule this replaces — lowest
+                // posed AABB corner vs highest corner ground — held the isle's
+                // sheep and goats 0.2–0.6 m in the air (VF_TRACE_GROUND,
+                // measured 2026-12-09): the corners are EMPTY points, and
+                // rotating them by their nearest bone (a grazing head chain, a
+                // swinging leg) drags the phantom bottom decimetres below any
+                // real hoof, while the highest AABB corner sits beyond the
+                // stance on ground no hoof ever stands on.
+                bool hoofClamped = false;
+                {
+                    thread_local std::vector<glm::vec3> restTips, posedTips;
+                    const int nh = b.hoofTips(restTips, posedTips);
+                    float deficit = -1e9f, clearMin = 1e9f, clearMax = -1e9f;
+                    for (int k = 0; k < nh; ++k) {
+                        const float skirt = restTips[size_t(k)].y - lo.y;
+                        const glm::vec3 w =
+                            b.rot * (posedTips[size_t(k)] - b.pivot) + b.pivot;
+                        const float g =
+                            terrainTopAt(w.x + b.offset.x, w.z + b.offset.z);
+                        if (g <= -1e8f)
+                            continue;
+                        const float clear =
+                            (w.y - skirt + b.renderOffset().y) - g;
+                        clearMin = std::min(clearMin, clear);
+                        clearMax = std::max(clearMax, clear);
+                        deficit = std::max(deficit, 0.002f - clear);
+                    }
+                    if (deficit > -1e8f) {
+                        hoofClamped = true;
+                        float applied = 0.f;
+                        if (b.followGround)
+                            applied = std::clamp(deficit, -0.02f, 0.03f);
+                        else if (deficit > 0.f)
+                            applied = std::min(deficit, 0.03f);
+                        b.offset.y += applied;
+                        static const bool traceHoof =
+                            getenv("VF_TRACE_GROUND") != nullptr;
+                        if (traceHoof && b.followGround) {
+                            static int seen[512] = {};
+                            if (i < 512 && (++seen[i] % 60) == 0)
+                                spdlog::info(
+                                    "ground[{}] '{}' hoof deficit={:+.3f} applied={:+.3f} "
+                                    "hoofClear[min={:+.3f} max={:+.3f} n={}] gaitBob={:+.3f} "
+                                    "slope=({:+.3f},{:+.3f}) state={} off.y={:+.3f}",
+                                    i, o.layerFile, double(deficit), double(applied),
+                                    double(clearMin + applied), double(clearMax + applied),
+                                    nh, double(b.gaitBob), double(b.slopePitch),
+                                    double(b.slopeRoll), int(b.state), double(b.offset.y));
+                        }
+                    }
+                }
+                if (!hoofClamped) {
                 float ground =
                     terrainTopAt(0.5f * (lo.x + hi.x) + b.offset.x,
                                     0.5f * (lo.z + hi.z) + b.offset.z);
@@ -1818,7 +2382,7 @@ void App::updateMicroBehaviours(float dt)
                         if (minY < 1e8f)
                             posedLowest = minY;
                     }
-                    const float bottom = b.offset.y + posedLowest;
+                    const float bottom = b.renderOffset().y + posedLowest;
                     if (b.followGround) {
                         // both ways, gently: a walker on a slope neither
                         // sinks in nor floats off it
@@ -1834,7 +2398,56 @@ void App::updateMicroBehaviours(float dt)
                         const float cap = 0.03f; // m per frame
                         b.offset.y += std::min(need, cap);
                     }
+                    // VF_TRACE_GROUND: what the clamp SERVED vs what the hooves
+                    // actually got. `ground` is the max over the rest AABB's
+                    // corners and `posedLowest` the lowest posed AABB corner -
+                    // neither is a hoof. Compare both against the posed leg
+                    // tips and the terrain under each, and the hover (or sink)
+                    // decomposes into corner-max vs phantom-corner terms.
+                    static const bool traceGround = getenv("VF_TRACE_GROUND") != nullptr;
+                    if (traceGround && b.followGround) {
+                        static int seen[512] = {};
+                        if (i < 512 && (++seen[i] % 60) == 0) {
+                            float hoofMin = 1e9f, hoofMax = -1e9f;
+                            int hooves = 0;
+                            for (size_t k = 0; k < b.rig.bones.size(); ++k) {
+                                const auto& rb = b.rig.bones[k];
+                                const bool lower = rb.role == vf::voxel::BoneRole::LowerLeg;
+                                bool isParent = false;
+                                if (rb.role == vf::voxel::BoneRole::Leg)
+                                    for (const auto& ob : b.rig.bones)
+                                        if (ob.role == vf::voxel::BoneRole::LowerLeg &&
+                                            ob.parent == int(k))
+                                            isParent = true;
+                                if (!lower && !(rb.role == vf::voxel::BoneRole::Leg && !isParent))
+                                    continue;
+                                if (k >= b.boneRot.size() || k >= b.boneXform.size())
+                                    continue;
+                                const glm::vec3 posed = b.boneRot[k] * rb.b + b.boneXform[k];
+                                const glm::vec3 w = b.rot * (posed - b.pivot) + b.pivot;
+                                const float g = terrainTopAt(w.x + b.offset.x, w.z + b.offset.z);
+                                if (g <= -1e8f)
+                                    continue;
+                                const float clear =
+                                    w.y + b.renderOffset().y - g;
+                                hoofMin = std::min(hoofMin, clear);
+                                hoofMax = std::max(hoofMax, clear);
+                                ++hooves;
+                            }
+                            spdlog::info(
+                                "ground[{}] '{}' groundMax={:+.3f} lo.y={:+.3f} "
+                                "posedLowest={:+.3f} phantom={:+.3f} bottomGround={:+.3f} "
+                                "hoofClear[min={:+.3f} max={:+.3f} n={}] gaitBob={:+.3f} "
+                                "state={} off.y={:+.3f}",
+                                i, o.layerFile, double(ground), double(lo.y),
+                                double(posedLowest), double(lo.y - posedLowest),
+                                double(b.renderOffset().y + posedLowest - ground),
+                                hooves ? hoofMin : 0.0, hooves ? hoofMax : 0.0, hooves,
+                                double(b.gaitBob), int(b.state), double(b.offset.y));
+                        }
+                    }
                 }
+                } // !hoofClamped (the AABB fallback above)
             }
         }
         if (costTrace)
@@ -1846,16 +2459,23 @@ void App::updateMicroBehaviours(float dt)
                          double(b.offset.z), double(b.heading), double(b.gait),
                          int(b.state));
         const double tUp0 = costTrace ? nowMs() : 0.0;
-        m_microSvoPass.setWorldAnimation(i, b.offset, b.rot, b.pivot, true);
+        // The RENDERED offset, not `offset`: legIK plants hooves in the
+        // renderOffset frame (toWorld/toLocal fold the gait bob in), so
+        // uploading bare `offset` here rendered every walking hoof
+        // |gaitBob| above its planted spot — the sink the legs were posed
+        // for never reached the screen.
+        m_microSvoPass.setWorldAnimation(i, b.renderOffset(), b.rot, b.pivot, true);
         // The SKELETON's bones: the gait drives them, and the pass rewrites
         // their rotations (the segments and the joints stay as they were
-        // uploaded).
+        // uploaded). Sophia's face augments hers in place first (jaw/gaze).
+        if (int(i) == m_sophiaMicro)
+            sophiaFace(b, dt);
         m_microSvoPass.setBoneRotations(i, b.boneRot, b.boneXform);
         // The COAT follows the walk: the behaviour moves the animal, and a
         // coat left in the rest pose would hang in the air where the animal
         // used to be.
         if (fi >= 0 && !noFurAnim) {
-            m_furPass.setWorldAnimation(size_t(fi), b.offset, b.rot, b.pivot, true);
+            m_furPass.setWorldAnimation(size_t(fi), b.renderOffset(), b.rot, b.pivot, true);
             // Per-bone: the bones' transforms are in the WORLD frame (the rig
             // was shifted by the layer's offset); the fur cards live in the
             // object's LOCAL frame. The translation must be converted with
@@ -2238,7 +2858,6 @@ void App::studioLookFrom(glm::vec3 dir)
     m_camera.yaw = std::atan2(d.z, d.x);
     m_camera.pitch = std::asin(d.y);
     m_studio.camOffsetSet = false;
-    m_taaFirstFrame = true;
 }
 
 void App::studioSetTarget(const std::string& layerFile)

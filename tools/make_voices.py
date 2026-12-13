@@ -81,6 +81,10 @@ def main():
     ap.add_argument("--voice", action="append", required=True,
                     metavar="SPEAKER=CLIP,TRANSCRIPT")
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--speed", type=float, default=1.0,
+                    help="speech speed multiplier passed to cosyvoice-cli "
+                         "(the RL model's default pace runs ~60 wpm; the "
+                         "shipped Castaway lines sit at 90-140 wpm, ~2.0)")
     ap.add_argument("ids", nargs="*", help="lines to speak (default: all)")
     args = ap.parse_args()
 
@@ -115,7 +119,8 @@ def main():
             raw = os.path.join(tmp, line["id"] + ".wav")
             run(base + ["--model", args.model, "--prompt-speech",
                         prompts[line["speaker"]], "--text", line["text"],
-                        "--seed", str(args.seed), "--output", raw], env)
+                        "--seed", str(args.seed), "--speed", str(args.speed),
+                        "--output", raw], env)
             final = os.path.join(out, line["id"] + ".mp3")
             {"radio": radio_filter, "tape": tape_filter}.get(line["speaker"], plain)(
                 raw, final)

@@ -31,9 +31,10 @@ permissions:
   - action: find_usages
     resource: "*"
     effect: allow
+  # Disabled in this workspace (routes to local qwen4-35b via llama-swap; GPU contention).
   - action: describe_image
     resource: "*"
-    effect: allow
+    effect: deny
   - action: recall_quirks
     resource: "*"
     effect: allow

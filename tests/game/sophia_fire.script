@@ -1,0 +1,26 @@
+# At the camp fire: light it, sit down; she walks round and sits on the log
+# beside you (tests/game/sophia_check.sh fire).
+settle
+wait 0.5
+flag done:sophia_talk
+carry torch
+wood 3
+teleport -6.5 1.4 -14.6
+lookat -6.5 0.95 -16.0
+use
+wait 0.5
+expect fire on
+use
+wait 25.0
+expect sophia sitting
+expect sophia near 1.0
+lookat -5.3 1.25 -16.9
+wait 1.0
+screenshot
+lookat -5.6 0.9 -16.2
+wait 1.0
+screenshot
+teleport -8.5 1.4 -17.5
+lookat -5.5 0.9 -17.1
+wait 3.0
+screenshot

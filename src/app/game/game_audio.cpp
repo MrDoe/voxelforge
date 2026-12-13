@@ -70,6 +70,20 @@ bool App::gameLoadAudio()
         }
         live.layerFile = it->file;
     }
+    // interactables on a micro layer follow that layer's object
+    g.interactLayerFile.assign(g.data.interactables.size(), {});
+    for (size_t i = 0; i < g.data.interactables.size(); ++i) {
+        const vf::game::InteractDef& it = g.data.interactables[i];
+        if (it.layer.empty())
+            continue;
+        const auto fit = std::find_if(layers.begin(), layers.end(),
+                                      [&](const auto& l) { return l.name == it.layer; });
+        if (fit == layers.end()) {
+            spdlog::critical("game: interactable '{}' on unknown layer '{}'", it.id, it.layer);
+            return false;
+        }
+        g.interactLayerFile[i] = fit->file;
+    }
     if (!a.sounds.empty() || !a.voices.empty()) {
         spdlog::info("game audio: {} files loaded, {} failed, {} emitters", loaded, failed,
                      a.emitters.size());

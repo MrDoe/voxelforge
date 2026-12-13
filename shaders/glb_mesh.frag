@@ -16,10 +16,18 @@ layout(early_fragment_tests) in;
 // the world's own surface, from before any mesh drew (see micro_mesh.frag)
 layout(set = 0, binding = 41, rgba16f) uniform readonly highp image2D uSceneGPos;
 
+// The model's own material textures (set 1, bound per world at draw time):
+// base colour (sRGB) and tangent-space normal (linear). Untextured models
+// bind a 1x1 white / flat-normal dummy, so the multiplies below are identity.
+layout(set = 1, binding = 0) uniform sampler2D uAlbedo;
+layout(set = 1, binding = 1) uniform sampler2D uNormal;
+
 layout(location = 0) in vec3 vWorld;
 layout(location = 1) in vec3 vNormal;
 layout(location = 2) in vec4 vColor;
 layout(location = 3) in float vAo;
+layout(location = 4) in vec2 vUV;
+layout(location = 5) in vec4 vTangent; // xyz tangent, w = handedness sign
 
 void main()
 {
@@ -47,10 +55,27 @@ void main()
         discard;
 
     vec3 n = normalize(vNormal);
-    const vec3 albedo = vColor.rgb * vColor.rgb;
+    vec3 albedo = vColor.rgb * vColor.rgb * texture(uAlbedo, vUV).rgb;
+    // Tangent-space normal detail through the file's own vertex tangents
+    // (interpolated, hence stable at every distance). Both derivative-frame
+    // forms tried before this (height-gradient, then cotangent) built the
+    // frame per-pixel from screen derivatives and turned close-up skin
+    // into camouflage blotches - the frame flipped per texel where the
+    // surface curves. Models without tangents keep the vertex normal.
+    {
+        vec3 mapN = normalize(texture(uNormal, vUV).rgb * 2.0 - 1.0);
+        mapN = normalize(vec3(mapN.xy * 0.5, mapN.z));
+        vec3 T = vTangent.xyz;
+        if (dot(T, T) > 1e-6) {
+            T = normalize(T - n * dot(n, T));
+            const vec3 B = cross(n, T) * (vTangent.w < 0.0 ? -1.0 : 1.0);
+            n = normalize(T * mapN.x + B * mapN.y + n * mapN.z);
+        }
+    }
     const vec2 rr = vec2(0.0, vColor.a);
 
     gMeshSun = -1.0;
+    gSkipOwnShadow = 1.0; // our field is a coarse collision box, not geometry
     gMeshAo = vAo;
     gGivenAo = vAo;
     vec3 col = shadeMicroLit(w, p, p, n, rd, albedo, rr, 0u);

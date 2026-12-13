@@ -153,11 +153,6 @@ void App::handleHotkeys(bool textCaptures, bool headlessRun)
                          : next == RenderMode::Dgs  ? "3dgs"
                                                     : "hybrid");
         }
-        if (edge(GLFW_KEY_N, hw)) {
-            m_taaEnabled = !m_taaEnabled;
-            m_taaFirstFrame = true; // never blend stale history on re-enable
-            spdlog::info("TAA -> {}", m_taaEnabled ? "on" : "off");
-        }
         // splat disk size ([ shrink / ] grow), live for the splat backend.
         // On a German layout the '+' keycap sits at the AD12 position, which
         // GLFW reports as RIGHT_BRACKET - so while editing, a '+' press must
@@ -328,10 +323,6 @@ void App::handleHotkeys(bool textCaptures, bool headlessRun)
         if (edge(GLFW_KEY_B, hw)) {
             m_renderFlags ^= (1 << 7); // texture detail normals
             spdlog::info("detail normals -> {}", (m_renderFlags >> 7) & 1);
-        }
-        if (edge(GLFW_KEY_J, hw)) {
-            m_volFogEnabled = !m_volFogEnabled;
-            spdlog::info("volumetric fog -> {}", m_volFogEnabled);
         }
         if (edge(GLFW_KEY_K, hw)) {
             m_motionBlurEnabled = !m_motionBlurEnabled;

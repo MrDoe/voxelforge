@@ -1,8 +1,8 @@
 ---
 title: Motion blur and the unseeded previous-frame camera
 tags: [render, motion-blur, prev-cam, bug-fix, measurement]
-sourceRefs: [src/render/motion_blur_pass.cpp, src/render/taa_pass.hpp, src/app/frame/frame.hpp, src/app/frame/record_headless.cpp, src/app/frame/record_interactive.cpp, src/app/frame/run.cpp, src/app/frame/run_startup.cpp, shaders/motion_blur.comp]
-lastReviewed: 2026-10-09
+sourceRefs: [src/render/motion_blur_pass.cpp, src/render/motion_blur_pass.hpp, src/app/frame/frame.hpp, src/app/frame/record_headless.cpp, src/app/frame/record_interactive.cpp, src/app/frame/run.cpp, src/app/frame/run_startup.cpp, shaders/motion_blur.comp]
+lastReviewed: 2026-12-09
 ---
 
 `shatters/motion_blur.comp` is a straightforward reproject-and-gather shader. The
@@ -26,11 +26,11 @@ remaining defect.
 ## Root cause
 
 `App::m_prevCam` is the basis of the camera that rendered the *previous* frame,
-read by two consumers: TAA's history reprojection and the motion-blur velocity
-field. It was written **only inside the TAA branch** of
-`App::recordInteractiveFrame`, so:
+read by the motion-blur velocity field (its other historical consumer, TAA's
+history reprojection, was removed 2026-12-09). It was written **only inside
+the then-TAA branch** of `App::recordInteractiveFrame`, so:
 
-- **interactive with TAA off** (now the default, see
+- **interactive with TAA off** (the default after the 2026-10-09 flip in
   [[concepts/render-defaults-off]]): `m_prevCam` was never written at all.
 - **headless**: never written either, because `recordHeadlessFrame` is a
   separate function that never touched it.
@@ -43,15 +43,15 @@ produces `cz = dot(rel, +Z)` on the order of metres, a `prevPx` tens or hundreds
 of pixels away, and therefore a large velocity at nearly every pixel — exactly a
 full-frame smear on a still scene.
 
-Every previous trace of this being "TAA-only" is why it survived: the pass has
-always been interactive+TAA-gated, and no headless test ever enabled it
+Every previous trace of this being "TAA-only" is why it survived: motion blur
+was interactive-only behind the TAA branch gate, and no headless test ever enabled it
 (`VF_MOTIONBLUR` appears in no test script, and `grep VF_MOTIONBLUR` matches
 only docs and the one `run_startup.cpp` reader).
 
 ## Fix
 
-`vf::PrevCam` (was `TaaPrevCam`, in `render/taa_pass.hpp`; the render layer owns
-it because the app's `frame.hpp` cannot be included from `src/render/*`) plus one
+`vf::PrevCam` (in `render/motion_blur_pass.hpp` since the TAA pass was removed
+2026-12-09; before that it was `TaaPrevCam` in `render/taa_pass.hpp`) plus one
 `App::advancePrevCam()`:
 
 - **seeded** in `App::run()` right after `setupCameraAndShots()`, so the very

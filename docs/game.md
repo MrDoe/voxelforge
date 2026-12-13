@@ -184,6 +184,7 @@ for the recipe, and `done:cooked` when it is cooked. Each effect is a one-key ob
 | `sun` | `night`: with a clock, night falls within seconds; without one the sun jumps and the world rebuilds |
 | `sound` | `pickup`, `radio`, `generator`, `horn`, `click`, `gull`, … (`audio.sounds`, else `src/audio/synth.cpp`) |
 | `voice` | a line of `audio.voices` to speak |
+| `stage` | `kiss`: a first-person camera move to the face of the layer-bound person the interaction names, held a moment, then back (3.4 s; input is still while it runs) |
 | `message` | text to show |
 | `win` | the text of the final panel |
 | `drink`, `eat` | `""`: refill thirst or hunger |
@@ -279,6 +280,41 @@ lines (`audio/lines.json`) with `tools/make_voices.py` and CosyVoice (the player
 
 The `dive` block (`airSeconds`, `recoverSeconds`) switches diving on.
 
+## Sophia
+
+She can be asked for things in the typed conversation (look at her once you
+have had the first talk, "Talk freely"), and she speaks and acts on her own.
+
+- A local model (llama-swap, `VF_LLM_URL` / `VF_LLM_MODEL` / `VF_LLM_KEY`)
+  answers with one JSON object: a sentence and an action. Her voice comes from
+  `tools/live_tts_server.py`.
+- What she can do is data: `game.json` `sophia.actions` (id, hint for the
+  model, request phrases used when the model is away, spot, clip, tool, what
+  she brings back, `needs`).
+- On her own: `sophia.initiative` sets how often (seconds), how near you must
+  be and what may be on her mind. `VF_SOPHIA_TALK=0` turns it off. Each remark
+  is a model call, which may make llama-swap load the model into graphics
+  memory.
+- She walks by searching the ground for a way (`src/game/walk_path.cpp`): A*
+  on a 0.5 m grid, clearance checked voxel by voxel for her width, the result
+  pulled into straight legs. To a place behind her she turns on the spot first.
+- A new game opens with both sitting on the sand (`game.json` `opening`); the
+  first talk starts by itself, and she gets up after you do.
+- At the fire you both sit on the log (`fire.seatDir`, `fire.seatY`; the log is
+  the layer `isle_firelog`). While you sit together she talks more often
+  (`sophia.initiative.seated`).
+- Her mouth: the lower-jaw weights are in her model (`_JAW`) and the jaw follows
+  the loudness of the line being spoken.
+
+Models and motions are built from `scenery/LighthouseIsle/micro/sophia.blend`
+with Blender:
+
+| Script | Writes |
+|---|---|
+| `tools/build_sophia_mouth.sh` | `micro/sophia.glb`: head and neck re-weighting (the scanned weights left the face on the chest), hands bound to their own bones (`tools/blender_hands.py`; the engine adds a hand bone per arm, so clips can lay a palm flat), jaw hinge, teeth, tongue, slit lips (run this instead of exporting by hand) |
+| `tools/blender_sophia_anims.py` | `micro/sophia_{chop,gather,wave,bench}.anim`; the bench arms are solved so her palms rest on the log |
+| `tools/blender_player_body.py` | `assets/models/player_body.glb`, the first-person body |
+
 ## Testing
 
 ```sh
@@ -289,7 +325,19 @@ This runs the unit tests (the game rules are in `tests/test_game_*.cpp`) and
 `tests/game_check.py`, which plays `tests/game/smoke.script` headlessly with a
 temporary save folder and checks that the scenery is left untouched. A script
 (`VF_GAME_SCRIPT=file`) drives the game at a fixed 60 Hz; its commands are
-listed in `src/app/game/game_script.cpp`. The stair waypoints of the island
+listed in `src/app/game/game_script.cpp` (`order ACTION` asks Sophia, `flag
+NAME` starts part-way into the story, `snaplater N` takes a picture mid-walk).
+While any message is on screen she holds still in conversation, so judge her
+behaviour from a run that takes no screenshots.
+
+`tests/game/sophia_check.sh orders|chat|own|opening|fire` checks her errands,
+a typed request, her own remarks, the start of a new game and the camp fire. These take minutes and are not part of `ninja
+check`, whose playthrough sends her on no errand: run them after changing her.
+`chat` and `own` need llama-swap and the voice server.
+
+For captures: `VF_TEST_SOPHIA_SPEAK=1` (speaking loop), `VF_TEST_SOPHIA_JAW=0.3`
+(mouth held open), `VF_TEST_SOPHIA_ORDER=<action>`, `VF_TEST_SOPHIA_MIND=1`
+(her own initiative in a scripted run), `VF_FP_BODY=0` (no first-person body). The stair waypoints of the island
 come from `lighthouse_info()` in `tools/isle_nature.py`. The playthrough finishes
 the main quest by teleport; it does not walk the way between its places.
 

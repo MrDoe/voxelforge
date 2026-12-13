@@ -52,9 +52,7 @@
 #include "render/svo_pass.hpp"
 #include "render/micro_svo_pass.hpp"
 #include "render/fur_pass.hpp"
-#include "render/taa_pass.hpp"
 #include "render/texture_atlas.hpp"
-#include "render/volumetric_fog_pass.hpp"
 #include "voxel/chunk_index.hpp"
 #include "voxel/box_select.hpp"
 #include "voxel/editable_world.hpp"
@@ -157,6 +155,11 @@ private:
     std::string m_loadingStep;
     float m_resolutionScale = vf::game::kDefaultResolutionScale;
     float m_appliedResolutionScale = vf::game::kDefaultResolutionScale;
+    // Game-mode auto resolution: multiplier on m_resolutionScale, eased by
+    // applyResolutionScale() toward the frame budget (editor untouched,
+    // VF_RENDER_SCALE forced value wins over both).
+    float m_autoResScale = 1.0f;
+    int m_autoResFrames = 0;
     void drawHud();
     // The single editor panel: one docked left sidebar (icon rail + content
     // pane + status footer). Each section is its own method so the sidebar
@@ -342,6 +345,10 @@ private:
     // micro pass. Called once per frame. A walker is GROUND-CLAMPED to the
     // terrain and refuses a step into an object; see world/collision.cpp.
     void updateMicroBehaviours(float dt);
+    // Sophia's face (jaw speech, gaze, blink) augmented onto her posed
+    // skeleton after animateBones, before the bone upload. See
+    // sophiaFace in world/micro_objects.cpp.
+    void sophiaFace(vf::voxel::MicroBehaviour& b, float dt);
     // The hinged door the ray meets first, or -1; and open/close it together
     // with the other leaves of its group.
     int aimedDoor(glm::vec3 ro, glm::vec3 rd, float reach);
@@ -423,6 +430,22 @@ private:
     // One behaviour per micro world (parallel to m_microOccluders). A layer
     // with a "behaviour" in the manifest walks on its own.
     std::vector<vf::voxel::MicroBehaviour> m_microBehaviours;
+    // Sophia face animation state: her resolved micro index (the layer
+    // named "sophia" in the manifest), the sounding line + its clock, the
+    // smoothed jaw angle, and the gaze/blink timers.
+    int m_sophiaMicro = -1;
+    int m_solidSkip = -1; // micro object gameSolid leaves out (its own path search)
+    std::string m_sophiaFile;
+    std::string m_sophiaLine;
+    float m_sophiaLineT = 0.f;
+    float m_jawAngle = 0.f;
+    float m_gazeYaw = 0.f, m_gazePitch = 0.f; // smoothed, fed to the face SSBO
+    uint32_t m_saccadeSeed = 12345;
+    float m_saccadeT = 0.f;
+    glm::vec2 m_saccadeOff { 0.f };
+    float m_blinkT = 2.f;
+    float m_blinkPhase = 0.f;
+    float m_windStrength = 0.f, m_windHeadingDeg = 0.f; // scenery wind (hair)
     // Owned clip storage (parallel-ish; indexed by micro world). Pointer-stable
     // via unique_ptr so MicroBehaviour::clip can point into it.
     std::vector<std::vector<std::unique_ptr<vf::voxel::MicroClip>>> m_microClips;
@@ -720,6 +743,9 @@ private:
     void pollWorldAndTextures(float dt);
     // Claim this frame's slot: fence wait + GPU timestamp harvest.
     FrameSync& waitFrameSlot();
+    // Wait the previous submission's fence just before vkQueueSubmit, so the
+    // CPU records frame N+1 while the GPU executes N (see its definition).
+    void waitPreviousSubmit();
     // Camera update. Returns true when a text field owns the keyboard
     // (textFieldOwnsKeyboard), which freezes the whole view - see the rule in
     // frame/frame.hpp.
@@ -809,13 +835,13 @@ private:
         m_splatPass.setBuried(field.sampleWorld(m_camera.pos).d < 0.0f);
     }
     // In-place photorealism chain on m_offscreen (post-tonemap LDR):
-    // SSR/SSAO/volumetric-fog/motion-blur/DoF per the G/H/J/K/L toggles.
+    // SSR/SSAO/motion-blur/DoF per the G/H/K/L toggles.
     // Shared by the headless and interactive frame paths so they can't drift.
     void recordPhotorealism(VkCommandBuffer cmd, const vf::RaymarchPush& push,
                             bool linearHdr = false);
 
     // Write the live camera basis into m_prevCam so the NEXT frame's reprojection
-    // (TAA history + motion-blur velocity) sees this frame's camera. Called at
+    // (motion-blur velocity) sees this frame's camera. Called at
     // the END of a recorded frame on BOTH paths, and once from App::run() just
     // after setupCameraAndShots() so the first frame is already seeded.
     //
@@ -891,12 +917,10 @@ private:
     bool m_relightOccludersStale = true;
     bool sunShadowsMove() const;
     void relightShadows(VkCommandBuffer cmd, const vf::RaymarchPush& push);
-    vf::TaaPass m_taaPass;
     vf::PostPass m_postPass;
     // photorealism passes
     vf::SSRPass m_ssrPass;
     vf::SSAOPass m_ssaoPass;
-    vf::VolumetricFogPass m_volFogPass;
     vf::MotionBlurPass m_motionBlurPass;
     vf::DepthOfFieldPass m_dofPass;
     vf::ExposurePass m_expoPass;  // scene-referred meter feeding post.comp
@@ -925,32 +949,10 @@ private:
     void setRenderMode(RenderMode m);
     StickStyle m_bakedStickStyle = StickStyle::Faces; // of the current surfel set
     size_t m_exactFaceSurfels = 0; // voxel-face squares in the full bake
-    vf::Image3D m_taaHistory[2];
-    vf::Image3D m_taaResolved;
-    // TAA is OFF by default (N re-enables it and forces a clean first frame).
-    // The viewer now shows the raw post-pass image, which is what
-    // `--shot`/headless has always produced - so an interactive frame and a
-    // headless frame of the same camera agree pixel-for-pixel. TAA does have a
-    // real effect (reprojected reprojection + variance clamp), it just is no
-    // longer what you see unless you ask for it.
-    //
-    // m_prevCam is advanced every interactive frame in BOTH branches of the
-    // TAA gate (see record_interactive), because the opt-in motion blur (K)
-    // reprojects against the same m_prevCam and would otherwise smear on a
-    // stale camera while TAA is off.
-    bool m_taaEnabled = false;
-    float m_taaBlend = 0.92f; // base history blend (VF_TAA_BLEND overrides)
-    bool m_taaFirstFrame = true;
-    // The camera basis of the frame in flight, turned by the TAA sub-pixel jitter (a tiny
-    // rotation, so every pass that reads the push constants agrees on it). Without it the
-    // resolve only blurs: nothing new is sampled from frame to frame. advancePrevCam()
-    // stores this basis, not the plain camera, so the reprojection matches what was drawn.
-    bool m_taaJitterOn = false;
-    glm::vec3 m_taaRight { 1.f, 0.f, 0.f }, m_taaUp { 0.f, 1.f, 0.f }, m_taaFwd { 0.f, 0.f, 1.f };
-    int m_taaHistoryIdx = 0;
-    // Previous-frame camera basis (vf::PrevCam, render/taa_pass.hpp). Advanced
-    // at the END of every recorded frame on both paths, and SEEDED at startup
-    // so the first frame's reprojection is already valid. See advancePrevCam().
+    // Previous-frame camera basis (vf::PrevCam, render/motion_blur_pass.hpp):
+    // the motion-blur velocity field reprojects against it. Advanced at the
+    // END of every recorded frame on both paths, and SEEDED at startup so
+    // the first frame's reprojection is already valid. See advancePrevCam().
     vf::PrevCam m_prevCam;
     glm::vec4 m_pushB { 1.0f };
     // layered world state (GUI)
@@ -985,6 +987,13 @@ private:
     // vkDeviceWaitIdles and destroys/recreates buffers the recording still
     // references (spec-deadlock + submit-UB; live-froze a window 2026-11-19).
     std::string m_pendingScenerySwitch;
+    // A micro rotation/move Apply armed by the sidebar, consumed BETWEEN
+    // frames in pollWorldAndTextures with loadMicroObjects(). The reload may
+    // never run from commitRotation/commitMove: those are reached from the
+    // Apply button mid-recording, and the reload destroys buffers the
+    // in-flight frame references (the 2026-12-11 vkQueueSubmit failure when
+    // applying a rotation to a GLB layer).
+    bool m_pendingMicroReload = false;
     // Separate manifest watcher for micro-voxel objects: they are not part
     // of the world record set, so a manifest-only change (e.g. an MCP
     // set_layer_transform on a micro layer) never triggers applyWorldReload
@@ -1089,6 +1098,9 @@ private:
     double m_avgMs = 16.7f;
     float m_minMs = 1e9f, m_maxMs = 0.0f;
     uint64_t m_frameIdx = 0;
+    // Slot of the most recent vkQueueSubmit (-1: none yet). waitPreviousSubmit
+    // orders the next submission after it; the tile path waits it up front.
+    int32_t m_lastSubmitSlot = -1;
     size_t m_shotIdx = 0; // --shotlist: which view the headless loop is on
     // GPU timestamp profiling state (see kProfMarks)
     VkQueryPool m_profPool = VK_NULL_HANDLE;
@@ -1109,8 +1121,7 @@ private:
     // enclosed-space sky occlusion: attenuates sky/IBL ambient where a ray
     // along the bent normal hits geometry, so caves/interiors stop reading as
     // open-sky daylight; visible emissive materials provide local light there.
-    // VolFog / motion blur / DoF stay opt-in (separate toggles; volfog is WIP -
-    // see shaders/volumetric_fog.comp).
+    // Motion blur / DoF stay opt-in (separate toggles).
     // Photo foliage cards (bit 13) ON by default: photographic CC0 grass/leaf
     // cards replace procedural blades at silhouettes. VF_RENDER_FLAGS still
     // overrides wholesale (e.g. 511 = pre-card look) for A/B gates.
@@ -1129,7 +1140,6 @@ private:
     // is not the same multiply in compressed space), so it ships behind an
     // escape hatch until each effect has been re-measured where it now runs.
     bool m_linearFx = false;
-    bool m_volFogEnabled = false;
     // Tighten only genuine hard-edge object parents; small tangent-aligned
     // bridge splats preserve crease coverage. Both are baked, so changing
     // either setting requests a world reload.
@@ -1349,6 +1359,21 @@ private:
     glm::vec2 m_moveLastMouse { 0.f };
     bool m_moving = false;
     bool m_moveStaged = false;
+    // World-panel micro pose draft: flat (bone, rx, ry, rz) quads in degrees,
+    // mirroring the manifest "pose" array. Unlike the transform drafts it
+    // lives here (not on the stack) so an edit survives to the next frame:
+    // re-reading the manifest every frame would snap a drag back, and
+    // extracting euler angles back out of the preview matrices is lossy.
+    // Edited live into the behaviour (previewPose), persisted only by Apply.
+    std::vector<float> m_poseDraft;
+    std::string m_poseDraftLayer;
+    int m_poseDraftBone = 0;
+    // Save the manifest pose of a micro layer as a static animation clip
+    // (micro/<stem>_<name>.anim, attached to the layer's clips) and clear
+    // the pose array: the first clip is the default, so it plays in normal
+    // runs exactly where the pose held. Same entry point for the World
+    // panel button and the VF_TEST_SAVE_ANIM hook.
+    bool savePoseAsAnimation(const std::string& layerFile, const std::string& clipName);
     // Every stamp patches the runtime ChunkStore and the GPU buffers per dirty
     // chunk (live bake, no world reload); strokes persist asynchronously to
     // assets/runtime_edits.vxw on mouse release.
@@ -1558,6 +1583,44 @@ public:
     void gameReturnToStart();
     void gameNewGame();
     void gameAdvanceNeeds(float dt);
+    // Sophia's autonomous work (chop/water/gather/fire) while the player is
+    // away, delivered on return; and the item gift that delivery uses.
+    void sophiaWorkTick(float dt);
+    void gameGiftItem(const std::string& itemId);
+    // Clef steering (sophia_ai.cpp): cached topic choice + async refresh.
+    void sophiaSteerKick();
+    std::string sophiaSteerChoice();
+    std::string sophiaSteerState();
+    // Live conversation (game_chat.cpp): free-form chat, Gemma4 + GPU TTS.
+    void gameChatOpen();
+    void gameChatClose();
+    void gameChatSend(const std::string& text);
+    void gameChatUpdate(); // consume worker results (main thread, per frame)
+    void gameChatWorker(std::vector<std::pair<std::string, std::string>> history,
+                        std::string system, std::string provider, std::string model,
+                        std::string url);
+    bool gameChatEnsureTtsServer(const std::function<bool()>& stale);
+    void gameChatStopTtsServer();
+    // Sophia affinity: latch love:warm/close/inlove from milestone flags.
+    void sophiaLoveTick();
+    // Sophia's mind (sophia_mind.cpp).
+    std::vector<std::string> sophiaActionIds();
+    std::string sophiaMindPrompt();
+    void sophiaOrder(const std::string& action);
+    bool sophiaMindSteer(size_t micro, vf::voxel::MicroBehaviour& b, float dt, bool dialogue);
+    void sophiaThink(const std::string& system, const std::string& user);
+    void sophiaUtter(const std::string& say, const std::string& wav);
+    void sophiaMindTick(float dt);
+    void sophiaMindStop();
+    void sophiaMindReset();
+    void sophiaHoldTool();
+    bool sophiaWalkTo(size_t micro, vf::voxel::MicroBehaviour& b, float dt, glm::vec2 to,
+                      float arrive);
+    void sophiaStance(vf::voxel::MicroBehaviour& b, float dt);
+    bool sophiaSynthesize(const std::string& text, const std::string& tag, std::string& wavPath,
+                          std::string& err, const std::function<bool()>& stale);
+    // The barn bed: rest alone, or sleep beside her once close.
+    void gameUseBed();
     void gameFindWell(glm::vec3 ro, glm::vec3 rd);
     void gameFindSpot(glm::vec3 ro, glm::vec3 rd);
     void gameUseSpot();

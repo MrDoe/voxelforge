@@ -3,8 +3,11 @@
 // centre of its base.
 {
   "title": "Castaway",
-  "intro": "The storm put you ashore with nothing but your wet clothes. A ship passes this island tonight. The lighthouse stands dark on the eastern headland: if you can light it, they will see you.\n\nStart by searching the shore to the west.",
-  "spawn": { "pos": [1.0, -0.3, -26.6], "yaw": 100 },
+  "intro": "You wake on warm sand beside her — soaked through, one shoe gone, salt drying in the cut on your forehead. The ship broke up in the night; you got the little boat out and slept in it, and the sea put you both here. A ship passes tonight. The lighthouse stands dark on the eastern headland: light it, and they will see you both.\n\nFirst, ask her if she's okay. Then search the shore to the west for whatever the wreck left behind.",
+  "spawn": { "pos": [1.0, -0.3, -26.6], "yaw": 189 },
+  // A new game opens with both still sitting on the sand, she facing west: the
+  // player beside her, turned a little to her; the first talk starts by itself.
+  "opening": { "seat": [-1.3, -25.55], "yaw": 262, "talkAfter": 4 },
   // The game starts in the morning; one game minute passes every 3 seconds. The
   // day holds at dusk until the great lamp is lit, then night falls.
   "clock": { "start": "07:00", "stop": "17:45", "night": "20:00", "secondsPerMinute": 3 },
@@ -21,7 +24,8 @@
             "blocks": [ { "pos": [-8.0, 0.75, -18.2], "radius": 0.55 } ] },
   // The fire pit beside it (tools/isle_campfire.py): three logs and the torch light it,
   // one laying burns six minutes; corn is grilled at it (F).
-  "fire": { "pos": [-6.5, 0.95, -16.0], "radius": 1.0, "logs": 3, "burnMinutes": 6,
+  // (the log bench lies `radius` + 0.45 m out, on the side towards the beach)
+  "fire": { "pos": [-6.5, 0.95, -16.0], "radius": 1.0, "seatDir": [0.58, -0.82], "seatY": 0.30, "logs": 3, "burnMinutes": 6,
             "needs": ["item:torch"],
             "missing": "You have nothing to light it with. The torch from the barn would do.",
             "region": "campfire" },
@@ -250,6 +254,147 @@
   ],
   "interactables": [
     {
+      "id": "sophia_talk", "layer": "sophia", "pos": [-1.5, 0.7, -27.0], "radius": 0.7,
+      "prompt": "Talk to her",
+      "effects": [
+        { "message": "You wake beside her on the sand and sit up. She's sitting at the edge of the surf, wringing out her sleeve, watching the sea flatten." },
+        { "voice": "player_okay" },
+        { "voice": "sophia_hello" },
+        { "message": "'I'm okay. Bruised everywhere and freezing, but I'm okay. The ship broke up in the night — we got the little boat out and I fell asleep in it like a fool. Woke up here, with you beside me. I'm Sophia.'" }
+      ]
+    },
+    {
+      "id": "sophia_kiss", "layer": "sophia", "pos": [-1.5, 0.7, -27.0], "radius": 0.7,
+      "prompt": "Kiss her",
+      "needs": ["done:sophia_talk", "love:inlove"],
+      "missing": "She smiles, but steps back. 'Not yet. Earn the island with me first.'",
+      "effects": [
+        { "voice": "sophia_kiss" },
+        { "stage": "kiss" },
+        { "message": "You lean in. She laughs, surprised, and meets you halfway — salt, sand and sudden relief." }
+      ]
+    },
+    {
+      "id": "sophia_kiss2", "layer": "sophia", "pos": [-1.5, 0.7, -27.0], "radius": 0.7,
+      "prompt": "Kiss her again",
+      "needs": ["done:sophia_kiss", "love:inlove"],
+      "effects": [
+        { "voice": "sophia_kiss2" },
+        { "stage": "kiss" },
+        { "message": "This time she kisses you first, and holds on a moment longer than either of you expected." }
+      ]
+    },
+    {
+      "id": "sophia_hint", "layer": "sophia", "pos": [-1.5, 0.7, -27.0], "radius": 0.7,
+      "prompt": "Ask her about the island",
+      "needs": ["done:sophia_talk"],
+      "effects": [
+        { "voice": "sophia_hint" },
+        { "message": "Sophia, wiping wet hair out of her eyes: 'I came round at dawn and walked the tideline. East of the jetty there's a red cross painted on the sand — something heavy is buried under it. Lamp fuel, I'd bet. The keeper's doing.'" }
+      ]
+    },
+    {
+      "id": "sophia_plan", "layer": "sophia", "pos": [-1.5, 0.7, -27.0], "radius": 0.7,
+      "prompt": "Plan with her",
+      "needs": ["done:sophia_talk"],
+      "missing": "She is still watching the sea flatten out. Talk to her first.",
+      "effects": [
+        { "message": "She turns the problem over like a shell in her hands, then starts counting on her fingers." },
+        { "voice": "player_plan" },
+        { "voice": "sophia_plan_a" },
+        { "voice": "sophia_plan_b" },
+        { "message": "'With a list, while you're still warm. I walked the tideline while you slept. West: wreckage — barrels, rope, maybe tools. Wood before dark, or we freeze tonight. Fresh water: the keeper's well, back from the beach. You search the wreck. I'll scout water.'" }
+      ]
+    },
+    {
+      "id": "sophia_water", "layer": "sophia", "pos": [-1.5, 0.7, -27.0], "radius": 0.7,
+      "prompt": "Show her the bottle",
+      "needs": ["item:bottle"],
+      "missing": "She eyes your empty hands. 'Bring me something worth filling first.'",
+      "effects": [
+        { "voice": "player_bottle" },
+        { "voice": "sophia_water" },
+        { "message": "'Very. The keeper's well is inland — rope to lower the bottle down. Find rope, fill that bottle, and we drink like people again.'" }
+      ]
+    },
+    {
+      "id": "sophia_keeper", "layer": "sophia", "pos": [-1.5, 0.7, -27.0], "radius": 0.7,
+      "prompt": "Tell her about the tape",
+      "needs": ["done:radio"],
+      "missing": "She shrugs at the sea. 'No tape, no keeper stories. The cottage radio first.'",
+      "effects": [
+        { "voice": "player_keeper" },
+        { "voice": "sophia_keeper" },
+        { "message": "'Elias. That's who I was looking for at dawn. He kept the lamp every night for twenty years, whatever the weather. Fuel under a red cross — that's keeper's logic. We light that lamp tonight, we honour him and we go home.'" }
+      ]
+    },
+    {
+      "id": "sophia_lamp", "layer": "sophia", "pos": [-1.5, 0.7, -27.0], "radius": 0.7,
+      "prompt": "Plan the lamp",
+      "needs": ["done:windmill"],
+      "missing": "She shakes her head. 'No power, no lamp. The windmill first.'",
+      "effects": [
+        { "voice": "player_lamp" },
+        { "voice": "sophia_lamp" },
+        { "message": "'Then we don't waste the daylight. Fuel's under the cross on the east beach — I saw the paint at dawn, before the tide took it. You dig. I'll keep the fire and watch the light.'" }
+      ]
+    },
+    {
+      "id": "sophia_ambient", "layer": "sophia", "pos": [-1.5, 0.7, -27.0], "radius": 0.7,
+      "prompt": "Talk with her",
+      "needs": ["done:sophia_talk"],
+      "missing": "She doesn't look up from the surf. Talk to her first.",
+      "repeat": true,
+      "effects": [
+        { "voice": "sophia_ambient" },
+        { "message": "'The tideline's full of writing if you know how to read it. Wrack, shells, keeper's rubbish. Walk it with me sometime.'" }
+      ]
+    },
+    {
+      "id": "sophia_livechat", "layer": "sophia", "pos": [-1.5, 0.7, -27.0], "radius": 0.8,
+      "prompt": "Talk freely",
+      "needs": ["done:sophia_talk"],
+      "missing": "She is still watching the sea flatten out. Talk to her first.",
+      "effects": []
+    },
+    {
+      "id": "firesit", "pos": [-6.5, 0.95, -16.0], "radius": 1.6,
+      "prompt": "Sit by the fire",
+      "needs": ["fire:lit"],
+      "missing": "A cold fire pit. Light it first.",
+      "effects": []
+    },
+    {
+      "id": "bed", "pos": [-6.3, 10.5, -4.0], "radius": 1.4,
+      "prompt": "Lie down",
+      "repeat": true,
+      "effects": [
+        { "message": "The keeper's bed, high in the barn loft. Straw, blankets, and a long view of the sea." }
+      ]
+    },
+    {
+      "id": "sophia_evening", "layer": "sophia", "pos": [-1.5, 0.7, -27.0], "radius": 0.7,
+      "prompt": "Talk with her",
+      "needs": ["sophia_evening_ready"],
+      "missing": "She is down on the beach by the fire. She sleeps up here only once you are close.",
+      "effects": [
+        { "voice": "player_evening" },
+        { "voice": "sophia_evening" },
+        { "message": "'Then stay. The island's not done with us, but tonight we're a crew of two with a roof. Tomorrow we light that lamp.'" }
+      ]
+    },
+    {
+      "id": "sophia_kiss_loop", "layer": "sophia", "pos": [-1.5, 0.7, -27.0], "radius": 0.7,
+      "prompt": "Kiss her",
+      "needs": ["done:sophia_hint", "love:inlove"],
+      "repeat": true,
+      "effects": [
+        { "voice": "sophia_kiss_loop" },
+        { "stage": "kiss" },
+        { "message": "She smiles against your lips, sand and all, and kisses you back like someone thanking the sea." }
+      ]
+    },
+    {
       "id": "radio", "pos": [-15.8, 2.55, -7.6], "radius": 0.35,
       "prompt": "Play the cassette",
       "needs": ["done:windmill"],
@@ -333,6 +478,75 @@
   // Sound: recordings and speech under audio/ (see audio/CREDITS.md). A sound
   // without files here keeps the synthesised one of that name. An emitter on a
   // layer is heard from wherever that object stands.
+  "sophia": {
+    "affinity": {
+      "warm": 2, "close": 5, "inlove": 8,
+      "points": [
+        { "flag": "done:sophia_talk", "points": 1 },
+        { "flag": "done:sophia_plan", "points": 1 },
+        { "flag": "done:sophia_water", "points": 1 },
+        { "flag": "done:cooked", "points": 2 },
+        { "flag": "done:radio", "points": 1 },
+        { "flag": "done:windmill", "points": 2 },
+        { "flag": "done:generator", "points": 3 }
+      ]
+    },
+    "chat": {
+      "system": "You are Sophia, a 28-year-old woman who survived a shipwreck with the player. You woke beside him on this island beach after the little boat you escaped in reached shore. You are practical, dry-humoured and warm. You speak English. Keep replies to one or two short sentences (under 30 words) and always finish your sentence completely. Stay in character: never mention being an AI or a language model. React to what he says and to your shared situation (the fire, the island, the keeper's lamp, hunger, cold) using the situation notes given to you. Gently steer toward surviving and getting rescued, but follow his lead."
+    },
+    "topics": [
+      { "id": "sophia_plan", "when": "they have just met and no survival plan has been made yet" },
+      { "id": "sophia_water", "when": "the player found a bottle, or he is thirsty" },
+      { "id": "sophia_keeper", "when": "the keeper's tape has been heard" },
+      { "id": "sophia_lamp", "when": "the windmill gives power but the lamp is still dark and daylight is passing" },
+      { "id": "sophia_hint", "when": "the player does not yet know about the lamp fuel under the red cross" },
+      { "id": "sophia_ambient", "when": "nothing is urgent; idle talk on the beach" }
+    ],
+    "work": [
+      { "id": "chop", "everyLo": 0.10, "everyHi": 0.20, "needs": ["done:sophia_plan"], "wood": 2, "line": "sophia_chop", "message": "Fresh logs are stacked by the fire — Sophia's work with her own axe." },
+      { "id": "water", "everyLo": 0.15, "everyHi": 0.30, "needs": ["item:bottle"], "water": true, "line": "sophia_waterwork", "message": "Your bottle is full and cold — she drew from the well." },
+      { "id": "gather", "everyLo": 0.12, "everyHi": 0.22, "needs": ["done:sophia_plan"], "item": "carrots_a", "line": "sophia_gather", "message": "She presses a just-pulled carrot into your hand." },
+      { "id": "fire", "everyLo": 0.15, "everyHi": 0.25, "needs": ["done:sophia_plan"], "fuel": 1, "line": "sophia_firework", "message": "The fire is fed and bright again — she kept it going." }
+    ],
+    "initiative": { "minSeconds": 45, "maxSeconds": 110, "near": 28, "seated": { "minSeconds": 14, "maxSeconds": 30, "moods": [
+      "the wreck: what you remember of that night",
+      "who you were before, and one small thing you miss",
+      "you want to know something about him",
+      "what you see from where you sit: the sea, the sky, the birds",
+      "how you both are: cold, sore, hungry",
+      "what you should do first, once you get up",
+      "relief that you are not alone here",
+      "a dry joke to lighten it"
+    ] }, "moods": [
+      "a memory of home you want to share",
+      "something you notice right now about the sea, the sky or the animals",
+      "a question about him: who he was before the wreck",
+      "the lighthouse and the keeper who is gone",
+      "you are hungry or cold and want to do something about it together",
+      "a dry joke about your situation",
+      "you want him to sit with you a while",
+      "the next practical step to getting rescued",
+      "a worry you have not admitted yet",
+      "thanking him for something he did"
+    ] },
+    "actions": [
+      { "id": "come", "needs": ["done:sophia_talk"], "hint": "walk over to him", "phrases": ["come here", "come over", "over here", "come with"] },
+      { "id": "follow", "needs": ["done:sophia_talk"], "hint": "walk with him from now on", "phrases": ["follow", "walk with me", "stick with me"] },
+      { "id": "stay", "needs": ["done:sophia_talk"], "hint": "stop and wait where you are", "phrases": ["stay", "wait here", "stop there"] },
+      { "id": "chop_wood", "needs": ["done:sophia_talk"], "hint": "take your axe to the chopping block and split firewood", "phrases": ["wood", "chop", "logs"],
+        "spot": [-8.0, -19.05], "face": [-8.0, -18.2], "seconds": 8, "clip": "chop", "tool": "micro/isle_hold_axe.vxw",
+        "wood": 3, "line": "sophia_chop", "message": "Sophia comes back with an armful of split logs." },
+      { "id": "fetch_water", "needs": ["done:sophia_talk"], "hint": "go and fetch drinking water", "phrases": ["water", "drink", "thirsty"],
+        "spot": [-12.6, -8.6], "face": [-13.6, -7.6], "seconds": 6, "clip": "gather", "water": true,
+        "line": "sophia_waterwork", "message": "Sophia comes back with fresh water for you." },
+      { "id": "gather_food", "needs": ["done:sophia_talk"], "hint": "pull something to eat from the old vegetable bed", "phrases": ["food", "hungry", "eat", "carrot"],
+        "spot": [-22.0, -6.7], "face": [-22.0, -5.8], "seconds": 7, "clip": "gather", "item": "carrots_a",
+        "line": "sophia_gather", "message": "Sophia presses a just-pulled carrot into your hand." },
+      { "id": "tend_fire", "hint": "feed the camp fire", "phrases": ["fire", "warm"], "needs": ["done:sophia_talk", "fire:lit"],
+        "spot": [-6.5, -14.55], "face": [-6.5, -16.0], "seconds": 5, "clip": "gather", "fuel": 1,
+        "line": "sophia_firework", "message": "Sophia feeds the fire until it burns bright again." }
+    ]
+  },
   "audio": {
     "intro": "intro",
     "music": {
@@ -366,8 +580,8 @@
       "stone": ["stone_1", "stone_2"], "stones_enough": "stones_enough",
       "eat_corn": "eat_corn", "refuse": ["refuse_1", "refuse_2"],
       "torch_on": ["torch_on_1", "torch_on_2"],
-      "fire_lit": ["fire_lit_1", "fire_lit_2"], "fire_out": "fire_out",
-      "mission_done_soup": "soup_done",
+      "fire_lit": ["fire_lit_1", "fire_lit_2", "sophia_fire"], "fire_out": "fire_out",
+      "mission_done_soup": ["soup_done", "sophia_soup"],
       "swim_first": "swim_first", "dive_first": "dive_first",
       "breath_low": ["breath_low_1", "breath_low_2"],
       "surface": ["surface_1", "surface_2"], "gasp": "gasp",
@@ -424,6 +638,7 @@
       "gascan": "audio/voice/gascan.mp3",
       "genkey": "audio/voice/genkey.mp3",
       "intro": "audio/voice/intro.mp3",
+      "player_okay": "audio/voice/player_okay.mp3",
       "lamp_missing": "audio/voice/lamp_missing.mp3",
       "power": "audio/voice/power.mp3",
       "radio": "audio/voice/radio.mp3",
@@ -431,7 +646,30 @@
       "radio_dead": "audio/voice/radio_dead.mp3",
       "note": "audio/voice/note.mp3",
       "torch": "audio/voice/torch.mp3",
-      "win": "audio/voice/win.mp3"
+      "win": "audio/voice/win.mp3",
+      "sophia_hello": "audio/voice/sophia_hello.mp3",
+      "sophia_kiss": "audio/voice/sophia_kiss.mp3",
+      "sophia_kiss2": "audio/voice/sophia_kiss2.mp3",
+      "sophia_hint": "audio/voice/sophia_hint.mp3",
+      "sophia_kiss_loop": "audio/voice/sophia_kiss_loop.mp3",
+      "player_plan": "audio/voice/player_plan.mp3",
+      "sophia_plan_a": "audio/voice/sophia_plan_a.mp3",
+      "sophia_plan_b": "audio/voice/sophia_plan_b.mp3",
+      "player_bottle": "audio/voice/player_bottle.mp3",
+      "sophia_water": "audio/voice/sophia_water.mp3",
+      "player_keeper": "audio/voice/player_keeper.mp3",
+      "sophia_keeper": "audio/voice/sophia_keeper.mp3",
+      "player_lamp": "audio/voice/player_lamp.mp3",
+      "sophia_lamp": "audio/voice/sophia_lamp.mp3",
+      "sophia_ambient": "audio/voice/sophia_ambient.mp3",
+      "sophia_fire": "audio/voice/sophia_fire.mp3",
+      "sophia_soup": "audio/voice/sophia_soup.mp3",
+      "sophia_chop": "audio/voice/sophia_chop.mp3",
+      "sophia_waterwork": "audio/voice/sophia_waterwork.mp3",
+      "sophia_gather": "audio/voice/sophia_gather.mp3",
+      "sophia_firework": "audio/voice/sophia_firework.mp3",
+      "player_evening": "audio/voice/player_evening.mp3",
+      "sophia_evening": "audio/voice/sophia_evening.mp3"
     },
     "emitters": [
       {"layer": "isle_sheep_1", "sound": "sheep", "every": [9, 24], "near": 2, "far": 28, "gain": 0.8},
@@ -458,7 +696,9 @@
     { "id": "main", "title": "Light the lighthouse",
       "text": "A ship passes the island tonight. The great lamp on the eastern headland has to burn when it does." },
     { "id": "soup", "title": "A pot of soup", "unlock": "item:recipebook", "done": "done:cooked",
-      "text": "The cook left a recipe book in the cottage kitchen. Gather vegetables and herbs from the bed beside the house and cook a soup over a fire." }
+      "text": "The cook left a recipe book in the cottage kitchen. Gather vegetables and herbs from the bed beside the house and cook a soup over a fire." },
+    { "id": "sophia", "title": "The other survivor", "done": "done:sophia_talk",
+      "text": "Another soul washed up in the same storm: Sophia. She came round at dawn and walked the tideline looking for the keeper. Find her on the south beach, by the palms." }
   ],
   "objectives": [
     { "text": "Your things must have washed up too. Search the shore to the west.", "until": "item:backpack", "marker": [-23.1, 0.5, -17.2] },
@@ -486,6 +726,7 @@
     { "mission": "soup", "text": "Pick two vegetables from the bed west of the cottage: carrots and cabbage.", "until": "have:vegetable", "marker": [-22.0, 1.2, -5.8] },
     { "mission": "soup", "text": "Pick a handful of herbs from the same bed.", "until": "have:herb", "marker": [-22.0, 1.2, -5.15] },
     { "mission": "soup", "text": "Make a fire to cook on: chop wood with the axe and light it with the torch.", "until": "done:fire", "marker": [-6.5, 1.0, -16.0] },
-    { "mission": "soup", "text": "Fill the bottle at your well, then cook the soup at the fire.", "until": "done:cooked", "marker": [-6.5, 1.0, -16.0] }
+    { "mission": "soup", "text": "Fill the bottle at your well, then cook the soup at the fire.", "until": "done:cooked", "marker": [-6.5, 1.0, -16.0] },
+    { "mission": "sophia", "text": "Find the woman who washed up with you on the south beach.", "until": "done:sophia_talk", "marker": [-1.5, 0.2, -27.0] }
   ]
 }

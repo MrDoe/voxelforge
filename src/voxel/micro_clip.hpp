@@ -75,6 +75,22 @@ std::string serializeMicroClip(const MicroClip& clip);
 
 float wrapClipTime(float t, float length, bool loop);
 glm::vec3 interpEuler(const BoneKey& a, const BoneKey& b, float t);
+// Build the pose-path rotation set from a manifest-style pose array: flat
+// (boneIndex, rx, ry, rz) quads in degrees, bone-local XYZ Euler. This is the
+// ONE construction both the manifest loader and the world editor's live
+// preview use, so a previewed pose, a persisted pose and a clip sampled from
+// it cannot disagree (all three go through boneEulerMatrix, the same rule
+// MicroClip::sample uses).
+std::vector<glm::mat3> poseRotFromQuads(size_t boneCount, const std::vector<float>& quads);
+// Build a static (single-key) animation clip from a manifest-style pose: one
+// key per posed bone at t=0, holding for the whole clip. The persistable form
+// of exactly what the pose array does - sampling the clip reproduces
+// poseRotFromQuads bit for bit - so "save pose as animation" preserves a
+// hand-tuned sit instead of reinterpreting it. Bones read from the rig's
+// stable ids (index+1 fallback, the same rule sample uses to resolve them).
+MicroClip microClipFromPose(const MicroRig& rig, const std::vector<float>& pose,
+                            const std::string& name, const std::string& layerFile,
+                            const std::string& description);
 // THE bone-track blend at time `t`: clamp at both ends (a lone key holds for
 // the whole clip) and interpolate between the bracketing pair with the FIRST
 // key's easing. `MicroClip::sample` and the studio's pose readout both call

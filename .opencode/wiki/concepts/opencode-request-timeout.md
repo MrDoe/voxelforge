@@ -1,8 +1,8 @@
 ---
 title: "Send failed: malformed OpenCode response" is a no-response, not a parse error
 tags: [chat-ui, opencode, http, timeout, gotcha, regression-test]
-sourceRefs: [src/ai/opencode_client.cpp, src/app/chat_ui.cpp, tests/test_app_opencode.cpp]
-lastReviewed: 2026-11-24
+sourceRefs: [src/ai/opencode_client.cpp, src/app/chat_ui.cpp]
+lastReviewed: 2026-12-12
 ---
 
 # "malformed OpenCode response" — what it actually means
@@ -66,13 +66,19 @@ another's half-written file. `saveSessionId()` / `saveModelChoice()` now use
 `file + ".tmp." + getpid()`; `setSessionKey()` validates that the input is a
 flat string→string object before patching an entry in place (a spliced entry
 is reset to `{}` instead of extended), and the observed file was repaired from
-a labelled backup in `/tmp/opencode/`. Pinned by
-`tests/test_app_opencode.cpp` ("app session key writer resets a spliced entry
-instead of extending it").
+a labelled backup in `/tmp/opencode/`. Originally pinned by
+`tests/test_app_opencode.cpp`; that test file was removed in the 2026-12-03
+suite cut, so the guard is source-only now (re-verified 2026-12-12:
+`file + ".tmp." + getpid()` in `src/app/chat_ui.cpp`, flat-object validation
+in `ChatUi::setSessionKey`).
 
 ## Validation / gotchas
 
-- `ninja -C build`, `ninja -C build test-app` and `test-unit` green.
+- At the time: `ninja -C build`, `test-app` and `test-unit` green. The
+  `test-app` target and its test file no longer exist after the 2026-12-03
+  suite cut; re-verified at source 2026-12-12 (method-dependent timeout and
+  the errno-carrying error in `OpenCodeClient::request()`,
+  `src/ai/opencode_client.cpp`).
 - A scratch server that accepts and stays silent reproduces both branches:
   timeout (1 s GET, 0 bytes, errno 11) and immediate-close (0 bytes, errno 0).
 - Do not "fix" this by pointing `VF_OPENCODE_URL` at a different port: the

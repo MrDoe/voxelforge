@@ -389,6 +389,27 @@ void App::runPreInputTestHooks()
         }
     }
 
+    // VF_TEST_SAVE_ANIM="layer[,clip]": run the world editor's
+    // save-pose-as-animation on a micro layer (the same entry point as the
+    // World panel's button), so a UI-only feature has a headless gate. Fires
+    // once the micro objects are built; loadMicroObjects() inside the save
+    // rebuilds them, so a --shot afterwards renders the clip-held pose.
+    if (const char* testSaveAnim = getenv("VF_TEST_SAVE_ANIM");
+        testSaveAnim && *testSaveAnim && m_layers.loaded() && !m_microBehaviours.empty()) {
+        static bool done = false;
+        if (!done) {
+            done = true;
+            std::string layer(testSaveAnim);
+            std::string clip = "pose";
+            if (const size_t comma = layer.find(','); comma != std::string::npos) {
+                clip = layer.substr(comma + 1);
+                layer.resize(comma);
+            }
+            if (!savePoseAsAnimation(layer, clip))
+                spdlog::warn("VF_TEST_SAVE_ANIM: save failed for '{}'", layer);
+        }
+    }
+
     // VF_TEST_SUN_PHASE_DEFERRED="day"|"night": apply the sun preset AFTER the
     // world has loaded, which is the only way to measure the real sun-change
     // stall. The startup VF_TEST_SUN_PHASE fires inside App::run before

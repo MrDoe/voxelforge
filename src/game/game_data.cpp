@@ -105,6 +105,8 @@ bool parseEffects(const Json& o, const std::string& owner, std::vector<Effect>& 
             fx.kind = Effect::Kind::Drink;
         else if (k == "eat")
             fx.kind = Effect::Kind::Eat;
+        else if (k == "stage")
+            fx.kind = Effect::Kind::Stage;
         else {
             err = "effects of '" + owner + "': unknown effect '" + k + "'";
             return false;
@@ -409,10 +411,18 @@ bool crossCheck(const GameData& d, std::string& err)
     for (const ItemDef& i : d.items)
         if (i.meal)
             flags.insert({ "done:picked", "done:eat" });
+    if (!d.sophiaAffinity.empty())
+        flags.insert({ "love:warm", "love:close", "love:inlove",
+                       "sophia_evening_ready" });
     const auto checkEffects = [&](const std::vector<Effect>& fx, const std::string& owner) {
         for (const Effect& e : fx) {
             if (e.kind == Effect::Kind::Light && !d.region(e.arg)) {
                 err = "'" + owner + "': unknown region '" + e.arg + "'";
+                return false;
+            }
+            if (e.kind == Effect::Kind::Stage && e.arg != "kiss" &&
+                e.arg != "stand") {
+                err = "'" + owner + "': unknown staging '" + e.arg + "'";
                 return false;
             }
         }
@@ -431,6 +441,31 @@ bool crossCheck(const GameData& d, std::string& err)
             }
         }
     }
+    for (const SophWorkDef& w : d.sophiaWork) {
+        if (!w.item.empty() && !d.item(w.item)) {
+            err = "sophia work '" + w.id + "' grants unknown item '" + w.item + "'";
+            return false;
+        }
+        if (!w.line.empty() && !d.audio.voices.count(w.line)) {
+            err = "sophia work '" + w.id + "' speaks unknown voice '" + w.line + "'";
+            return false;
+        }
+        for (const std::string& f : w.needs)
+            if (!flags.count(f)) {
+                err = "sophia work '" + w.id + "' needs unknown flag '" + f + "'";
+                return false;
+            }
+    }
+    for (const SophAffinityDef& a : d.sophiaAffinity)
+        if (!flags.count(a.flag)) {
+            err = "sophia affinity waits for unknown flag '" + a.flag + "'";
+            return false;
+        }
+    for (const SophTopicDef& t : d.sophiaTopics)
+        if (!d.interactable(t.id)) {
+            err = "sophia topic '" + t.id + "' is not an interactable";
+            return false;
+        }
     for (const auto& [owner, needs] : { std::pair<const char*, const std::vector<std::string>*> {
                                             "well", &d.well.needs },
                                         { "fire", &d.fire.needs } })
@@ -514,6 +549,15 @@ bool parseGameData(const std::string& src, GameData& out, std::string& err)
         return false;
     }
     d.spawnYawDeg = number(*spawn, "yaw", 0.f);
+    if (const Json* open = root.find("opening")) {
+        const auto& seat = list(*open, "seat");
+        if (seat.size() == 2) {
+            d.openingSits = true;
+            d.openingSeat = { float(seat[0].n), float(seat[1].n) };
+        }
+        d.openingYawDeg = number(*open, "yaw", d.spawnYawDeg);
+        d.openingTalkAfter = number(*open, "talkAfter", d.openingTalkAfter);
+    }
     if (const Json* p = root.find("player")) {
         PlayerParams& q = d.player;
         q.height = number(*p, "height", q.height);
@@ -643,6 +687,12 @@ bool parseGameData(const std::string& src, GameData& out, std::string& err)
             return false;
         }
         d.fire.radius = number(*f, "radius", d.fire.radius);
+        d.fire.seatY = number(*f, "seatY", 0.f);
+        if (const auto& dir = list(*f, "seatDir"); dir.size() == 2) {
+            const glm::vec2 v(float(dir[0].n), float(dir[1].n));
+            if (glm::length(v) > 1e-3f)
+                d.fire.seatDir = glm::normalize(v);
+        }
         d.fire.logs = int(number(*f, "logs", float(d.fire.logs)));
         d.fire.burnMinutes = number(*f, "burnMinutes", d.fire.burnMinutes);
         d.fire.needs = strings(*f, "needs");
@@ -723,17 +773,98 @@ bool parseGameData(const std::string& src, GameData& out, std::string& err)
         i.id = text(o, "id");
         i.prompt = text(o, "prompt", "Use");
         i.missing = text(o, "missing", "Something is missing.");
-        if (!vec3Of(o, "pos", i.pos)) {
+        i.layer = text(o, "layer");
+        if (i.layer.empty() && !vec3Of(o, "pos", i.pos)) {
             err = "interactable '" + i.id + "': missing pos";
             return false;
         }
+        if (!i.layer.empty() && !vec3Of(o, "pos", i.pos))
+            i.pos = glm::vec3(0.f); // optional home; the layer is followed
         i.radius = number(o, "radius", i.radius);
         i.needs = strings(o, "needs");
         i.missingVoice = text(o, "missingVoice");
         i.dusk = flagOf(o, "dusk", false);
+        i.enabled = flagOf(o, "enabled", true);
+        i.repeat = flagOf(o, "repeat", false);
         if (!parseEffects(o, i.id, i.effects, err))
             return false;
         d.interactables.push_back(std::move(i));
+    }
+    if (const Json* soph = root.find("sophia")) {
+        for (const Json& o : list(*soph, "work")) {
+            SophWorkDef w;
+            w.id = text(o, "id");
+            w.everyLo = float(number(o, "everyLo", 0.1));
+            w.everyHi = float(number(o, "everyHi", w.everyLo));
+            w.needs = strings(o, "needs");
+            w.wood = int(number(o, "wood", 0.f));
+            w.item = text(o, "item");
+            w.water = flagOf(o, "water", false);
+            w.fuel = float(number(o, "fuel", 0.f));
+            w.line = text(o, "line");
+            w.message = text(o, "message");
+            d.sophiaWork.push_back(std::move(w));
+        }
+        if (const Json* aff = soph->find("affinity")) {
+            d.sophiaWarmAt = int(number(*aff, "warm", d.sophiaWarmAt));
+            d.sophiaCloseAt = int(number(*aff, "close", d.sophiaCloseAt));
+            d.sophiaLoveAt = int(number(*aff, "inlove", d.sophiaLoveAt));
+            for (const Json& o : list(*aff, "points")) {
+                SophAffinityDef a;
+                a.flag = text(o, "flag");
+                a.points = int(number(o, "points", 0.f));
+                d.sophiaAffinity.push_back(std::move(a));
+            }
+        }
+        for (const Json& o : list(*soph, "topics")) {
+            SophTopicDef t;
+            t.id = text(o, "id");
+            t.when = text(o, "when");
+            d.sophiaTopics.push_back(std::move(t));
+        }
+        if (const Json* chat = soph->find("chat"))
+            d.sophiaChat.system = text(*chat, "system");
+        for (const Json& o : list(*soph, "actions")) {
+            SophActionDef a;
+            a.id = text(o, "id");
+            a.hint = text(o, "hint");
+            a.phrases = strings(o, "phrases");
+            const auto pair = [&](const char* key, glm::vec2& out) {
+                const auto& v = list(o, key);
+                if (v.size() != 2)
+                    return false;
+                size_t k = 0;
+                for (const Json& n : v)
+                    out[int(k++)] = float(n.n);
+                return true;
+            };
+            a.hasSpot = pair("spot", a.spot);
+            if (!pair("face", a.face))
+                a.face = a.spot;
+            a.seconds = float(number(o, "seconds", 6.0));
+            a.clip = text(o, "clip");
+            a.tool = text(o, "tool");
+            a.carry = text(o, "carry");
+            a.needs = strings(o, "needs");
+            a.wood = int(number(o, "wood", 0.f));
+            a.item = text(o, "item");
+            a.water = flagOf(o, "water", false);
+            a.fuel = float(number(o, "fuel", 0.f));
+            a.line = text(o, "line");
+            a.message = text(o, "message");
+            d.sophiaActions.push_back(std::move(a));
+        }
+        if (const Json* init = soph->find("initiative")) {
+            d.sophiaTalkMin = float(number(*init, "minSeconds", d.sophiaTalkMin));
+            d.sophiaTalkMax = float(number(*init, "maxSeconds", d.sophiaTalkMax));
+            d.sophiaTalkNear = float(number(*init, "near", d.sophiaTalkNear));
+            d.sophiaMoods = strings(*init, "moods");
+            if (const Json* sat = init->find("seated")) {
+                d.sophiaSeatedMin = float(number(*sat, "minSeconds", d.sophiaSeatedMin));
+                d.sophiaSeatedMax = float(number(*sat, "maxSeconds", d.sophiaSeatedMax));
+                d.sophiaSeatedMoods = strings(*sat, "moods");
+            }
+        }
     }
     for (const Json& o : list(root, "regions")) {
         RegionDef r;

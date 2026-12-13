@@ -63,6 +63,17 @@ wait can be dropped. Same hazard family as the swapchain semaphore fix
 (`3a94ab6`) and the "stop rewriting descriptor sets that frames are using"
 fix (`829293e`).
 
+## Resolved 2026-12-12
+
+The wait moved from `waitFrameSlot()` to just before `vkQueueSubmit`
+(`App::waitPreviousSubmit`), so ONE GPU frame is in flight while the CPU
+records the next: frame time is `max(CPU, GPU)`, not `CPU + GPU`. No per-slot
+IMAGES were needed - the GPU never runs two frames together; only the
+HOST-written per-frame state is ringed (SplatPass/PostPass/SvoPass descriptor
+sets and UBOs). Same-binary A/B: 17 % wall drop, ~22 ms/frame.
+See [[concepts/frame-slot-overlap]] for the design, evidence and the
+`VF_TEST_CAM_SPIN` / `VF_TEST_SERIAL_SUBMIT` verification hooks.
+
 ## Verifying
 
 Turn quickly left/right in the game: the band must be gone. For an automated

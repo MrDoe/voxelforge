@@ -196,4 +196,5 @@ is worth.
 
 Cross-links: [[concepts/dynamic-sun-shadows]], [[concepts/sun-direction-pipeline]],
 [[concepts/enclosed-space-lighting]], [[concepts/live-edit-surfel-parity]],
-[[concepts/detail-pipeline]], [[concepts/measurement-discipline]].
+[[concepts/detail-pipeline]], [[concepts/measurement-discipline]],
+[[concepts/baked-shadow-refresh]] (what re-derives the baked value).

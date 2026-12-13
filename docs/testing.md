@@ -1,10 +1,29 @@
 # Testing
 
-The suite is small and fast on purpose. Run all of it:
+The suite is small and fast on purpose. Run all of it before landing:
 
 ```sh
-ninja -C build check        # builds, then runs the 3 tests (about 2 min)
+ninja -C build check        # builds, then runs the 3 tests sequentially (~2 min; the game tier dominates)
 ```
+
+**Prefer the tier your change touches** — the full suite is the exception,
+not the routine:
+
+| Change touches | Run |
+|---|---|
+| pure logic / any `src/voxel`, `src/game`, `src/audio` code | `ninja -C build check-unit` |
+| game mode, walkers/behaviours, collision response, game scenery data | `check-unit` **and** `check-game` |
+| renderer, shaders, RHI, surfel/splat paths | `check-unit` **and** `check-gpu` |
+| everything / before landing | `ninja -C build check` |
+
+Filter inside the unit binary while iterating
+(`./build/vf_tests --test-case="*slope*"`); the full `vf_tests` run is the
+unit tier's gate. The game playthrough quits itself on PASS, so its cost is
+the script's simulated time × frame cost — keep the window small
+(480×300; the script asserts game STATE, never pixels) and the 300 s timeout
+is headroom, not budget. Headless runs init
+ImGui before the world load (`beginLoadingScreen`): a late init dies in
+`CreateFontsTexture` once the surfel buffer is a few hundred MiB.
 
 | Test | What it covers |
 |---|---|

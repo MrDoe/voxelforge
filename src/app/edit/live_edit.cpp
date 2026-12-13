@@ -473,7 +473,6 @@ void App::commitStoreEdits(std::vector<vf::voxel::StoreEdit>& edits, int riseCel
         m_foliageRegion.z = std::max(m_foliageRegion.z, float(hx1 + 2) * vf::voxel::VOXEL - vf::voxel::WORLD * 0.5f);
         m_foliageRegion.w = std::max(m_foliageRegion.w, float(hz1 + 2) * vf::voxel::VOXEL - vf::voxel::WORLD * 0.5f);
     }
-    m_taaFirstFrame = true; // no history across a geometry change
     const auto t2 = std::chrono::steady_clock::now();    auto ms = [](auto a, auto b) {
         return std::chrono::duration<double, std::milli>(b - a).count();
     };
@@ -739,7 +738,6 @@ void App::clearLiveEdits()
     m_undoPending.clear();
     m_strokeRiseCells = 2;
     m_undoOverflow = false;
-    m_taaFirstFrame = true;
     spdlog::info("live edits: cleared {} chunks ({} surfels re-derived), overlay removed",
                  chunks.size(), n);
     // The in-place revert above lands this frame; a full rebuild then restores

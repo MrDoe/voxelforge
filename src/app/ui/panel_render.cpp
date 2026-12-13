@@ -67,8 +67,8 @@ void App::drawPanelRender()
                  m_camera.pos.z);
         keyValue("Heading", "%.0f deg %s", heading, cardinal);
         keyValue("Frame", "%.1f ms", m_avgMs);
-        keyValue("GPU", "geo %.1f · post %.1f · fx %.1f · taa %.1f", m_profAvg[0],
-                 m_profAvg[1], m_profAvg[2], m_profAvg[3]);
+        keyValue("GPU", "geo %.1f · post %.1f · fx %.1f", m_profAvg[0],
+                 m_profAvg[1], m_profAvg[2]);
         // The movement speed lives HERE, as an explicit setting with a
         // readout. It used to be the mouse wheel, which changed it with no
         // indication anywhere: a scroll over the sidebar silently made the
@@ -247,9 +247,6 @@ void App::drawPanelRender()
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
             flagToggle("Detail normals (B)", 1 << 7);
-            ImGui::TableNextColumn();
-            if (ImGui::Checkbox("TAA (N)", &m_taaEnabled))
-                m_taaFirstFrame = true;
             ImGui::EndTable();
         }
         // Backlit transmission through foliage/fleece (render-flag bit 11).
@@ -286,9 +283,8 @@ void App::drawPanelRender()
         });
         hintLine("Transparency of the photographic grass/leaf cards. "
                  "1 = the authored look, 0 = none.");
-        // Fog / motion blur / DoF are separate opt-in members, not render-flag
+        // Motion blur / DoF are separate opt-in members, not render-flag
         // bits (bit 4 is the unused outline flag and stays unexposed).
-        ImGui::Checkbox("Volumetric fog (J)", &m_volFogEnabled);
         ImGui::Checkbox("Motion blur (K)", &m_motionBlurEnabled);
         ImGui::Checkbox("Depth of field (L)", &m_dofEnabled);
         groupEnd();
@@ -481,8 +477,8 @@ void App::drawPanelRender()
         ImGui::BulletText("Ctrl+LMB: pick exact voxel / layer");
         ImGui::BulletText("Tab: View/Edit; Ctrl+1..6: section");
         ImGui::BulletText("Rotate: click object, then drag a trackball ring");
-        ImGui::BulletText("C: arm brush; F: renderer; N: TAA");
-        ImGui::BulletText("B/G/H/J/K/L: visual effects");
+        ImGui::BulletText("C: arm brush; F: renderer");
+        ImGui::BulletText("B/G/H/K/L: visual effects");
         ImGui::BulletText("[/]: splat radius; M: Move brush");
         ImGui::BulletText("Ctrl+Z: undo last stroke");
         ImGui::BulletText("Window close button: quit");

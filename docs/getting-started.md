@@ -128,14 +128,13 @@ back if you change your mind.
 | Input | Action |
 |---|---|
 | `F` | cycle renderer: surfels → SVO voxels → 3D Gaussian splats |
-| `N` | temporal anti-aliasing (TAA) on/off |
 | `[` / `]` | shrink / grow the surfel disks |
 | `+` / `-` (brush off) | exposure up / down |
 | `T` | cycle the tone-mapping look |
 | `P` | day ↔ night |
 | `G` / `H` | screen-space reflections / ambient occlusion |
 | `B` | texture detail normals |
-| `J` / `K` / `L` | volumetric fog / motion blur / depth of field |
+| `K` / `L` | motion blur / depth of field |
 | `1` … `5` | toggle individual render features (AO, shadows, flora, water, …) |
 | `0` | reset render features to the defaults |
 

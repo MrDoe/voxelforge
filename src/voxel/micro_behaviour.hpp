@@ -25,6 +25,7 @@
 
 #include <glm/glm.hpp>
 
+#include <cmath>
 #include <functional>
 #include <string>
 #include <vector>
@@ -103,6 +104,16 @@ struct MicroBehaviour {
     float interestLeft = 0.f; // seconds it still finds him interesting
     float boredLeft = 0.f;    // seconds before it may come over again
 
+    // SOMEONE IS TALKING TO IT (game mode). A conversation hold: while it
+    // lasts the object STANDS STILL and TURNS TO FACE the speaker - even
+    // when a clip owns its stance (a seated actor turns where it sits), and
+    // independently of the curiosity/distance rules above. The game
+    // refreshes it every frame the dialogue plays; it expires on its own.
+    // Call before update(), like notice().
+    void converse(glm::vec2 to, float seconds = 0.25f);
+    float talkLeft = 0.f;     // seconds the hold still lasts
+    glm::vec2 talkTo { 0.f }; // from the object to the speaker (x, z)
+
     // THE FLOCK. Animals that share a flock name keep together: the wander
     // circles the others instead of a fixed home, a mate that comes too close
     // is given room, a grazer gets up and follows when the others move off,
@@ -138,6 +149,11 @@ struct MicroBehaviour {
     // than snapping. The neck links share it, like the pitch.
     float headTurn = 0.f;      // target (radians, relative to body)
     float headTurnCur = 0.f;   // smoothed current (radians)
+    // Eye contact: a world-space point the head pitches toward while a
+    // conversation hold is active (the App feeds the speaker's eyes and
+    // clears it when the dialogue ends). Yaw comes from the heading.
+    glm::vec3 lookEye { 0.f };
+    bool hasLook = false;
 
     // A STATIC POSE: per-bone rotations (in the bone's own frame) that
     // override the gait. Empty = the gait drives the bones. Set from the
@@ -150,6 +166,12 @@ struct MicroBehaviour {
     // (the real game) decides which clip plays; this struct just holds the
     // current one and its playback state.
     const vf::voxel::MicroClip* clip = nullptr;
+    // The FIRST clip in the set is the manifest default (a seated actor's
+    // pose). `clipReleased` records that the policy ended it for good, so a
+    // micro reload (a prop picked up) does not put it back on. The App
+    // carries it across reloads; the game's persistent "stood" intent is the
+    // cross-process source of truth.
+    bool clipReleased = false;
     // FROZEN: locomotion and heading wander are suspended (the object stays
     // put) while the clip still drives the bones through its own clock. Used
     // by the animation studio so the target never drifts.
@@ -173,6 +195,16 @@ struct MicroBehaviour {
     // the App's ground clamp accumulates in). Mixing either pair used to wipe
     // the clamp's lift every frame or seed a studio keyframe with a bob.
     float gaitBob = 0.f;
+    // SLOPE FOLLOWING, fed by the App from the terrain (empty = flat ground):
+    // `groundAt(x, z)` gives the terrain height at a world xz, and legIK then
+    // plants each hoof on THAT surface instead of the rest plane. The slope
+    // targets are the body pitch/roll that lays the rest plane onto the local
+    // slope; update() eases the current tilt toward them. Without this a
+    // rigid flat body can only touch a slope with its highest hoof — every
+    // downhill hoof hovers by the slope's drop across the stance.
+    std::function<float(float, float)> groundAt;
+    float slopePitch = 0.f, slopeRoll = 0.f;
+    float slopePitchTarget = 0.f, slopeRollTarget = 0.f;
     // The body's lean INTO a turn (a roll about the forward axis, radians),
     // eased from the yaw rate. A turning quadruped banks into the corner;
     // without it a turn reads as a spin about a vertical pole.
@@ -192,6 +224,10 @@ struct MicroBehaviour {
     // The yaw RATE (rad/s), eased: a turn starts and ends gently, like a body
     // with weight, instead of changing speed from one frame to the next.
     float yawVel = 0.f;
+    // Two legs: told to go somewhere behind, one steps round first and only
+    // then sets off.
+    bool pivoting = false;
+    float setOff = 1.f; // 0 standing to turn .. 1 walking freely
     // The yaw turned through so far, unwrapped (rad). A foot at a distance `s` from the
     // body's middle moves yawTotal * s relative to it, forwards on one side and backwards
     // on the other: the legs read this to step round correctly.
@@ -358,7 +394,18 @@ struct MicroBehaviour {
     // shuffling while it grazes.
     float dropFactor() const
     {
-        return std::min(1.f, std::max(legMotion * (1.f - grazeBlend()), grazeShuffle));
+        const float base =
+            std::min(1.f, std::max(legMotion * (1.f - grazeBlend()), grazeShuffle));
+        // NOTE: a phase-shaped biped variant (pelvis sink varying over the
+        // cycle) was tried 2026-12-12 and reverted the same day: constant
+        // sink reads more upright/natural for her than the bobbing crouch
+        // the shaped drop produced at long stride. Baseline behaviour wins.
+        // The 0.55 cap keeps that upright CONSTANT sink at long stride:
+        // the IK reach deficit is absorbed by knee flex (and the App ground
+        // clamp) instead of by dropping the pelvis the full walkDrop.
+        if (rig.legCount == 2)
+            return base * 0.55f;
+        return base;
     }
     // Pose the two-part legs by reaching each hoof (animateBones' last step).
     void legIK(std::vector<glm::mat3>& localRot, const std::vector<int>& lowerOf,
@@ -384,6 +431,16 @@ struct MicroBehaviour {
     glm::vec3 dirToLocal(glm::vec3 d) const;
     // The forward transform: the object's own frame back into the world.
     glm::vec3 toWorld(glm::vec3 p) const;
+
+    // The leg-chain END tips (the hooves): rest positions and their posed
+    // positions (the bone chain transforms applied, still in the anchored
+    // frame — rot/offset NOT applied). The App's ground clamp compares these
+    // against the terrain under each hoof: a posed AABB corner is NOT a hoof,
+    // and rotating empty corners by the nearest bone (a grazing head, a
+    // swinging leg) dips the phantom bottom decimetres below the real one.
+    // Returns the count; 0 when the rig has no legs. Posed falls back to rest
+    // until the bones have been posed once.
+    int hoofTips(std::vector<glm::vec3>& restOut, std::vector<glm::vec3>& posedOut) const;
 };
 
 } // namespace vf::voxel

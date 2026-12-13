@@ -788,6 +788,93 @@ TEST_CASE("micro behaviour: a grazer holds its head down far longer than it walk
     CHECK(maxBlend > 0.9f); // it really does put its head down
 }
 
+TEST_CASE("micro behaviour: a conversation holds a walker still and turns it "
+          "to the speaker, clip stance included")
+{
+    using namespace vf::voxel;
+    MicroBehaviour b;
+    REQUIRE(b.configure("grazer 0.2 2 0.5"));
+    b.rig = testQuadRig();
+    b.reset(glm::vec3(0.f), 0.f);
+    b.command = MicroBehaviour::Command::Walk;
+    b.heading = 0.f;
+    for (int i = 0; i < 30; ++i)
+        b.update(1.f / 60.f);
+    const glm::vec3 before = b.offset;
+    REQUIRE(glm::length(before) > 1e-3f); // it was under way
+
+    // The speaker is at -Z: talk holds it in place and turns the WHOLE body
+    // (a head-only turn would leave a seated actor facing the sea).
+    for (int i = 0; i < 40; ++i) {
+        b.converse(glm::vec2(0.f, -1.f));
+        b.update(1.f / 60.f);
+    }
+    CHECK(b.state == MicroBehaviour::State::Graze);
+    // 40 frames = 0.67 s at the 1.05 rad/s body rate: it is well round the
+    // turn without having arrived.
+    CHECK(b.heading > 0.25f);
+    // It stays where it stood (the step is zero in the Graze stance).
+    CHECK(glm::length(b.offset - before) < 0.02f);
+    // And the hold expires on its own.
+    for (int i = 0; i < 40; ++i)
+        b.update(1.f / 60.f);
+    CHECK(b.talkLeft == 0.f);
+
+    // A SEATED actor (a clip owns the stance) still turns to the speaker:
+    // in clip mode the talk hold is the only turn authority there is.
+    MicroClip sit;
+    sit.name = "sit";
+    sit.loop = true;
+    sit.clock = ClipClock::Time;
+    sit.length = 1.f;
+    b.startClip(&sit);
+    b.heading = 0.f;
+    b.hasHeadingTarget = false;
+    b.yawVel = 0.f; // no carry-over turn from the walk above
+    for (int i = 0; i < 60; ++i) {
+        b.converse(glm::vec2(-1.f, 0.f));
+        b.update(1.f / 60.f);
+    }
+    CHECK(b.clipActive); // the clip is still the stance...
+    CHECK(std::abs(b.heading) > 0.5f); // ...but the body has turned
+}
+
+TEST_CASE("micro behaviour: a one-shot clip ends and hands the stance back "
+          "to the gait")
+{
+    using namespace vf::voxel;
+    MicroBehaviour b;
+    REQUIRE(b.configure("grazer 0.2 2 0.5"));
+    b.rig = testQuadRig();
+    b.reset(glm::vec3(0.f), 0.f);
+
+    MicroClip stand;
+    stand.name = "stand";
+    stand.loop = false;
+    stand.clock = ClipClock::Time;
+    stand.length = 0.25f;
+    BoneTrack tr;
+    tr.boneId = 1;
+    tr.name = "leg";
+    tr.keys.push_back({ 0.f, glm::vec3(-60.f, 0.f, 0.f), ClipEase::Linear });
+    tr.keys.push_back({ 0.25f, glm::vec3(0.f), ClipEase::Linear });
+    stand.tracks.push_back(tr);
+
+    b.startClip(&stand);
+    REQUIRE(b.clipActive);
+    for (int i = 0; i < 10; ++i) // 10 frames = 0.17 s, still inside
+        b.update(1.f / 60.f);
+    CHECK(b.clipActive);
+    CHECK_FALSE(b.clipReleased);
+    for (int i = 0; i < 10; ++i) // past the length: it ENDS
+        b.update(1.f / 60.f);
+    CHECK_FALSE(b.clipActive);
+    CHECK(b.clip == nullptr);
+    CHECK(b.clipReleased);
+    CHECK(b.state == MicroBehaviour::State::Walk); // up, and off it walks
+}
+
+
 TEST_CASE("micro behaviour: a turn banks the body and leads with the head")
 {
     using namespace vf::voxel;
@@ -850,6 +937,103 @@ TEST_CASE("micro behaviour: the gait bob never overwrites the ground clamp")
         bobbed = bobbed || std::abs(b.gaitBob) > 1e-5f;
     }
     CHECK(bobbed); // the bob is still part of the rendered pose
+}
+
+TEST_CASE("micro behaviour: on a slope the hooves plant on the slope, not above it")
+{
+    // The App feed + per-hoof clamp, simulated in-process (micro_objects.cpp):
+    // a sheep on a tilted plane (0.25 rise per metre in x, 0.10 in z). With
+    // groundAt + slope targets the body tilts onto the slope and every planted
+    // hoof stands on ITS ground. The control arm (no feed) keeps the flat
+    // rest plane: the per-hoof clamp can then only touch the highest hoof and
+    // the downhill hooves hover by the slope's drop across the stance.
+    using namespace vf::voxel;
+    const auto ground = [](float x, float z) { return 0.25f * x + 0.10f * z; };
+    const auto run = [&](bool feedSlope, float& worstStance, float& worstSink,
+                         float& tilt) {
+        MicroBehaviour b;
+        REQUIRE(b.configure("grazer 0.18 2.5 0.5"));
+        b.rig = isleSheepRig();
+        b.pivot = glm::vec3(0.247f, 0.f, 0.577f);
+        b.reset(glm::vec3(0.f), 1.7f);
+        b.command = MicroBehaviour::Command::Walk;
+        b.offset.y = 0.30f; // authored above the terrain, like the isle sheep
+        if (feedSlope)
+            b.groundAt = ground;
+        // stance half-extents from the rest hoof tips, as the App measures them
+        std::vector<glm::vec3> restTips, posedTips;
+        REQUIRE(b.hoofTips(restTips, posedTips) == 4);
+        float halfL = 0.f, halfW = 0.f;
+        for (const glm::vec3& t : restTips) {
+            const glm::vec3 d = t - b.rig.center;
+            halfL = std::max(halfL, std::abs(d.z));
+            halfW = std::max(halfW, std::abs(d.x));
+        }
+        worstStance = 0.f;
+        worstSink = 0.f;
+        tilt = 0.f;
+        const int frames = 30 * 60;
+        for (int fr = 0; fr < frames; ++fr) {
+            if (feedSlope) {
+                const float yaw = b.heading;
+                const glm::vec3 fwdW(std::sin(yaw), 0.f, std::cos(yaw));
+                const glm::vec3 sideW(std::cos(yaw), 0.f, -std::sin(yaw));
+                const float cx = b.pivot.x + b.offset.x;
+                const float cz = b.pivot.z + b.offset.z;
+                const float gF = ground(cx + fwdW.x * halfL, cz + fwdW.z * halfL);
+                const float gB = ground(cx - fwdW.x * halfL, cz - fwdW.z * halfL);
+                const float gS = ground(cx + sideW.x * halfW, cz + sideW.z * halfW);
+                const float gO = ground(cx - sideW.x * halfW, cz - sideW.z * halfW);
+                b.slopePitchTarget =
+                    std::clamp(-std::atan2(gF - gB, 2.f * halfL), -0.35f, 0.35f);
+                b.slopeRollTarget =
+                    std::clamp(std::atan2(gS - gO, 2.f * halfW), -0.35f, 0.35f);
+            }
+            b.update(1.f / 60.f);
+            b.animateBones();
+            // the per-hoof clamp (lo.y = 0: the rig rests on y=0, tips at 0.007)
+            const int nh = b.hoofTips(restTips, posedTips);
+            float deficit = -1e9f;
+            std::vector<float> clears(size_t(nh), 0.f);
+            std::vector<char> planted(size_t(nh), 0);
+            for (int k = 0; k < nh; ++k) {
+                const float skirt = restTips[size_t(k)].y;
+                const glm::vec3 w =
+                    b.rot * (posedTips[size_t(k)] - b.pivot) + b.pivot;
+                const float g = ground(w.x + b.offset.x, w.z + b.offset.z);
+                clears[size_t(k)] = (w.y - skirt + b.renderOffset().y) - g;
+                deficit = std::max(deficit, 0.002f - clears[size_t(k)]);
+                // which leg owns this tip: the LowerLeg's parent is the Leg
+                planted[size_t(k)] = 0;
+            }
+            for (size_t k = 0; k < b.rig.bones.size(); ++k)
+                if (b.rig.bones[k].role == BoneRole::LowerLeg && b.rig.bones[k].parent >= 0)
+                    planted[k - 9] = b.feet[size_t(b.rig.bones[k].parent)].stance ? 1 : 0;
+            b.offset.y += std::clamp(deficit, -0.02f, 0.03f);
+            if (fr >= frames - 5 * 60) {
+                tilt = std::max(tilt, std::hypot(b.slopePitch, b.slopeRoll));
+                for (int k = 0; k < nh; ++k) {
+                    const float c = clears[size_t(k)];
+                    if (planted[size_t(k)])
+                        worstStance = std::max(worstStance, std::abs(c));
+                    worstSink = std::min(worstSink, c);
+                }
+            }
+        }
+    };
+    float stance = 0.f, sink = 0.f, tilt = 0.f;
+    run(true, stance, sink, tilt);
+    MESSAGE("slope: worst planted-hoof error " << stance << " m, worst sink "
+            << sink << " m, max tilt " << tilt << " rad");
+    CHECK(stance < 0.03f);  // every planted hoof on its own ground
+    CHECK(sink > -0.02f);   // no hoof (swinging included) buried
+    CHECK(tilt > 0.15f);    // the body really laid itself onto the slope
+
+    float cStance = 0.f, cSink = 0.f, cTilt = 0.f;
+    run(false, cStance, cSink, cTilt);
+    MESSAGE("flat control: worst planted-hoof error " << cStance << " m");
+    CHECK(cStance > 0.07f); // the flat plane hovers downhill hooves: the test can tell
+    CHECK(cTilt < 1e-6f);
 }
 
 TEST_CASE("micro behaviour: an animal turns round with weight - eased, slowly, and before it walks off")
@@ -1419,4 +1603,191 @@ TEST_CASE("glb mesh: the isle sheep loads with its colours and walks on its own 
     for (const GlbGpuVertex& v : verts)
         unskinned += v.weight[0] == 0;
     CHECK(unskinned == 0);
+}
+
+TEST_CASE("glb mesh: a biped walks on two legs, textured, toes forward")
+{
+    using namespace vf::voxel;
+    GlbModel model;
+    std::string err;
+    REQUIRE_MESSAGE(loadGlb(std::string(VOXELFORGE_ASSET_DIR) +
+                                "/../scenery/LighthouseIsle/micro/sophia.glb",
+                            model, err),
+                    err);
+    // 29 joints: 21 authored primary + 6 head leaves (head_end/jaw/brow/eye)
+    // + hips.002/hips.003 (user bone corrections, 2026-12-13 re-export).
+    // The leaves pad the neck subtree so findChains' body path stays on the
+    // spine; head verts weight to the head bone alone (see rigging notes).
+    CHECK(model.joints.size() == 29);
+    REQUIRE(glbAlbedoTexture(model) != nullptr);
+    CHECK(glbAlbedoTexture(model)->width == 8192); // Tripo source at native res (was 4096)
+    CHECK(glbNormalTexture(model) != nullptr);
+    CHECK(glbNormalTexture(model)->width == 4096);
+
+    GlbActor actor;
+    REQUIRE_MESSAGE(makeGlbActor(model, 1.15f, actor, err), err);
+    const MicroRig& rig = actor.rig;
+    CHECK(rig.legCount == 2);
+    CHECK(actor.model.hi.y > 1.9f); // 1.73 m authored, grown a little
+    int lowers = 0;
+    for (const MicroBone& b : rig.bones)
+        lowers += b.role == BoneRole::LowerLeg;
+    CHECK(lowers == 2);
+    CHECK(validateRig(rig).empty());
+
+    // and she walks like the isle's other animals, feet planted in turn
+    MicroBehaviour b;
+    REQUIRE(b.configure("grazer 0.65 3.5 0.6 curious"));
+    b.rig = rig;
+    const glm::vec3 at(-2.0f, 0.55f, -21.0f);
+    placeMicroRig(b.rig, at);
+    b.pivot = glm::vec3(rig.center.x + at.x, 0.f, rig.center.z + at.z);
+    b.reset(glm::vec3(0.f), 0.f);
+    b.command = MicroBehaviour::Command::Walk;
+    std::vector<size_t> hooves;
+    for (size_t i = 0; i < b.rig.bones.size(); ++i)
+        if (b.rig.bones[i].role == BoneRole::LowerLeg)
+            hooves.push_back(i);
+    REQUIRE(hooves.size() == 2);
+    std::vector<glm::vec3> plant(hooves.size());
+    std::vector<bool> was(hooves.size(), false);
+    float slip = 0.f, worst = 0.f, lift = 0.f;
+    int stance = 0, fewerThanOne = 0;
+    for (int fr = 0; fr < 30 * 60; ++fr) {
+        b.update(1.f / 60.f);
+        b.animateBones();
+        int down = 0;
+        for (size_t k = 0; k < hooves.size(); ++k) {
+            const size_t i = hooves[k];
+            const glm::vec3 hoof = b.toWorld(b.boneRot[i] * b.rig.bones[i].b + b.boneXform[i]);
+            const bool planted = b.feet[size_t(b.rig.bones[i].parent)].stance;
+            if (planted && !was[k])
+                plant[k] = hoof;
+            if (planted && fr > 5 * 60) {
+                const float d = glm::length(glm::vec2(hoof.x - plant[k].x, hoof.z - plant[k].z));
+                slip += d;
+                worst = std::max(worst, d);
+                ++stance;
+            }
+            if (fr > 5 * 60)
+                lift = std::max(lift, hoof.y - b.offset.y - b.rig.bones[i].b.y);
+            down += planted;
+            was[k] = planted;
+        }
+        fewerThanOne += fr > 5 * 60 && down < 1;
+    }
+    MESSAGE("glb biped: slip mean " << 1000.f * slip / float(stance) << " mm, worst "
+            << 1000.f * worst << " mm, hoof lift " << 100.f * lift << " cm, footArm "
+            << b.footArm << ", travelled "
+            << glm::length(glm::vec2(b.offset.x - at.x, b.offset.z - at.z)) << " m");
+    CHECK(slip / float(stance) < 0.008f);
+    CHECK(fewerThanOne == 0);
+    CHECK(lift < 0.15f);
+    CHECK(b.footArm < 0.6f);
+    CHECK(glm::length(glm::vec2(b.offset.x - at.x, b.offset.z - at.z)) > 0.5f);
+    const std::vector<GlbGpuVertex> verts = glbGpuVertices(actor, at);
+    REQUIRE(verts.size() == actor.model.verts.size());
+    int unskinned = 0;
+    for (const GlbGpuVertex& v : verts)
+        unskinned += v.weight[0] == 0;
+    CHECK(unskinned == 0);
+    CHECK(verts[0].uv.x >= 0.f);
+    CHECK(verts[0].uv.x <= 1.f);
+}
+
+TEST_CASE("micro clip from pose: a saved pose reproduces the pose path exactly")
+{
+    using namespace vf::voxel;
+    MicroRig rig = testQuadRig();
+    // two bones bent, one zero (skipped: identity is the sampler's default),
+    // one out of range (ignored, like the load path ignores it)
+    const std::vector<float> pose = { 1.f, -90.f, 0.f,  0.f, 2.f, 10.f, 0.f, 0.f,
+                                      3.f, 0.f,   0.f,  0.f, 99.f, 45.f, 0.f, 0.f };
+    MicroClip clip = microClipFromPose(rig, pose, "sit", "micro/test.vxw", "unit");
+    CHECK(clip.name == "sit");
+    CHECK(clip.layer == "micro/test.vxw");
+    CHECK_FALSE(clip.empty());
+    CHECK(clip.tracks.size() == 2);
+    CHECK(clip.validate(rig).empty());
+    // the sampler's matrices equal the pose path's, at every clip time: one
+    // key holds for the whole clip, so the saved sit cannot drift from it
+    const std::vector<glm::mat3> want = poseRotFromQuads(rig.bones.size(), pose);
+    for (float t : { 0.f, 0.37f, 1.f }) {
+        std::vector<glm::mat3> got;
+        glm::vec3 off(0.f);
+        float hdg = 0.f;
+        clip.sample(t, rig, got, off, hdg);
+        REQUIRE(got.size() == want.size());
+        for (size_t i = 0; i < want.size(); ++i)
+            CHECK(got[i] == want[i]);
+        CHECK(off == glm::vec3(0.f));
+    }
+    // serialize -> parse round trip preserves the pose
+    MicroClip back;
+    REQUIRE(parseMicroClip(serializeMicroClip(clip), back));
+    CHECK(back.name == "sit");
+    CHECK(back.tracks.size() == clip.tracks.size());
+    std::vector<glm::mat3> got2;
+    glm::vec3 off2(0.f);
+    float hdg2 = 0.f;
+    back.sample(0.25f, rig, got2, off2, hdg2);
+    REQUIRE(got2.size() == want.size());
+    for (size_t i = 0; i < want.size(); ++i)
+        for (int c = 0; c < 3; ++c)
+            for (int r = 0; r < 3; ++r)
+                CHECK(got2[i][c][r] == doctest::Approx(want[i][c][r]));
+    // stable rig ids are used when the rig carries them (index+1 fallback
+    // otherwise, the same rule sample uses to resolve a track)
+    CHECK(clip.tracks[0].boneId == 2u);
+    rig.bones[1].id = 41;
+    rig.bones[2].id = 42;
+    MicroClip clip2 = microClipFromPose(rig, pose, "sit", "micro/test.vxw", "unit");
+    CHECK(clip2.tracks[0].boneId == 41u);
+    CHECK(clip2.tracks[1].boneId == 42u);
+    CHECK(clip2.validate(rig).empty());
+}
+
+TEST_CASE("weathered glb: wet darkening plus a low matte grime band")
+{
+    using namespace vf::voxel;
+    // amount 0 is the identity (existing callers and renders unchanged)
+    {
+        glm::vec3 c(0.8f, 0.7f, 0.6f);
+        float r = 0.55f;
+        weatherGlbVertex(c, r, 0.1f, glm::vec3(0.f, 1.f, 0.f), 0.f);
+        CHECK(c == glm::vec3(0.8f, 0.7f, 0.6f));
+        CHECK(r == 0.55f);
+    }
+    // wet alone (high up, no grime): albedo scales, roughness falls
+    {
+        glm::vec3 c(1.f);
+        float r = 0.55f;
+        weatherGlbVertex(c, r, 2.f, glm::vec3(0.f, 1.f, 0.f), 0.65f);
+        CHECK(c.x == doctest::Approx(0.818f));
+        CHECK(r == doctest::Approx(0.55f + (0.22f - 0.55f) * 0.5525f));
+    }
+    // the sand band: a sole darkens more and turns matte, a shoulder does not
+    {
+        glm::vec3 sole(1.f), shoulder(1.f);
+        float rSole = 0.55f, rSh = 0.55f;
+        weatherGlbVertex(sole, rSole, 0.02f, glm::vec3(0.f, 1.f, 0.f), 0.65f);
+        weatherGlbVertex(shoulder, rSh, 1.5f, glm::vec3(0.f, 1.f, 0.f), 0.65f);
+        CHECK(sole.x < shoulder.x);       // extra grime darkening low down
+        CHECK(rSole > rSh);               // matte dirt over the wet sheen
+        CHECK(rSole == doctest::Approx(0.627f).epsilon(0.01));
+        // sideways faces collect less than upward ones at the same height
+        glm::vec3 side(1.f);
+        float rSide = 0.55f;
+        weatherGlbVertex(side, rSide, 0.02f, glm::vec3(1.f, 0.f, 0.f), 0.65f);
+        CHECK(side.x > sole.x);
+    }
+    // out-of-range amounts clamp instead of inverting
+    {
+        glm::vec3 c(1.f);
+        float r = 0.55f;
+        weatherGlbVertex(c, r, 0.f, glm::vec3(0.f, 1.f, 0.f), 5.f);
+        CHECK(c.x == doctest::Approx(0.72f * (1.f - 0.30f)));
+        CHECK(r >= 0.f);
+        CHECK(r <= 1.f);
+    }
 }

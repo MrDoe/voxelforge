@@ -1,0 +1,20 @@
+# A typed request becomes an errand (needs llama-swap and the TTS server).
+settle
+wait 0.5
+teleport -1.6 0.6 -26.3
+lookat -1.05 -0.2 -26.8
+wait 0.5
+use
+log
+log
+expect flag done:sophia_talk
+wait 30.0
+lookat -1.05 -0.2 -26.8
+wait 0.5
+log
+log
+use
+wait 30.0
+wait 30.0
+log
+log

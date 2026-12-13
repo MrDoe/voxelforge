@@ -104,8 +104,21 @@ public:
         size_t world = 0;
         std::vector<voxel::GlbGpuVertex> verts;
         std::vector<uint32_t> indices;
+        // The model's material textures (decoded already; null = untextured,
+        // the pass binds its white / flat-normal dummy instead).
+        std::shared_ptr<const voxel::GlbTexture> albedo;
+        std::shared_ptr<const voxel::GlbTexture> normal;
+        // Face deformation anchors in the verts' rest frame (centre + patch
+        // radius in w; zero when the model has no such named joint).
+        glm::vec4 faceJaw { 0.f }, faceEyeL { 0.f }, faceEyeR { 0.f }, faceHead { 0.f };
     };
     void setGlbMeshes(const std::vector<GlbUpload>& meshes);
+    // Per-frame face params for one GLB world: (jaw angle, gaze yaw, gaze
+    // pitch, lid). Consumed by glb_mesh.vert's rest-space deformation.
+    void setFaceAnim(size_t world, glm::vec4 anim);
+    // Per-frame hair wind for one GLB world: (rest-space displacement
+    // vector at strength 1, gate) - consumed by glb_mesh.vert.
+    void setFaceWind(size_t world, glm::vec4 wind);
     // False when the driver refused the mesh pipelines: every world then stays
     // on the traced field.
     bool meshAvailable() const
@@ -151,6 +164,10 @@ private:
     bool uploadSsbo(Ssbo& s, const void* data, size_t bytes,
                     VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
     void destroySsbo(Ssbo& s);
+    bool uploadGlbTexture(const voxel::GlbTexture& tex, bool srgb, Image3D& out);
+    VkDescriptorSet makeGlbTexSet(VkImageView albedo, VkImageView normal);
+    VkDescriptorSet glbDummyTexSet();
+    void clearGlbTextures();
     void bindMicroBuffers();
     bool ensureMeshDepth(uint32_t slot, uint32_t w, uint32_t h);
     bool ensureMeshScene(uint32_t w, uint32_t h);
@@ -185,8 +202,23 @@ private:
     Ssbo m_glbVertsBuf, m_glbIndexBuf;
     struct GlbWorld {
         uint32_t world, vertexBase, indexBase, indexCount;
+        VkDescriptorSet texSet = VK_NULL_HANDLE; // set 1: this world's textures
     };
     std::vector<GlbWorld> m_glbWorlds;
+    // Set 1 of the shaded GLB pipeline: the per-world material textures.
+    // The depth prepass keeps the plain set-0 layout (it has no fragment
+    // stage and reads no texture), so only the shaded pipeline binds these.
+    VkDescriptorSetLayout m_glbTexLayout = VK_NULL_HANDLE;
+    VkPipelineLayout m_glbLayout = VK_NULL_HANDLE;
+    VkDescriptorPool m_glbTexPool = VK_NULL_HANDLE;
+    VkSampler m_glbSampler = VK_NULL_HANDLE;
+    Image3D m_glbDummyAlbedo {}, m_glbDummyNormal {};
+    VkDescriptorSet m_glbDummySet = VK_NULL_HANDLE;
+    struct GlbTexRes {
+        Image3D albedo, normal; // owned images; a null img means the dummy view
+        VkDescriptorSet set = VK_NULL_HANDLE;
+    };
+    std::vector<GlbTexRes> m_glbTexRes;
     uint64_t m_meshGeneration = 0;
     struct MeshWorld {
         voxel::MeshLods lods; // empty for a traced world
@@ -244,6 +276,8 @@ private:
     // Per-world scale table (std140): 4 vec4 per world, world count in the
     // first ivec4. Host-visible so setMicroWorlds can write it directly.
     Buffer m_worldTable {};
+    // Per-world face animation (binding 15): [anim, jaw, eyeL, eyeR] vec4s.
+    Buffer m_faceTable {};
     size_t m_worldCount = 0;
 
     VkImageView m_heightView = VK_NULL_HANDLE;

@@ -99,14 +99,15 @@ struct alignas(16) MicroWorldRow {
     // SEGMENT and JOINT never change, and the gait rewrites only their
     // rotations.
     float bones[4];
-    // 16 slots: a quadruped rig is spine, 4 legs, a neck CHAIN of three
-    // links, the tail and a lower leg (knee or hock) per leg = 13 bones. A
-    // short table silently drops the bones above the cut - and every bone
-    // index above it, including the parents the shader composes, would name
-    // the wrong bone.
+    // 32 slots (kMicroMaxInfluences): a quadruped rig is spine, 4 legs, a
+    // neck CHAIN of three links, the tail and a lower leg (knee or hock)
+    // per leg = 13 bones; a biped GLB adds arms, feet and knee helpers on
+    // top. A short table silently drops the bones above the cut - and every
+    // bone index above it, including the parents the shader composes, would
+    // name the wrong bone.
     MicroBoneRow bone[vf::voxel::kMicroMaxInfluences];
 };
-static_assert(sizeof(MicroWorldRow) == 1776, "std140 slot size");
+static_assert(sizeof(MicroWorldRow) == 3312, "std140 slot size");
 
 } // namespace
 
@@ -147,6 +148,137 @@ void MicroSvoPass::destroySsbo(Ssbo& s)
     s.buf = VK_NULL_HANDLE;
     s.alloc = VK_NULL_HANDLE;
     s.bytes = 0;
+}
+
+// One decoded GLB texture to a sampled image with a full mip chain (built by
+// blits when the format allows linear filtering, one level otherwise).
+bool MicroSvoPass::uploadGlbTexture(const voxel::GlbTexture& tex, bool srgb, Image3D& out)
+{
+    if (!m_ctx)
+        return false;
+    destroyImage3D(*m_ctx, out);
+    out = {};
+    if (tex.width <= 0 || tex.height <= 0 ||
+        tex.rgba.size() < size_t(tex.width) * size_t(tex.height) * 4)
+        return false;
+    const VkFormat fmt = srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
+    VkFormatProperties fp {};
+    vkGetPhysicalDeviceFormatProperties(m_ctx->physicalDevice(), fmt, &fp);
+    const VkFormatFeatureFlags blitFeatures =
+        VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT |
+        VK_FORMAT_FEATURE_BLIT_DST_BIT;
+    const bool blit = (fp.optimalTilingFeatures & blitFeatures) == blitFeatures;
+    uint32_t levels = 1;
+    if (blit)
+        for (uint32_t v = uint32_t(std::max(tex.width, tex.height)); v > 1; v >>= 1)
+            ++levels;
+    out = makeTexture2DArray(*m_ctx, uint32_t(tex.width), uint32_t(tex.height), 1, levels, fmt,
+                             VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    if (!out.img)
+        return false;
+    // sampler2D wants a plain 2D view over the whole chain, not the array view.
+    vkDestroyImageView(m_ctx->device(), out.view, nullptr);
+    VkImageViewCreateInfo vi { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
+    vi.image = out.img;
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vi.format = fmt;
+    vi.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 1 };
+    if (vkCreateImageView(m_ctx->device(), &vi, nullptr, &out.view) != VK_SUCCESS) {
+        destroyImage3D(*m_ctx, out);
+        return false;
+    }
+    if (!uploadToImage3D(*m_ctx, out, tex.rgba.data(),
+                         size_t(tex.width) * size_t(tex.height) * 4))
+        return false;
+    if (levels <= 1)
+        return true;
+    const uint32_t w = uint32_t(tex.width), h = uint32_t(tex.height);
+    const bool ok = m_ctx->immediateSubmit([&](VkCommandBuffer cmd) {
+        auto trans = [&](uint32_t level, VkImageLayout from, VkImageLayout to,
+                         VkPipelineStageFlags2 ss, VkAccessFlags2 sa, VkPipelineStageFlags2 ds,
+                         VkAccessFlags2 da) {
+            transitionImage(cmd, out.img, VK_IMAGE_ASPECT_COLOR_BIT, from, to, ss, sa, ds, da,
+                            1, 1, level);
+        };
+        const VkPipelineStageFlags2 readStage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+                                                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        trans(0, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+              readStage, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+              VK_ACCESS_2_TRANSFER_READ_BIT);
+        for (uint32_t level = 1; level < levels; ++level) {
+            trans(level, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                  VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                  VK_ACCESS_2_TRANSFER_WRITE_BIT);
+            const uint32_t sw = std::max(1u, w >> (level - 1));
+            const uint32_t sh = std::max(1u, h >> (level - 1));
+            VkImageBlit blitInfo {};
+            blitInfo.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, level - 1, 0, 1 };
+            blitInfo.srcOffsets[1] = { int32_t(sw), int32_t(sh), 1 };
+            blitInfo.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1 };
+            blitInfo.dstOffsets[1] = { int32_t(std::max(1u, sw / 2)), int32_t(std::max(1u, sh / 2)),
+                                       1 };
+            vkCmdBlitImage(cmd, out.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, out.img,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blitInfo, VK_FILTER_LINEAR);
+            trans(level - 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                  VK_ACCESS_2_TRANSFER_READ_BIT, readStage, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+            trans(level, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                  VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+        }
+        trans(levels - 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+              VK_ACCESS_2_TRANSFER_READ_BIT, readStage, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    });
+    if (!ok)
+        spdlog::warn("micro: glTF texture mip chain {}x{} failed", w, h);
+    return ok;
+}
+
+VkDescriptorSet MicroSvoPass::makeGlbTexSet(VkImageView albedo, VkImageView normal)
+{
+    if (!m_ctx || !m_glbTexPool || albedo == VK_NULL_HANDLE || normal == VK_NULL_HANDLE)
+        return VK_NULL_HANDLE;
+    VkDescriptorSetAllocateInfo ai { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+    ai.descriptorPool = m_glbTexPool;
+    ai.descriptorSetCount = 1;
+    ai.pSetLayouts = &m_glbTexLayout;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    if (vkAllocateDescriptorSets(m_ctx->device(), &ai, &set) != VK_SUCCESS)
+        return VK_NULL_HANDLE;
+    const VkDescriptorImageInfo infos[2] = {
+        { m_glbSampler, albedo, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+        { m_glbSampler, normal, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+    };
+    VkWriteDescriptorSet writes[2] = {};
+    for (uint32_t i = 0; i < 2; ++i)
+        writes[i] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, i, 0, 1,
+                      VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &infos[i], nullptr, nullptr };
+    vkUpdateDescriptorSets(m_ctx->device(), 2, writes, 0, nullptr);
+    return set;
+}
+
+VkDescriptorSet MicroSvoPass::glbDummyTexSet()
+{
+    m_glbDummySet = makeGlbTexSet(m_glbDummyAlbedo.view, m_glbDummyNormal.view);
+    return m_glbDummySet;
+}
+
+void MicroSvoPass::clearGlbTextures()
+{
+    for (GlbTexRes& r : m_glbTexRes) {
+        if (m_ctx) {
+            destroyImage3D(*m_ctx, r.albedo);
+            destroyImage3D(*m_ctx, r.normal);
+        }
+    }
+    m_glbTexRes.clear();
+    m_glbDummySet = VK_NULL_HANDLE;
+    if (m_ctx && m_glbTexPool) {
+        vkResetDescriptorPool(m_ctx->device(), m_glbTexPool, 0);
+        glbDummyTexSet();
+    }
 }
 
 void MicroSvoPass::bindMicroBuffers()
@@ -451,13 +583,35 @@ void MicroSvoPass::setGlbMeshes(const std::vector<GlbUpload>& meshes)
     m_glbWorlds.clear();
     if (!m_ctx)
         return;
+    clearGlbTextures();
     std::vector<voxel::GlbGpuVertex> verts;
     std::vector<uint32_t> indices;
     for (const GlbUpload& g : meshes) {
         if (g.world >= size_t(m_worldCount) || g.verts.empty() || g.indices.empty())
             continue;
+        GlbTexRes res;
+        VkImageView albView = m_glbDummyAlbedo.view, nrmView = m_glbDummyNormal.view;
+        if (g.albedo) {
+            if (uploadGlbTexture(*g.albedo, true, res.albedo))
+                albView = res.albedo.view;
+            else
+                spdlog::warn("micro: glTF albedo texture of world {} failed to upload",
+                             g.world);
+        }
+        if (g.normal) {
+            if (uploadGlbTexture(*g.normal, false, res.normal))
+                nrmView = res.normal.view;
+            else
+                spdlog::warn("micro: glTF normal texture of world {} failed to upload",
+                             g.world);
+        }
+        res.set = makeGlbTexSet(albView, nrmView);
+        if (res.set == VK_NULL_HANDLE)
+            res.set = m_glbDummySet;
+        m_glbTexRes.push_back(std::move(res));
         m_glbWorlds.push_back({ uint32_t(g.world), uint32_t(verts.size()),
-                                uint32_t(indices.size()), uint32_t(g.indices.size()) });
+                                uint32_t(indices.size()), uint32_t(g.indices.size()),
+                                m_glbTexRes.back().set });
         verts.insert(verts.end(), g.verts.begin(), g.verts.end());
         indices.insert(indices.end(), g.indices.begin(), g.indices.end());
     }
@@ -473,6 +627,44 @@ void MicroSvoPass::setGlbMeshes(const std::vector<GlbUpload>& meshes)
     }
     spdlog::info("micro: {} glTF mesh(es), {} vertices, {} triangles", m_glbWorlds.size(),
                  verts.size(), indices.size() / 3);
+    // Face anchors (rest centres + radii) for the worlds just uploaded;
+    // the anim slot starts at rest and is driven per frame by setFaceAnim.
+    if (m_faceTable.mapped) {
+        auto* face = static_cast<glm::vec4*>(m_faceTable.mapped);
+        for (const GlbUpload& g : meshes) {
+            if (g.world >= size_t(kMicroMaxWorlds) || g.verts.empty() ||
+                g.indices.empty())
+                continue;
+            face[g.world * 6 + 0] = glm::vec4(0.f, 0.f, 0.f, 1.f);
+            face[g.world * 6 + 1] = g.faceJaw;
+            face[g.world * 6 + 2] = g.faceEyeL;
+            face[g.world * 6 + 3] = g.faceEyeR;
+            face[g.world * 6 + 4] = glm::vec4(0.f);
+            face[g.world * 6 + 5] = g.faceHead;
+        }
+        vmaFlushAllocation(m_ctx->allocator(), m_faceTable.alloc, 0, VK_WHOLE_SIZE);
+    }
+}
+
+void MicroSvoPass::setFaceAnim(size_t world, glm::vec4 anim)
+{
+    if (!m_faceTable.mapped || world >= size_t(kMicroMaxWorlds))
+        return;
+    auto* face = static_cast<glm::vec4*>(m_faceTable.mapped);
+    face[world * 6 + 0] = anim;
+    // Whole-table flush: partial ranges need nonCoherentAtomSize alignment
+    // the caller's offset does not guarantee (the world table flushes whole
+    // for the same reason; 24 KB is nothing per frame).
+    vmaFlushAllocation(m_ctx->allocator(), m_faceTable.alloc, 0, VK_WHOLE_SIZE);
+}
+
+void MicroSvoPass::setFaceWind(size_t world, glm::vec4 wind)
+{
+    if (!m_faceTable.mapped || world >= size_t(kMicroMaxWorlds))
+        return;
+    auto* face = static_cast<glm::vec4*>(m_faceTable.mapped);
+    face[world * 6 + 4] = wind;
+    vmaFlushAllocation(m_ctx->allocator(), m_faceTable.alloc, 0, VK_WHOLE_SIZE);
 }
 
 void MicroSvoPass::setMeshes(
@@ -562,7 +754,7 @@ bool MicroSvoPass::init(const Context& ctx)
     const VkShaderStageFlags gfx = VkShaderStageFlags(
         VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT |
         VK_SHADER_STAGE_FRAGMENT_BIT);
-    VkDescriptorSetLayoutBinding b[20] = {};
+    VkDescriptorSetLayoutBinding b[24] = {};
     int n = 0;
     // 1-6: the micro worlds' own six pools (separate from the world's SVO set).
     for (uint32_t i = 1; i < 7; ++i)
@@ -577,6 +769,8 @@ bool MicroSvoPass::init(const Context& ctx)
     // objects concatenated (the vertex shader indexes it with gl_VertexIndex,
     // so a world's slice is just the draw's firstVertex).
     b[n++] = { 11, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, gfx, nullptr };
+    // 15: per-world face animation anchors + params (glb_mesh.vert).
+    b[n++] = { 15, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, gfx, nullptr };
     // 8/9: terrain height texture + coarse object volume (declared by the
     // fragment/compute shaders themselves, NOT by the vertex stage - see
     // micro_rig.glsl; shared_model includes reference them by name).
@@ -615,6 +809,31 @@ bool MicroSvoPass::init(const Context& ctx)
     pli.pPushConstantRanges = &pc;
     if (vkCreatePipelineLayout(dev, &pli, nullptr, &m_layout) != VK_SUCCESS)
         return false;
+
+    // Set 1 of the shaded GLB pipeline ONLY: the per-world material textures
+    // (albedo + normal), bound at draw time. The depth prepass keeps the
+    // plain set-0 layout - it has no fragment stage and reads no texture.
+    {
+        VkDescriptorSetLayoutBinding tb[2] = {
+            { 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
+              nullptr },
+            { 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
+              nullptr },
+        };
+        VkDescriptorSetLayoutCreateInfo tli { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
+        tli.bindingCount = 2;
+        tli.pBindings = tb;
+        if (vkCreateDescriptorSetLayout(dev, &tli, nullptr, &m_glbTexLayout) != VK_SUCCESS)
+            return false;
+        VkDescriptorSetLayout layouts[2] = { m_setLayout, m_glbTexLayout };
+        VkPipelineLayoutCreateInfo tpli { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+        tpli.setLayoutCount = 2;
+        tpli.pSetLayouts = layouts;
+        tpli.pushConstantRangeCount = 1;
+        tpli.pPushConstantRanges = &pc;
+        if (vkCreatePipelineLayout(dev, &tpli, nullptr, &m_glbLayout) != VK_SUCCESS)
+            return false;
+    }
 
     auto spirv = loadSpirv(std::string(vf::shaderDir()) + "/micro_overlay.comp.spv");
     if (spirv.empty())
@@ -819,17 +1038,20 @@ bool MicroSvoPass::init(const Context& ctx)
             const VkVertexInputBindingDescription binding {
                 0, sizeof(voxel::GlbGpuVertex), VK_VERTEX_INPUT_RATE_VERTEX
             };
-            const VkVertexInputAttributeDescription attrs[5] = {
+            const VkVertexInputAttributeDescription attrs[8] = {
                 { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(voxel::GlbGpuVertex, pos) },
                 { 1, 0, VK_FORMAT_R8G8B8A8_SNORM, offsetof(voxel::GlbGpuVertex, normal) },
                 { 2, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(voxel::GlbGpuVertex, color) },
                 { 3, 0, VK_FORMAT_R8G8B8A8_UINT, offsetof(voxel::GlbGpuVertex, bone) },
                 { 4, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(voxel::GlbGpuVertex, weight) },
+                { 5, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(voxel::GlbGpuVertex, uv) },
+                { 6, 0, VK_FORMAT_R8G8B8A8_SNORM, offsetof(voxel::GlbGpuVertex, tangent) },
+                { 7, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(voxel::GlbGpuVertex, face) },
             };
             VkPipelineVertexInputStateCreateInfo gvi = vi;
             gvi.vertexBindingDescriptionCount = 1;
             gvi.pVertexBindingDescriptions = &binding;
-            gvi.vertexAttributeDescriptionCount = 5;
+            gvi.vertexAttributeDescriptionCount = 8;
             gvi.pVertexAttributeDescriptions = attrs;
             VkPipelineShaderStageCreateInfo gstages[2] = { stages[0], stages[1] };
             gstages[0].module = gvs;
@@ -837,6 +1059,7 @@ bool MicroSvoPass::init(const Context& ctx)
             VkGraphicsPipelineCreateInfo shaded = gpi;
             shaded.pStages = gstages;
             shaded.pVertexInputState = &gvi;
+            shaded.layout = m_glbLayout; // set 0 + the per-world texture set 1
             VkGraphicsPipelineCreateInfo prepass = gpd;
             prepass.pStages = gstages;
             prepass.pVertexInputState = &gvi;
@@ -871,7 +1094,7 @@ bool MicroSvoPass::init(const Context& ctx)
     // STORAGE_BUFFER 1-7 + 10 + 11 + 25 (10), UNIFORM_BUFFER 23 (2 sized),
     // COMBINED_IMAGE_SAMPLER 22/26 (2).
     VkDescriptorPoolSize sizes[4] = { { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 6 },
-                                       { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 10 },
+                                       { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 11 },
                                        { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 },
                                        { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 } };
     VkDescriptorPoolCreateInfo pi { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
@@ -911,6 +1134,18 @@ bool MicroSvoPass::init(const Context& ctx)
                                1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &wtInfo,
                                nullptr };
     vkUpdateDescriptorSets(dev, 1, &wwt, 0, nullptr);
+    // face table: 4 vec4 per world (anim, jaw anchor, eye anchors)
+    m_faceTable = makeBuffer(ctx, sizeof(glm::vec4) * 6 * kMicroMaxWorlds,
+                             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                             VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
+    if (!m_faceTable.buf || !m_faceTable.mapped)
+        return false;
+    memset(m_faceTable.mapped, 0, sizeof(glm::vec4) * 6 * kMicroMaxWorlds);
+    VkDescriptorBufferInfo ftInfo { m_faceTable.buf, 0, VK_WHOLE_SIZE };
+    VkWriteDescriptorSet wft { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 15, 0,
+                               1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &ftInfo,
+                               nullptr };
+    vkUpdateDescriptorSets(dev, 1, &wft, 0, nullptr);
 
     // Binding 11 must be WRITTEN even when no layer uses a mesh: an unwritten
     // binding in a declared layout is what silently invalidates the whole set
@@ -927,6 +1162,41 @@ bool MicroSvoPass::init(const Context& ctx)
                                  0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr,
                                  &meshInfo, nullptr };
     vkUpdateDescriptorSets(dev, 1, &wmesh, 0, nullptr);
+
+    // The per-world GLB texture sets (set 1): sampler, pool, and the dummy
+    // pair (white / flat normal) untextured models bind so their texture
+    // multiplies stay identity. The sets themselves are allocated per upload
+    // in setGlbMeshes.
+    {
+        VkPhysicalDeviceProperties props {};
+        vkGetPhysicalDeviceProperties(ctx.physicalDevice(), &props);
+        VkSamplerCreateInfo si { VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
+        si.magFilter = VK_FILTER_LINEAR;
+        si.minFilter = VK_FILTER_LINEAR;
+        si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+        si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+        si.anisotropyEnable = props.limits.maxSamplerAnisotropy > 1.f ? VK_TRUE : VK_FALSE;
+        si.maxAnisotropy = std::min(8.f, props.limits.maxSamplerAnisotropy);
+        si.maxLod = 16.f;
+        if (vkCreateSampler(dev, &si, nullptr, &m_glbSampler) != VK_SUCCESS)
+            return false;
+        VkDescriptorPoolSize ps { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 128 };
+        VkDescriptorPoolCreateInfo pi2 { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
+        pi2.maxSets = 64;
+        pi2.poolSizeCount = 1;
+        pi2.pPoolSizes = &ps;
+        if (vkCreateDescriptorPool(dev, &pi2, nullptr, &m_glbTexPool) != VK_SUCCESS)
+            return false;
+        voxel::GlbTexture white, flat;
+        white.width = white.height = 1;
+        white.rgba = { 255, 255, 255, 255 };
+        flat.width = flat.height = 1;
+        flat.rgba = { 128, 128, 255, 255 };
+        if (!uploadGlbTexture(white, true, m_glbDummyAlbedo) ||
+            !uploadGlbTexture(flat, false, m_glbDummyNormal))
+            return false;
+        glbDummyTexSet();
+    }
     return true;
 }
 
@@ -1104,6 +1374,9 @@ void MicroSvoPass::setLights(const vf::voxel::LightUBO& lights)
                                  VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
     if (!m_lightsBuf.buf || !m_lightsBuf.mapped)
         return;
+    // The mapped lights buffer is read by an in-flight frame; drain the queue
+    // before rewriting it (lights change on reload/edit, never per frame).
+    vkQueueWaitIdle(m_ctx->graphicsQueue());
     memcpy(m_lightsBuf.mapped, &lights, sizeof(lights));
     vf::voxel::lampShadows().upload(static_cast<uint8_t*>(m_lightsBuf.mapped) + sizeof(lights),
                                     lights.posRadius, lights.count, m_shadowSeen);
@@ -1460,16 +1733,24 @@ void MicroSvoPass::record(VkCommandBuffer cmd, const RaymarchPush& push,
         auto drawGlbWorlds = [&](VkPipeline pipe) {
             if (glbDraws.empty())
                 return;
+            const bool textured = pipe == m_glbPipeline;
+            const VkPipelineLayout layout = textured ? m_glbLayout : m_layout;
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
-            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout,
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout,
                                     0, 1, &m_set, 0, nullptr);
             const VkDeviceSize zero = 0;
             vkCmdBindVertexBuffers(cmd, 0, 1, &m_glbVertsBuf.buf, &zero);
             vkCmdBindIndexBuffer(cmd, m_glbIndexBuf.buf, 0, VK_INDEX_TYPE_UINT32);
             for (const GlbWorld& g : glbDraws) {
+                if (textured) {
+                    const VkDescriptorSet texSet =
+                        g.texSet != VK_NULL_HANDLE ? g.texSet : m_glbDummySet;
+                    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout,
+                                            1, 1, &texSet, 0, nullptr);
+                }
                 RaymarchPush mp = push;
                 mp.b.z = float(g.world);
-                vkCmdPushConstants(cmd, m_layout, kSharedPushStages, 0, sizeof(mp), &mp);
+                vkCmdPushConstants(cmd, layout, kSharedPushStages, 0, sizeof(mp), &mp);
                 vkCmdDrawIndexed(cmd, g.indexCount, 1, g.indexBase, int32_t(g.vertexBase), 0);
             }
         };
@@ -1550,6 +1831,19 @@ void MicroSvoPass::destroy()
     destroySsbo(m_glbVertsBuf);
     destroySsbo(m_glbIndexBuf);
     m_glbWorlds.clear();
+    clearGlbTextures();
+    if (m_ctx) {
+        destroyImage3D(*m_ctx, m_glbDummyAlbedo);
+        destroyImage3D(*m_ctx, m_glbDummyNormal);
+    }
+    if (m_glbSampler)
+        vkDestroySampler(dev, m_glbSampler, nullptr);
+    if (m_glbTexPool)
+        vkDestroyDescriptorPool(dev, m_glbTexPool, nullptr);
+    if (m_glbLayout)
+        vkDestroyPipelineLayout(dev, m_glbLayout, nullptr);
+    if (m_glbTexLayout)
+        vkDestroyDescriptorSetLayout(dev, m_glbTexLayout, nullptr);
     if (m_irrSampler)
         vkDestroySampler(dev, m_irrSampler, nullptr);
     if (m_pipeline)
@@ -1575,6 +1869,11 @@ void MicroSvoPass::destroy()
     m_meshDepthPipeline = VK_NULL_HANDLE;
     m_glbPipeline = VK_NULL_HANDLE;
     m_glbDepthPipeline = VK_NULL_HANDLE;
+    m_glbSampler = VK_NULL_HANDLE;
+    m_glbTexPool = VK_NULL_HANDLE;
+    m_glbLayout = VK_NULL_HANDLE;
+    m_glbTexLayout = VK_NULL_HANDLE;
+    m_glbDummySet = VK_NULL_HANDLE;
     if (m_layout)
         vkDestroyPipelineLayout(dev, m_layout, nullptr);
     if (m_setLayout)
@@ -1582,6 +1881,8 @@ void MicroSvoPass::destroy()
     if (m_pool)
         vkDestroyDescriptorPool(dev, m_pool, nullptr);
     destroyBuffer(*m_ctx, m_worldTable);
+    if (m_faceTable.buf)
+        destroyBuffer(*m_ctx, m_faceTable);
     destroyBuffer(*m_ctx, m_lightsBuf);
     m_lightsBoundSet = VK_NULL_HANDLE;
     m_pipeline = VK_NULL_HANDLE;

@@ -36,7 +36,7 @@ def main():
             env.pop(name, None)
         run = subprocess.run(
             [str(Path(sys.argv[1]).resolve()), "--game", "--scenery", "LighthouseIsle",
-             "--smoke", "100000", "--width", "640", "--height", "400"],
+             "--smoke", "100000", "--width", "480", "--height", "300"],
             cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
         log = run.stdout + run.stderr
         # a pass over its object limit drops the rest and goes on: quest items vanish

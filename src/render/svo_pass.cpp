@@ -156,12 +156,12 @@ bool SvoPass::init(const Context& ctx)
     // + 25 (lights) (4), COMBINED_IMAGE_SAMPLER 22 (atlas) + 26 (irradiance volume) (2). The uniform count and the missing
                                        // sampler were both under-specified; the allocation happened to succeed on
     // this driver, but a spec-conforming pool must be able to back the set.
-    VkDescriptorPoolSize sizes[4] = { { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 6 },
-                                       { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 7 },
-                                       { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4 },
-                                       { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 } };
+    VkDescriptorPoolSize sizes[4] = { { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 6 * kSlots },
+                                       { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 7 * kSlots },
+                                       { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4 * kSlots },
+                                       { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * kSlots } };
     VkDescriptorPoolCreateInfo pi { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
-    pi.maxSets = 1;
+    pi.maxSets = kSlots;
     pi.poolSizeCount = 4;
     pi.pPoolSizes = sizes;
     if (vkCreateDescriptorPool(dev, &pi, nullptr, &m_pool) != VK_SUCCESS)
@@ -169,37 +169,44 @@ bool SvoPass::init(const Context& ctx)
 
     VkDescriptorSetAllocateInfo ai { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
     ai.descriptorPool = m_pool;
-    ai.descriptorSetCount = 1;
-    ai.pSetLayouts = &m_setLayout;
-    if (vkAllocateDescriptorSets(dev, &ai, &m_set) != VK_SUCCESS)
+    ai.descriptorSetCount = kSlots;
+    const VkDescriptorSetLayout slotLayouts[kSlots] = { m_setLayout, m_setLayout,
+                                                        m_setLayout };
+    ai.pSetLayouts = slotLayouts;
+    if (vkAllocateDescriptorSets(dev, &ai, m_sets) != VK_SUCCESS)
         return false;
+    m_set = m_sets[0];
 
-    // highlight feeds: tiny host-visible uniform buffer, bound once
-    m_selection = makeBuffer(ctx, 2 * sizeof(glm::vec4),
-                             VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                             VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
-    if (!m_selection.buf || !m_selection.mapped)
-        return false;
     glm::vec4 init[2] = { m_selFeed, m_hovFeed };
-    memcpy(m_selection.mapped, init, sizeof(init));
-    VkDescriptorBufferInfo selInfo { m_selection.buf, 0, VK_WHOLE_SIZE };
-    VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 8, 0, 1,
-                             VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &selInfo, nullptr };
-    vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
+    for (uint32_t s = 0; s < kSlots; ++s) {
+        // highlight feeds: tiny host-visible uniform buffer, bound once
+        m_selection[s] = makeBuffer(ctx, 2 * sizeof(glm::vec4),
+                                    VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                                    VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
+        if (!m_selection[s].buf || !m_selection[s].mapped)
+            return false;
+        memcpy(m_selection[s].mapped, init, sizeof(init));
+        VkDescriptorBufferInfo selInfo { m_selection[s].buf, 0, VK_WHOLE_SIZE };
+        VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr,
+                                 m_sets[s], 8, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                                 nullptr, &selInfo, nullptr };
+        vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
 
-    // Brush hover preview UBO (binding 13): a host-visible uniform carrying the
-    // same four vec4s as the splat BrushUBO, so the SVO reference backend tints
-    // the same volume instead of showing no preview at all.
-    m_brushBuf = makeBuffer(ctx, sizeof(m_brush),
-                            VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                            VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
-    if (!m_brushBuf.buf || !m_brushBuf.mapped)
-        return false;
-    memcpy(m_brushBuf.mapped, m_brush, sizeof(m_brush));
-    VkDescriptorBufferInfo brushInfo { m_brushBuf.buf, 0, VK_WHOLE_SIZE };
-    VkWriteDescriptorSet wb { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 13, 0, 1,
-                              VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &brushInfo, nullptr };
-    vkUpdateDescriptorSets(dev, 1, &wb, 0, nullptr);
+        // Brush hover preview UBO (binding 13): a host-visible uniform carrying
+        // the same four vec4s as the splat BrushUBO, so the SVO reference
+        // backend tints the same volume instead of showing no preview at all.
+        m_brushBuf[s] = makeBuffer(ctx, sizeof(m_brush),
+                                   VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                                   VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
+        if (!m_brushBuf[s].buf || !m_brushBuf[s].mapped)
+            return false;
+        memcpy(m_brushBuf[s].mapped, m_brush, sizeof(m_brush));
+        VkDescriptorBufferInfo brushInfo { m_brushBuf[s].buf, 0, VK_WHOLE_SIZE };
+        VkWriteDescriptorSet wb { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr,
+                                  m_sets[s], 13, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                                  nullptr, &brushInfo, nullptr };
+        vkUpdateDescriptorSets(dev, 1, &wb, 0, nullptr);
+    }
     return true;
 }
 
@@ -211,11 +218,13 @@ void SvoPass::bindWorldBuffers()
         { m_bricks.buf, 0, VK_WHOLE_SIZE },  { m_chunkInfo.buf, 0, VK_WHOLE_SIZE },
     };
     const uint32_t bindings[6] = { 1, 2, 3, 4, 5, 11 };
-    VkWriteDescriptorSet w[6] = {};
-    for (int i = 0; i < 6; ++i)
-        w[i] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, bindings[i], 0, 1,
-                 VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &infos[i], nullptr };
-    vkUpdateDescriptorSets(m_ctx->device(), 6, w, 0, nullptr);
+    for (VkDescriptorSet s : m_sets) {
+        VkWriteDescriptorSet w[6] = {};
+        for (int i = 0; i < 6; ++i)
+            w[i] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, s, bindings[i], 0, 1,
+                     VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &infos[i], nullptr };
+        vkUpdateDescriptorSets(m_ctx->device(), 6, w, 0, nullptr);
+    }
 }
 
 bool SvoPass::uploadRange(Ssbo& s, size_t offset, const void* data, size_t bytes)
@@ -411,12 +420,14 @@ void SvoPass::setTexAtlas(VkImageView view, VkSampler sampler, VkBuffer tableUbo
         return;
     const VkDescriptorImageInfo img { sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     const VkDescriptorBufferInfo buf { tableUbo, 0, VK_WHOLE_SIZE };
-    VkWriteDescriptorSet w[2] = {};
-    w[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 22, 0, 1,
-             VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &img, nullptr, nullptr };
-    w[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 23, 0, 1,
-             VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &buf, nullptr };
-    vkUpdateDescriptorSets(m_ctx->device(), 2, w, 0, nullptr);
+    for (VkDescriptorSet s : m_sets) {
+        VkWriteDescriptorSet w[2] = {};
+        w[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, s, 22, 0, 1,
+                 VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &img, nullptr, nullptr };
+        w[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, s, 23, 0, 1,
+                 VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &buf, nullptr };
+        vkUpdateDescriptorSets(m_ctx->device(), 2, w, 0, nullptr);
+    }
 }
 
 // Coarse irradiance volume (binding 26). Same contract as the splat side: the
@@ -448,10 +459,12 @@ void SvoPass::setIrrVolView(VkImageView view)
     }
     const VkDescriptorImageInfo img { m_irrSampler, view,
                                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-    VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 26,
-                             0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &img,
-                             nullptr, nullptr };
-    vkUpdateDescriptorSets(m_ctx->device(), 1, &w, 0, nullptr);
+    for (VkDescriptorSet s : m_sets) {
+        VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, s, 26,
+                                 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &img,
+                                 nullptr, nullptr };
+        vkUpdateDescriptorSets(m_ctx->device(), 1, &w, 0, nullptr);
+    }
 }
 
 void SvoPass::setLights(const vf::voxel::LightUBO& lights)
@@ -465,18 +478,24 @@ void SvoPass::setLights(const vf::voxel::LightUBO& lights)
                                  VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
     if (!m_lightsBuf.buf || !m_lightsBuf.mapped)
         return;
+    // The mapped lights buffer is read by an in-flight frame; drain the queue
+    // before rewriting it (lights change on reload/edit, never per frame).
+    vkQueueWaitIdle(m_ctx->graphicsQueue());
     memcpy(m_lightsBuf.mapped, &lights, sizeof(lights));
     vf::voxel::lampShadows().upload(static_cast<uint8_t*>(m_lightsBuf.mapped) + sizeof(lights),
                                     lights.posRadius, lights.count, m_shadowSeen);
     // Bind binding 25 ONCE per set: the buffer never changes after creation,
     // and vkUpdateDescriptorSets on a set that in-flight frames still use is
     // undefined behaviour (no UPDATE_AFTER_BIND). Only the contents change.
-    if (m_set && m_lightsBoundSet != m_set) {
-        m_lightsBoundSet = m_set;
-        VkDescriptorBufferInfo info{ m_lightsBuf.buf, 0, VK_WHOLE_SIZE };
-        VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 25,
-                                 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &info, nullptr };
-        vkUpdateDescriptorSets(m_ctx->device(), 1, &w, 0, nullptr);
+    if (m_sets[0] && !m_lightsBound) {
+        m_lightsBound = true;
+        for (VkDescriptorSet s : m_sets) {
+            VkDescriptorBufferInfo info{ m_lightsBuf.buf, 0, VK_WHOLE_SIZE };
+            VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, s, 25,
+                                     0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &info,
+                                     nullptr };
+            vkUpdateDescriptorSets(m_ctx->device(), 1, &w, 0, nullptr);
+        }
     }
 }
 
@@ -485,38 +504,43 @@ void SvoPass::setObjVolumeView(VkImageView view) { m_objVolView = view; }
 void SvoPass::updateDescriptors(const Image3D& hdrImage, const Image3D& gposImage,
                                 const Image3D& gnormImage)
 {
-    if (!m_set || !m_ctx)
+    if (!m_sets[0] || !m_ctx)
         return;
     VkDescriptorImageInfo ii { VK_NULL_HANDLE, hdrImage.view, VK_IMAGE_LAYOUT_GENERAL };
     VkDescriptorImageInfo gi { VK_NULL_HANDLE, gposImage.view, VK_IMAGE_LAYOUT_GENERAL };
     VkDescriptorImageInfo ni { VK_NULL_HANDLE, gnormImage.view, VK_IMAGE_LAYOUT_GENERAL };
     VkDescriptorImageInfo hi { VK_NULL_HANDLE, m_heightView, VK_IMAGE_LAYOUT_GENERAL };
     VkDescriptorImageInfo oi { VK_NULL_HANDLE, m_objVolView, VK_IMAGE_LAYOUT_GENERAL };
-    VkWriteDescriptorSet w[5] = {};
-    w[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 6, 0, 1,
-             VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &hi, nullptr, nullptr };
-    w[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 7, 0, 1,
-             VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &oi, nullptr, nullptr };
-    w[2] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 9, 0, 1,
-             VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ii, nullptr, nullptr };
-    w[3] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 10, 0, 1,
-             VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &gi, nullptr, nullptr };
-    w[4] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 12, 0, 1,
-             VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ni, nullptr, nullptr };
-    vkUpdateDescriptorSets(m_ctx->device(), 5, w, 0, nullptr);
+    for (VkDescriptorSet s : m_sets) {
+        VkWriteDescriptorSet w[5] = {};
+        w[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, s, 6, 0, 1,
+                 VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &hi, nullptr, nullptr };
+        w[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, s, 7, 0, 1,
+                 VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &oi, nullptr, nullptr };
+        w[2] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, s, 9, 0, 1,
+                 VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ii, nullptr, nullptr };
+        w[3] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, s, 10, 0, 1,
+                 VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &gi, nullptr, nullptr };
+        w[4] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, s, 12, 0, 1,
+                 VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ni, nullptr, nullptr };
+        vkUpdateDescriptorSets(m_ctx->device(), 5, w, 0, nullptr);
+    }
 }
 
-void SvoPass::record(VkCommandBuffer cmd, const RaymarchPush& push)
+void SvoPass::record(VkCommandBuffer cmd, const RaymarchPush& push, uint32_t frameSlot)
 {
-    // flush the staged highlight feeds into the persistently mapped UBO
-    if (m_selection.mapped) {
+    // This slot's entry was last used kSlots frames ago (already waited for);
+    // flush the staged highlight feeds into its persistently mapped UBO.
+    m_slot = frameSlot % kSlots;
+    m_set = m_sets[m_slot];
+    if (m_selection[m_slot].mapped) {
         glm::vec4 feeds[2] = { m_selFeed, m_hovFeed };
-        memcpy(m_selection.mapped, feeds, sizeof(feeds));
+        memcpy(m_selection[m_slot].mapped, feeds, sizeof(feeds));
     }
     // ...and the brush preview volume, so the SVO backend shows the same tint
     // the splat backend does (bTint.a == 0 disables it).
-    if (m_brushBuf.mapped)
-        memcpy(m_brushBuf.mapped, m_brush, sizeof(m_brush));
+    if (m_brushBuf[m_slot].mapped)
+        memcpy(m_brushBuf[m_slot].mapped, m_brush, sizeof(m_brush));
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_layout, 0, 1, &m_set, 0,
                             nullptr);
@@ -537,10 +561,12 @@ void SvoPass::destroy()
     destroySsbo(m_handles);
     destroySsbo(m_bricks);
     destroySsbo(m_chunkInfo);
-    if (m_selection.buf)
-        destroyBuffer(*m_ctx, m_selection);
-    if (m_brushBuf.buf)
-        destroyBuffer(*m_ctx, m_brushBuf);
+    for (auto& b : m_selection)
+        if (b.buf)
+            destroyBuffer(*m_ctx, b);
+    for (auto& b : m_brushBuf)
+        if (b.buf)
+            destroyBuffer(*m_ctx, b);
     if (m_irrSampler)
         vkDestroySampler(dev, m_irrSampler, nullptr);
     m_irrSampler = VK_NULL_HANDLE;

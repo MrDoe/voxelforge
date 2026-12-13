@@ -2704,7 +2704,7 @@ struct Server {
                 o << cam << " (AUTHORED - call camera_pose for the live view)\\n";
         } else
             o << "ui: (none - controls are at startup/env defaults)\\n";
-        o << "keys: renderFlags backend taa volFog motionBlur dof linearFx "
+        o << "keys: renderFlags backend motionBlur dof linearFx "
             "autoExposure exposure tonemapLook skyHdrGain ssaoStrength ssaoRadius "
             "ssaoBlur ssaoDebug splatRadius edgeBlend edgeShrink edgeFill "
             "edgeBridgeSize cornerFill lightBudget lightK camSpeed camPos "
@@ -2744,7 +2744,6 @@ struct Server {
             if (!v.empty()) { dst = v; applied << " " << key << "=" << v; }
         };
         num("renderFlags", p.renderFlags); str("backend", p.backend);
-        num("taa", p.taa); num("volFog", p.volFog);
         num("motionBlur", p.motionBlur); num("dof", p.dof);
         num("linearFx", p.linearFx); num("autoExposure", p.autoExposure);
         num("exposure", p.exposure); num("tonemapLook", p.tonemapLook);
@@ -3635,7 +3634,7 @@ std::string toolSchemas()
           "camTarget) to prove the view actually landed and where it points.",
           obj(""), false);
     entry("set_ui",
-          "Patch sidebar UI settings: any of renderFlags, backend, taa, volFog, motionBlur, dof, "
+          "Patch sidebar UI settings: any of renderFlags, backend, motionBlur, dof, "
           "linearFx, autoExposure, exposure, tonemapLook, skyHdrGain, ssaoStrength, ssaoRadius, ssaoBlur, "
           "ssaoDebug, splatRadius, edgeBlend, edgeShrink, edgeFill, edgeBridgeSize, cornerFill, "
           "lightBudget, lightK, camSpeed, camPos, camYaw, camPitch, camTarget:[x,y,z] "
@@ -3648,7 +3647,6 @@ std::string toolSchemas()
           "Verify with camera_pose.",
           obj("\"renderFlags\":{\"type\":\"integer\"}," + jstr("backend") +
               ":{\"type\":\"string\"},"
-              "\"taa\":{\"type\":\"integer\"},\"volFog\":{\"type\":\"integer\"},"
               "\"motionBlur\":{\"type\":\"integer\"},\"dof\":{\"type\":\"integer\"},"
               "\"linearFx\":{\"type\":\"integer\"},\"autoExposure\":{\"type\":\"integer\"},"
               "\"exposure\":{\"type\":\"number\"},\"tonemapLook\":{\"type\":\"integer\"},\"skyHdrGain\":{\"type\":\"number\"},"

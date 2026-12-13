@@ -53,7 +53,7 @@ so no LLM round-trips sit between steps. `--policy fast` skips tev1 entirely
   near-identical posteriors for visibly different frames - hence the verbal
   digest leads, the map is supporting detail.
 - **Humans co-piloting is a confound.** A user poking at the window shows up
-  as `edit tool ->`, `TAA ->`, `Swapchain:` lines in the app log and moves
+  as `edit tool ->`, `Swapchain:` lines in the app log and moves
   the camera too; don't attribute every change to injected input.
 
 ## Instrument: pick-miss detection

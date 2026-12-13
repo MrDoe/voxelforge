@@ -87,7 +87,8 @@ public:
     }
     void setLights(const vf::voxel::LightUBO& lights);
 
-    void record(VkCommandBuffer cmd, const RaymarchPush& push);
+    // `frameSlot` selects this frame's ring entry (see kSlots).
+    void record(VkCommandBuffer cmd, const RaymarchPush& push, uint32_t frameSlot);
     // the world's octree, for other compute passes that walk it (relight)
     VkDescriptorSetLayout setLayout() const { return m_setLayout; }
     VkDescriptorSet set() const { return m_set; }
@@ -114,7 +115,12 @@ private:
     VkPipelineLayout m_layout = VK_NULL_HANDLE;
     VkDescriptorSetLayout m_setLayout = VK_NULL_HANDLE;
     VkDescriptorPool m_pool = VK_NULL_HANDLE;
-    VkDescriptorSet m_set = VK_NULL_HANDLE;
+    // Per-frame host-written feeds are ringed over the frame slots: the CPU
+    // records frame N+1 while the GPU still reads frame N's copy.
+    static constexpr uint32_t kSlots = 3;
+    VkDescriptorSet m_sets[kSlots] {};
+    VkDescriptorSet m_set = VK_NULL_HANDLE; // this frame's set
+    uint32_t m_slot = 0;
 
     Ssbo m_grid, m_childBase, m_payload, m_handles, m_bricks;
     Ssbo m_chunkInfo; // uvec4 per chunk: nodeBase, childBase, brickBase, _
@@ -127,19 +133,19 @@ private:
     VkImageView m_objVolView = VK_NULL_HANDLE;
 
     // persistently mapped 32 B uniform buffer: selection + hover feeds
-    Buffer m_selection {};
+    Buffer m_selection[kSlots] {};
     glm::vec4 m_selFeed { 0.f }; // staged on CPU, flushed in record()
     glm::vec4 m_hovFeed { 0.f };
     // Brush preview volume (binding 13), 96 B (4 -> 6 vec4 when the box feed
     // landed), flushed in record() like the selection feeds. Zero-initialised:
     // bTint.a == 0 disables the preview, bBoxHi.w == 0 disables the clip.
-    Buffer m_brushBuf {};
+    Buffer m_brushBuf[kSlots] {};
     glm::vec4 m_brush[6] { glm::vec4(0.f), glm::vec4(0.f), glm::vec4(0.f),
                            glm::vec4(0.f), glm::vec4(0.f), glm::vec4(0.f) };
     // Point light UBO (binding 25), written by setLights().
     Buffer m_lightsBuf {};
     std::array<uint32_t, vf::voxel::kShadowLampSlots> m_shadowSeen {}; // maps in it
-    VkDescriptorSet m_lightsBoundSet = VK_NULL_HANDLE; // set binding 25 was written to
+    bool m_lightsBound = false; // binding 25 was written to every slot set
 
 };
 } // namespace vf

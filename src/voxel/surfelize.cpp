@@ -11,6 +11,7 @@
 #include <cstring>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace vf::voxel {
@@ -2130,7 +2131,7 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
     // diagonal + mean member radius, with a per-ring coverage floor) so the
     // Gaussian disks keep overlapping after merging. Deterministic: members
     // accumulate in base-array order, blocks emit in sorted block-key order.
-    std::vector<std::vector<Surfel>> lod1ByChunk, lod2ByChunk;
+    std::vector<std::vector<Surfel>> lod1ByChunk, lod2ByChunk, lod3ByChunk;
     if (params.lodRings && n > 0) {
         auto buildRing = [&](int shift, std::vector<std::vector<Surfel>>& byChunk) {
             const int blocksPerAxis = 64 >> shift; // 32 (2x) / 16 (4x)
@@ -2140,6 +2141,9 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
                 glm::vec3 posMin { 0.0f };
                 glm::vec3 posMax { 0.0f };
                 glm::vec3 nSum { 0.0f };
+                // Sum of p*p^T: the flatness gate's covariance comes from it
+                // without keeping the members (see flatOk at emission).
+                glm::mat3 ppSum { glm::vec3(0.f), glm::vec3(0.f), glm::vec3(0.f) };
                 glm::vec3 bentSum { 0.0f };
                 float shSum = 0.0f, aoSum = 0.0f, rSum = 0.0f;
                 int count = 0;
@@ -2193,6 +2197,7 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
                                 g.posMin = glm::min(g.posMin, p);
                                 g.posMax = glm::max(g.posMax, p);
                             }
+                            g.ppSum += glm::outerProduct(p, p);
                             g.nSum += glm::vec3(surfels[i].normal_rV);
                             g.bentSum += glm::vec3(surfels[i].bent_sh);
                             g.shSum += surfels[i].bent_sh.w;
@@ -2216,6 +2221,67 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
                         for (auto& e : acc)
                             bids.push_back(e.first);
                         std::sort(bids.begin(), bids.end());
+                        // Flatness gate (lodFlat): a group merges only when its
+                        // members form ONE plane — coherent normals and centres
+                        // close to the mean-normal plane (RMS deviation from
+                        // the accumulated covariance, plus a Chebyshev
+                        // max-deviation bound). A failed group emits its
+                        // members UNMERGED inside the ring (one extra scan of
+                        // this chunk, only when something failed): distant
+                        // cliffs/steps/two-sheet blocks keep base disks instead
+                        // of one smeared mean disk.
+                        const float blockS = float(1 << shift) * voxel;
+                        auto flatOk = [&](const LodGroup& g) {
+                            if (!params.lodFlat || g.count < 2)
+                                return true;
+                            const float fc = float(g.count);
+                            if (glm::length(g.nSum) / fc < 0.985f)
+                                return false;
+                            const glm::vec3 nn = safeNormalize(g.nSum);
+                            const glm::vec3 cen = g.posSum / fc;
+                            const glm::mat3 cov =
+                                g.ppSum / fc - glm::outerProduct(cen, cen);
+                            const float rms =
+                                std::sqrt(std::max(0.f, glm::dot(nn, cov * nn)));
+                            const float epsAbs =
+                                std::max(0.5f * voxel, 0.12f * blockS);
+                            const float limit =
+                                std::min(0.5f * epsAbs,
+                                         2.f * epsAbs /
+                                             std::sqrt(float(std::max(1, g.count))));
+                            return rms <= limit;
+                        };
+                        std::unordered_map<uint64_t, std::vector<Surfel>>
+                            failedMembers;
+                        if (params.lodFlat) {
+                            std::unordered_set<uint64_t> failed;
+                            for (uint32_t bid : bids) {
+                                const LodAcc& a = acc[bid];
+                                for (int m = 0; m < kPaletteN; ++m)
+                                    if (a.mat[m].count && !flatOk(a.mat[m]))
+                                        failed.insert((uint64_t(bid) << 5) |
+                                                      uint32_t(m));
+                            }
+                            if (!failed.empty()) {
+                                for (uint32_t i = b0; i < b1; ++i) {
+                                    if (isObj[order[i]])
+                                        continue;
+                                    int x, y, z;
+                                    unpackKey(keys[order[i]], x, y, z);
+                                    const uint32_t bid =
+                                        (((x & 63) >> shift) * blocksPerAxis +
+                                         ((y & 63) >> shift)) * blocksPerAxis +
+                                        ((z & 63) >> shift);
+                                    const int m = glm::clamp(
+                                        int(surfels[i].mat_ao.x + 0.5f), 0,
+                                        kPaletteN - 1);
+                                    const uint64_t key =
+                                        (uint64_t(bid) << 5) | uint32_t(m);
+                                    if (failed.count(key))
+                                        failedMembers[key].push_back(surfels[i]);
+                                }
+                            }
+                        }
                         for (uint32_t bid : bids) {
                             const LodAcc& a = acc[bid];
                             int first = -1, second = -1;
@@ -2232,6 +2298,15 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
                                 }
                             }
                             auto emitGroup = [&](int m) {
+                                const uint64_t key =
+                                    (uint64_t(bid) << 5) | uint32_t(m);
+                                if (auto fit = failedMembers.find(key);
+                                    fit != failedMembers.end()) {
+                                    byChunk[c].insert(byChunk[c].end(),
+                                                      fit->second.begin(),
+                                                      fit->second.end());
+                                    return;
+                                }
                                 const LodGroup& g = a.mat[m];
                                 const float fc = float(g.count);
                                 const glm::vec3 pos = g.posSum / fc;
@@ -2239,8 +2314,20 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
                                 const float meanR = g.rSum / fc;
                                 const float spread =
                                     0.5f * glm::length(g.posMax - g.posMin);
-                                const float r = glm::min(
-                                    0.5f, std::max(coverBase, spread + meanR));
+                                // Gap-free enlargement: spread+meanR is the
+                                // covering radius of the members; the floor
+                                // keeps r/s at the base level's 1.4 (Voronoi
+                                // vertex at s/sqrt(2), hence 0.72 ~ 1/sqrt(2)
+                                // of the 1.4 asymptote). NO 0.5 m cap: it
+                                // under-covers any block whose covering radius
+                                // exceeds it (an 8x8 plane needs ~0.71 m).
+                                const float r =
+                                    params.lodFlat
+                                        ? std::max({spread + meanR,
+                                                    1.4f * blockS * 0.72f, meanR})
+                                        : glm::min(0.5f,
+                                                   std::max(coverBase,
+                                                            spread + meanR));
                                 Surfel sl;
                                 sl.pos_rU = glm::vec4(pos, r);
                                 sl.normal_rV = glm::vec4(nn, r);
@@ -2273,13 +2360,20 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
         buildRing(1, lod1ByChunk);
         lod2ByChunk.resize(kChunks);
         buildRing(2, lod2ByChunk);
-        size_t l1 = 0, l2 = 0;
+        if (params.lodRing3) {
+            lod3ByChunk.resize(kChunks);
+            buildRing(3, lod3ByChunk);
+        }
+        size_t l1 = 0, l2 = 0, l3 = 0;
         for (uint32_t c = 0; c < kChunks; ++c) {
             l1 += lod1ByChunk[c].size();
             l2 += lod2ByChunk[c].size();
+            if (!lod3ByChunk.empty())
+                l3 += lod3ByChunk[c].size();
         }
         set.lod1Count = l1;
         set.lod2Count = l2;
+        set.lod3Count = l3;
     }
 
     // ---- micro-detail: texture texels become real micro-surfel geometry ----
@@ -2389,6 +2483,15 @@ SurfelSet buildSurfels(const VoxelField& field, const SurfelParams& params) {
                            lod2ByChunk[c].end());
         }
         set.lod2Range[kChunks] = uint32_t(surfels.size());
+    }
+    if (!lod3ByChunk.empty()) {
+        set.lod3Range.assign(kChunks + 1, 0);
+        for (uint32_t c = 0; c < kChunks; ++c) {
+            set.lod3Range[c] = uint32_t(surfels.size());
+            surfels.insert(surfels.end(), lod3ByChunk[c].begin(),
+                           lod3ByChunk[c].end());
+        }
+        set.lod3Range[kChunks] = uint32_t(surfels.size());
     }
     set.surfels = std::move(surfels);
     // ---- drop unsupported (floating) surfels ------------------------------

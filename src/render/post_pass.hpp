@@ -26,7 +26,10 @@ public:
         RaymarchPush base;
         glm::vec4 skyGain;
     };
-    void record(VkCommandBuffer cmd, const RaymarchPush& push,
+    // `frameSlot` selects this frame's ring entry (see kSlots); passing it
+    // explicitly rather than self-incrementing keeps the ring correct even
+    // when a frame is skipped.
+    void record(VkCommandBuffer cmd, const RaymarchPush& push, uint32_t frameSlot,
                 float skyHdrGain = 1.0f, glm::vec2 studioFloor = { 0.f, 0.f }) const;
 
     void setSelection(const glm::vec4& sel) { m_selFeed = sel; }
@@ -60,9 +63,14 @@ private:
     VkPipelineLayout m_layout = VK_NULL_HANDLE;
     VkDescriptorSetLayout m_setLayout = VK_NULL_HANDLE;
     VkDescriptorPool m_pool = VK_NULL_HANDLE;
-    VkDescriptorSet m_set = VK_NULL_HANDLE;
+    // The per-frame feeds are host-written while the previous frame may still
+    // read them, so every slot owns a set and a selection buffer.
+    static constexpr uint32_t kSlots = 3;
+    VkDescriptorSet m_sets[kSlots] {};
+    mutable VkDescriptorSet m_set = VK_NULL_HANDLE; // this frame's set
+    mutable uint32_t m_slot = 0;
     VkBuffer m_expoBuf = VK_NULL_HANDLE;
-    Buffer m_selection {};
+    Buffer m_selection[kSlots] {};
     glm::vec4 m_selFeed { 0.f };
     glm::vec4 m_hovFeed { 0.f };
     glm::vec4 m_depthHit { 0.f };

@@ -1,8 +1,8 @@
 ---
 title: Framerate triage — startup, GPU stages, and GPU contention
-tags: [performance, framerate, profiling, gpu, contention, triage]
+tags: [performance, framerate, profiling, gpu, contention, triage, waitFrameSlot]
 sourceRefs: [src/app/frame/profiler.cpp, src/app/frame/record_headless.cpp, docs/rendering.md, AGENTS.md, .opencode/wiki/concepts/load-time-field-build.md, .opencode/wiki/concepts/fur-raster-parity.md, .opencode/wiki/concepts/tile-splat-parity.md, .opencode/wiki/concepts/improvement-roadmap.md]
-lastReviewed: 2026-11-18
+lastReviewed: 2026-12-12
 ---
 
 # Framerate triage
@@ -26,6 +26,21 @@ The follow-up refinement to the cause below: the second geometry pass was still 
 **Cause, verified in the code:** the `RenderMode::Dgs` branch in both `record_headless.cpp` and `record_interactive.cpp` shares the `Splats` block and calls `m_splatPass.record()` — the full depth prepass + opaque base seal + Gaussian band + water draw — then enters its own block and calls `m_splatPass.recordOit()` for a **second full pass over every surfel** into accum/reveal/backdrop (`PASS_MODE 5`, no depth rejection), followed by an `m_hdr → m_oitBase` copy and `m_oitPass.record()`. The first pass is not throwaway: it supplies the G-buffer and depth the FX chain/micro overlay read, and its depth-resolved `m_hdr` is copied to `m_oitBase` so solid interiors stay pixel-identical. The second geometry pass is the cost; the copy and the fullscreen composite are not. See [[concepts/3dgs-renderer]] for the mode's design and parity evidence.
 
 A VRAM Tuner session was also reported active around this measurement — treat the absolute numbers as a single quiet-enough sample, not a noise-floor study (§1).
+
+## 2026-12-12 measurement (LighthouseIsle, default) — contention vs CPU submit serialization
+
+Measured (Rocco/Lola audit context, default mode):
+
+| condition | `geo` | app avg | wall / frame | notes |
+|---|---:|---:|---:|---|
+| contended (qwen4 ~14.5 GiB VRAM resident) | 154.61 ms | — | ~200 ms | GPU contention dominates; discard as perf evidence (§1) |
+| clean GPU | 12.21 ms | 14.69 ms | ~37 ms | ~20 ms residual is CPU submission + 1-frame-in-flight serialization |
+
+Cause (code-confirmed): `waitFrameSlot()` (`src/app/frame/record_headless.cpp:100-129`, called `src/app/frame/run.cpp:387`) waits the previous frame's fence too, so effective in-flight = 1 despite `kMaxFramesInFlight=3` (`src/app/app.hpp:93`). Comment: shared splat depth/Hi-Z/cull state makes >1 in-flight unsafe; "Proper fix: per-slot depth / Hi-Z / cull state; this wait then goes."
+
+**Fix status:** planned/in progress (Marek implementing per-slot-state / submit-wait fix, 2026-12-12; do not collide with his claimed frame/render files).
+
+Load note (same window): LighthouseIsle load **43.3 s → 16.6 s** from BVH `bakeOcclusion` etc. (see [[concepts/load-time-field-build]]); load cost is separate from frame/wall cost.
 
 ## SHIPPED (2026-11-18) — cheap OIT fragment colour
 

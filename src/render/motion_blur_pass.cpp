@@ -76,7 +76,7 @@ void MotionBlurPass::updateDescriptors(VkImageView currentView, VkImageView gpos
 }
 
 void MotionBlurPass::record(VkCommandBuffer cmd, uint32_t width, uint32_t height,
-                            const RaymarchPush& push, const TaaPrevCam& prev) const
+                            const RaymarchPush& push, const PrevCam& prev) const
 {
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_layout, 0, 1, &m_set, 0, nullptr);

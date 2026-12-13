@@ -29,7 +29,7 @@
 
 // Must match kMicroMaxInfluences in src/voxel/micro_rig.hpp, and the bone
 // table's length in the micro and fur world rows.
-const int MICRO_MAX_INFLUENCES = 16;
+const int MICRO_MAX_INFLUENCES = 32;
 const float MICRO_WEIGHT_REACH = 3.5;
 // The CPU spells the quartic as two squarings; so does this.
 float microWeightQuad(float x)

@@ -330,7 +330,6 @@ bool App::studioSetBoneLength(int boneIndex, float metres)
     bone.b = bone.a + dir * std::max(metres, 0.005f);
     b->animateBones();
     studioUploadRig();
-    m_taaFirstFrame = true;
     return true;
 }
 
@@ -356,7 +355,6 @@ bool App::studioMoveBone(int boneIndex, glm::vec3 delta)
     }
     b->animateBones();
     studioUploadRig();
-    m_taaFirstFrame = true;
     return true;
 }
 
@@ -470,7 +468,6 @@ bool App::studioBeginBoneDrag(int boneIndex, int axis, const BoneGizmo& g,
     // write and the ring has something to move.
     studioKeyAt(*clip, m_studio.gizmoDragBoneId, m_studio.time);
     b->animateBones();
-    m_taaFirstFrame = true;
     spdlog::info("studio: bone '{}' axis {} drag at t={:.3f}",
                  b->rig.bones[size_t(boneIndex)].name, axis, m_studio.time);
     return true;
@@ -521,7 +518,6 @@ void App::studioApplyBoneDrag(glm::vec2 mouse)
     // frame of lag and the pose on screen is exactly the pose stored.
     b->clipTime = m_studio.time;
     b->animateBones();
-    m_taaFirstFrame = true;
 }
 
 } // namespace app

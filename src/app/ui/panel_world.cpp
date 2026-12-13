@@ -3,6 +3,7 @@
 
 #include "app/ui/gizmo_math.hpp"
 #include "app/ui/ui_primitives.hpp"
+#include "voxel/micro_clip.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -214,7 +215,6 @@ void App::drawPanelWorld()
                 m_rotateHandle = TrackballHandle::None;
                 if (!m_rotationStaged)
                     m_rotateDy = m_rotateDx = m_rotateDz = 0.f;
-                m_taaFirstFrame = true;
                 setRenderMode(RenderMode::Splats); // live preview backend
             }
             ImGui::EndDisabled();
@@ -273,7 +273,6 @@ void App::drawPanelWorld()
                     loadMicroObjects();
                 else
                     m_pendingWorldReload = true;
-                m_taaFirstFrame = true;
             }
             ImGui::BeginDisabled(!transformChanged);
             if (ImGui::Button("Reset transform##resetTransform", ImVec2(-1.0f, kUiRowH))) {
@@ -285,10 +284,124 @@ void App::drawPanelWorld()
                     loadMicroObjects();
                 else
                     m_pendingWorldReload = true;
-                m_taaFirstFrame = true;
             }
             ImGui::EndDisabled();
             hintLine("Written to world.json on Apply.");
+            groupEnd();
+        }
+        // A micro layer's RIG, posed by hand: per-bone euler angles with a
+        // live preview (the behaviour holds them, no rebuild), persisted to
+        // the manifest "pose" array by Apply. "Save as animation" turns the
+        // same pose into a one-key .anim clip the layer autoplays (the first
+        // clip is the default), which is how a tuned sit survives as data.
+        if (selected->role == "micro" && groupHeader("world.pose", "POSE")) {
+            const int bmi = microWorldIndex(selected->file);
+            const vf::voxel::MicroRig* rig =
+                (bmi >= 0 && size_t(bmi) < m_microBehaviours.size())
+                    ? &m_microBehaviours[size_t(bmi)].rig
+                    : nullptr;
+            if (!rig || rig->bones.empty()) {
+                hintLine("This layer has no skeleton to pose.");
+            } else {
+                if (m_poseDraftLayer != selected->file) {
+                    m_poseDraft = selected->pose;
+                    m_poseDraftLayer = selected->file;
+                    m_poseDraftBone = 0;
+                }
+                if (m_poseDraftBone < 0 ||
+                    size_t(m_poseDraftBone) >= rig->bones.size())
+                    m_poseDraftBone = 0;
+                ImGui::SetNextItemWidth(-1.f);
+                if (ImGui::BeginCombo("##poseBone",
+                                      rig->bones[size_t(m_poseDraftBone)].name.c_str())) {
+                    for (size_t bi = 0; bi < rig->bones.size(); ++bi) {
+                        char label[160];
+                        std::snprintf(label, sizeof(label), "%s (%s)",
+                                      rig->bones[bi].name.c_str(),
+                                      vf::voxel::boneRoleName(rig->bones[bi].role));
+                        bool sel = int(bi) == m_poseDraftBone;
+                        if (ImGui::Selectable(label, sel))
+                            m_poseDraftBone = int(bi);
+                        if (sel)
+                            ImGui::SetItemDefaultFocus();
+                    }
+                    ImGui::EndCombo();
+                }
+                int qi = -1;
+                for (size_t k = 0; k + 3 < m_poseDraft.size(); k += 4)
+                    if (int(m_poseDraft[k]) == m_poseDraftBone) {
+                        qi = int(k);
+                        break;
+                    }
+                float ex = 0.f, ey = 0.f, ez = 0.f;
+                if (qi >= 0) {
+                    ex = m_poseDraft[size_t(qi) + 1];
+                    ey = m_poseDraft[size_t(qi) + 2];
+                    ez = m_poseDraft[size_t(qi) + 3];
+                }
+                bool poseEdited = false;
+                ImGui::SetNextItemWidth(-1.f);
+                poseEdited |= ImGui::DragFloat("RX##poseRx", &ex, 1.f, -180.f, 180.f,
+                                              "RX %.0f");
+                ImGui::SetNextItemWidth(-1.f);
+                poseEdited |= ImGui::DragFloat("RY##poseRy", &ey, 1.f, -180.f, 180.f,
+                                              "RY %.0f");
+                ImGui::SetNextItemWidth(-1.f);
+                poseEdited |= ImGui::DragFloat("RZ##poseRz", &ez, 1.f, -180.f, 180.f,
+                                              "RZ %.0f");
+                if (poseEdited) {
+                    if (qi < 0) {
+                        m_poseDraft.insert(m_poseDraft.end(),
+                                           { float(m_poseDraftBone), ex, ey, ez });
+                    } else {
+                        m_poseDraft[size_t(qi) + 1] = ex;
+                        m_poseDraft[size_t(qi) + 2] = ey;
+                        m_poseDraft[size_t(qi) + 3] = ez;
+                    }
+                    // Live preview: the behaviour holds the draft, no
+                    // rebuild. Apply persists it; Clear drops it.
+                    auto& b = m_microBehaviours[size_t(bmi)];
+                    b.poseRot = vf::voxel::poseRotFromQuads(
+                        b.rig.bones.size(), m_poseDraft);
+                    b.poseActive = !m_poseDraft.empty();
+                    if (!m_poseDraft.empty())
+                        b.command = vf::voxel::MicroBehaviour::Command::Stop;
+                }
+                const bool poseDirty = m_poseDraft != selected->pose;
+                if (poseDirty)
+                    ImGui::TextColored(kWarn, "Unsaved pose");
+                if (!selected->clips.empty()) {
+                    ImGui::TextDisabled("animations: %s%s", selected->clips.front().c_str(),
+                                        selected->clips.size() > 1 ? " (+more)" : "");
+                    hintLine("The first clip plays automatically.");
+                }
+                if (ImGui::Button("Apply pose##applyPose", ImVec2(-1.f, kUiRowH))) {
+                    selected->pose = m_poseDraft;
+                    selected->listed = true;
+                    persistWorldLayers();
+                    loadMicroObjects();
+                }
+                ImGui::BeginDisabled(m_poseDraft.empty() && selected->pose.empty());
+                if (ImGui::Button("Clear pose##clearPose", ImVec2(-1.f, kUiRowH))) {
+                    selected->pose.clear();
+                    m_poseDraft.clear();
+                    selected->listed = true;
+                    persistWorldLayers();
+                    loadMicroObjects();
+                }
+                ImGui::EndDisabled();
+                ImGui::BeginDisabled(m_poseDraft.empty());
+                static char animName[64] = "pose";
+                ImGui::SetNextItemWidth(-1.f);
+                ImGui::InputText("Clip name##poseAnim", animName, sizeof(animName));
+                if (ImGui::Button("Save pose as animation##savePoseAnim",
+                                  ImVec2(-1.f, kUiRowH))) {
+                    if (savePoseAsAnimation(selected->file, animName))
+                        m_poseDraftLayer.clear(); // manifest changed underneath
+                }
+                ImGui::EndDisabled();
+                hintLine("Apply writes the pose array; the animation holds it as a clip.");
+            }
             groupEnd();
         }
     }

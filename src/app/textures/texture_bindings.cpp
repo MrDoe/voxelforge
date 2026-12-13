@@ -143,6 +143,8 @@ bool App::rebuildGrassCards()
 {
     const auto wind = vf::voxel::worldfile::loadWindTuning(m_manifestPath);
     m_furPass.setWind(wind.strength, wind.headingDeg);
+    m_windStrength = wind.strength;
+    m_windHeadingDeg = wind.headingDeg;
     loadTreeCards(); // the trees keep their leaves with the grass switched off
     m_grassCardsOn = (m_renderFlags & (1 << 13)) != 0;
     // the animation studio's stage is bare: no grass, no trees

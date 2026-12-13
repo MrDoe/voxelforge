@@ -701,6 +701,10 @@ float gMeshAo = -1.0;  // the vertex occlusion baked at load; -1 = none
 // cannot drift apart in how they are lit.
 // a surface that brings its own occlusion (glb_mesh.frag); below 0 = march it
 float gGivenAo = -1.0;
+// glb_mesh.frag: this world's field is a coarse collision BOX, not geometry.
+// Marching it for self-shadow paints 5 cm acne blotches across a face at a
+// grazing sun (measured on Sophia); the world shadow still applies.
+float gSkipOwnShadow = 0.0;
 
 vec3 shadeMicroLit(int w, vec3 p, vec3 occlP, vec3 n, vec3 rd, vec3 alb, vec2 rr,
                    uint mId)
@@ -736,7 +740,7 @@ vec3 shadeMicroLit(int w, vec3 p, vec3 occlP, vec3 n, vec3 rd, vec3 alb, vec2 rr
         // reef, and the coarse world's 0.4 m cells drew dark squares on the coral.)
         const bool inSea = !door && p.y < kWaterLevel && underWater(p.xz);
         if (!inSea) {
-            sh = door ? 1.0 : softShadow(occlP + n * lift, kSunDir);
+            sh = (door || gSkipOwnShadow > 0.5) ? 1.0 : softShadow(occlP + n * lift, kSunDir);
             const vec3 from = p + n * (1.0 * vs);
             // A door is right against the wall: the coarse world this can march
             // painted it with blobs the wall does not have. Its mesh carries the

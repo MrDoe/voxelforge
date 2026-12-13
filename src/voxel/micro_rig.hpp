@@ -67,6 +67,22 @@ enum class BoneRole {
     // hanging off its Leg. Appended last so the values above keep their
     // numbers in caches and clips.
     LowerLeg,
+    // An arm link (upper arm / forearm) of a BIPED GLB actor, hanging off
+    // the chest. Appended last for the same id-stability reason; only the
+    // GLB rig builder creates these (field rigs derive legs, never arms).
+    Arm,
+    // A foot, hanging off its LowerLeg: lets a clip keep soles flat while
+    // the shin angle changes (ankle compensation a rigid shin cannot do).
+    // GLB builder only, appended after arms for id stability.
+    Foot,
+    // A knee helper: a short posterior segment at the knee whose clip
+    // rotation is half the shin bend, carrying the back-of-knee verts that
+    // otherwise pinch between the thigh and shin capsules at deep flexion.
+    // GLB builder only, appended after feet for id stability.
+    Knee,
+    // A biped's hand at the end of its forearm, so a clip can lay the palm
+    // flat. No gait moves it. GLB builder only, appended after the knees.
+    Hand,
 };
 
 // The role's name as the rig override JSON spells it ("leg", "lowerleg", ...).
@@ -119,7 +135,7 @@ struct MicroBone {
 // bones makes it WORSE (17.2x at reach 3.5) - the tail of the blend is doing
 // real work - so the influence list carries every bone, and the shader blends
 // them all.
-inline constexpr int kMicroMaxInfluences = 16;
+inline constexpr int kMicroMaxInfluences = 32;
 inline constexpr float kMicroWeightReach = 3.5f;
 inline constexpr int kMicroWeightFalloff = 4;
 

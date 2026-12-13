@@ -15,7 +15,7 @@
 namespace vf::game {
 
 struct Effect {
-    enum class Kind { Flag, Light, Sun, Sound, Message, Win, Voice, Drink, Eat };
+    enum class Kind { Flag, Light, Sun, Sound, Message, Win, Voice, Drink, Eat, Stage };
     Kind kind = Kind::Message;
     std::string arg;
 };
@@ -105,6 +105,10 @@ struct FireDef {
     std::vector<std::string> needs; // flags to light it, e.g. "item:torch"
     std::string missing;           // said when one is missing
     std::string region;            // RegionDef of the flames: lit while it burns
+    // A log bench on one side of the pit: the direction to it (x, z) and the
+    // height of its top. Without one (zero) people sit on the ground.
+    glm::vec2 seatDir { 0.f };
+    float seatY = 0.f;
 };
 
 // A place that can be used again and again (the kitchen's table and barrel).
@@ -177,15 +181,73 @@ struct AudioDef {
 struct InteractDef {
     std::string id, prompt, missing;
     std::string missingVoice; // spoken with `missing`
-    glm::vec3 pos { 0.f };
+    glm::vec3 pos { 0.f };    // aim point (or the home, when `layer` is set)
     float radius = 1.2f;
     std::vector<std::string> needs; // flags, e.g. "item:gascan"
     bool dusk = false;              // only once the day has reached its stop
+    bool enabled = true;            // false: never offered (entry kept in data)
+    // A micro layer of world.json (by NAME) whose object this follows - a
+    // person who walks about, say. The aim point is the object's centre,
+    // wherever it currently stands; `pos` is then only its home.
+    std::string layer;
+    bool repeat = false; // stays usable: done:<id> is not latched
     std::vector<Effect> effects;
 };
 
 // A box of voxels that glows or not: cells of material `lit` inside it are
 // painted `unlit` when a new game starts, and back when the effect fires.
+// One job Sophia does on her own while the player is away (see the work
+// cycle in game_mode): chop wood, fetch water, gather food, tend the fire.
+// Outcomes land through the same state the player's own work uses; the line
+// and message play when she hands the result over on the player's return.
+struct SophWorkDef {
+    std::string id;
+    float everyLo = 0.1f, everyHi = 0.2f; // game-hours between jobs (random)
+    std::vector<std::string> needs;       // flags, like an interactable's
+    int wood = 0;                         // logs stacked for the player
+    std::string item;                     // item granted on delivery
+    bool water = false;                   // fills the bottle (or slakes thirst)
+    float fuel = 0.f;                     // layFire worths added at once
+    std::string line;                     // voice id spoken on delivery
+    std::string message;                  // text shown on delivery
+};
+
+// Something Sophia can be asked (or decide) to do. A job has a spot: she walks
+// there, works `seconds`, comes back and hands the outcome over.
+struct SophActionDef {
+    std::string id;
+    std::string hint;                 // told to the model: when to pick it
+    std::vector<std::string> phrases; // plain requests, without a model
+    bool hasSpot = false;
+    glm::vec2 spot { 0.f };           // x, z: where she stands to work
+    glm::vec2 face { 0.f };           // x, z: what she turns to
+    float seconds = 6.f;              // time at work
+    std::string clip;                 // her animation while working
+    std::string tool;                 // prop model held in her hand on the way and at work
+    std::string carry;                // prop model in her hand on the way back
+    std::vector<std::string> needs;   // flags, like an interactable's
+    int wood = 0;
+    std::string item;
+    bool water = false;
+    float fuel = 0.f;
+    std::string line;                 // voice id at delivery
+    std::string message;              // text at delivery
+};
+
+struct SophChatDef {
+    std::string system; // persona prompt for the LIVE conversation (Gemma)
+};
+
+struct SophTopicDef {
+    std::string id;   // an interactable id
+    std::string when; // decision-model criteria text for this topic
+};
+
+struct SophAffinityDef {
+    std::string flag;
+    int points = 0;
+};
+
 struct RegionDef {
     std::string id;
     glm::vec3 min { 0.f }, max { 0.f };
@@ -252,6 +314,25 @@ struct GameData {
     SpotDef table, barrel;
     std::vector<ItemDef> items;
     std::vector<InteractDef> interactables;
+    std::vector<SophWorkDef> sophiaWork;
+    std::vector<SophAffinityDef> sophiaAffinity;
+    std::vector<SophTopicDef> sophiaTopics;
+    SophChatDef sophiaChat; // live-conversation persona (game.json sophia.chat)
+    std::vector<SophActionDef> sophiaActions; // game.json sophia.actions
+    // She speaks up of her own accord every [min, max] seconds while the
+    // player is within `near` metres (game.json sophia.initiative).
+    float sophiaTalkMin = 60.f, sophiaTalkMax = 150.f, sophiaTalkNear = 30.f;
+    std::vector<std::string> sophiaMoods; // what may be on her mind, one per remark
+    // Sitting together (at the start, at the fire) she talks more often and of
+    // other things (game.json sophia.initiative.seated).
+    float sophiaSeatedMin = 14.f, sophiaSeatedMax = 32.f;
+    std::vector<std::string> sophiaSeatedMoods;
+    // A new game begins with the player sitting beside her (game.json opening).
+    bool openingSits = false;
+    glm::vec2 openingSeat { 0.f }; // x, z
+    float openingYawDeg = 0.f;
+    float openingTalkAfter = 4.f; // seconds until the first talk begins by itself
+    int sophiaWarmAt = 2, sophiaCloseAt = 5, sophiaLoveAt = 8;
     std::vector<RegionDef> regions;
     std::vector<MarkDef> marks;
     std::vector<ObjectiveDef> objectives;

@@ -260,7 +260,8 @@ std::string OpenCodeClient::status() const
 }
 
 std::string OpenCodeClient::request(const std::string& method, const std::string& path,
-                                    const std::string& body, std::string* err)
+                                    const std::string& body, std::string* err,
+                                    int timeoutSec)
 {
     if (!parseUrl(m->url, m->host, m->port, err))
         return {};
@@ -271,7 +272,7 @@ std::string OpenCodeClient::request(const std::string& method, const std::string
     // 1 s; a prompt POST has to enter the service's session event loop, which
     // can take seconds when it is busy. A 1 s POST timeout made EVERY send
     // fail with "malformed OpenCode response" while the service was healthy.
-    timeval tv { method == "GET" ? 1 : 5, 0 };
+    timeval tv { timeoutSec > 0 ? timeoutSec : (method == "GET" ? 1 : 5), 0 };
     ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
     std::ostringstream req;

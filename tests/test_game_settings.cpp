@@ -22,7 +22,6 @@ TEST_CASE("game settings: fullscreen is the default and saving round-trips")
     CHECK(s.furLength == doctest::Approx(0.040f)); // 40 mm strands
     s.fullscreen = false;
     s.reflections = false;
-    s.taa = true;
     s.exposure = 1.4f;
     s.splatSize = 1.6f;
     s.animalFur = false;
@@ -37,7 +36,6 @@ TEST_CASE("game settings: fullscreen is the default and saving round-trips")
     REQUIRE(vf::game::loadSettings(file, back));
     CHECK_FALSE(back.fullscreen);
     CHECK_FALSE(back.reflections);
-    CHECK(back.taa);
     CHECK(back.exposure == doctest::Approx(1.4f));
     CHECK(back.splatSize == doctest::Approx(1.6f));
     CHECK_FALSE(back.animalFur);
@@ -135,7 +133,6 @@ TEST_CASE("game settings: the quality presets step down from high to low")
     s.apply(Preset::High);
     CHECK(s.reflections);
     CHECK(s.grassShadows);
-    CHECK(s.taa);
     s.apply(Preset::Medium);
     CHECK(s.grass);
     CHECK_FALSE(s.grassShadows);

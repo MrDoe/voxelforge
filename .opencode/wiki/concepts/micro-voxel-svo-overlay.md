@@ -794,6 +794,7 @@ signature is fixed, and the fix is pinned by the world-lattice rule above.
 - [[concepts/animation-studio-bone-editing]] — posing a rig and editing its bones in the Animate section (`--anim`), with per-bone local keys and projected-axis rings.
 - [[concepts/mesh-to-micro-authoring]] — `vf_mesh2micro`, runtime mesh-only layers and posed-mesh pick.
 - [[concepts/micro-dispatch-rect]] — why a pass's screen rect must follow the object's POSE, not its baked AABB.
+- [[concepts/sophia-arc-plan]] — Sophia's presence/agency/face arc (work cycle, affinity-gated interactions, Clef steering, face/hair deformation) built on the glTF biped actor below.
 
 ## glTF layers are meshes, not voxels (2026-12-08)
 

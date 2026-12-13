@@ -1,0 +1,35 @@
+# Every order Sophia takes, one after another (tests/game/sophia_check.sh orders).
+settle
+wait 0.5
+flag done:sophia_talk
+flag item:bottle
+lookat 30.0 2.0 -24.0
+teleport -10.0 0.9 -24.0
+order chop_wood
+wait 30.0
+wait 20.0
+expect wood 3
+expect played chop
+order follow
+wait 14.0
+expect sophia near 3.5
+teleport -16.0 0.9 -21.0
+wait 14.0
+expect sophia near 3.5
+order stay
+wait 0.5
+teleport -10.0 0.9 -24.0
+wait 6.0
+log
+expect sophia moved 0.0
+order come
+wait 16.0
+expect sophia near 3.0
+order gather_food
+wait 30.0
+wait 30.0
+expect flag item:carrots_a
+order fetch_water
+wait 30.0
+wait 30.0
+log

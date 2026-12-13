@@ -20,13 +20,20 @@ namespace app {
 
 void App::beginLoadingScreen()
 {
-    // not for runs nobody is looking at
-    if (!m_args.shot.empty() || !m_args.shots.empty() || m_args.selftest ||
-        m_args.smokeFrames > 0)
-        return;
-    VkFenceCreateInfo fi { VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
-    if (vkCreateFence(m_ctx.device(), &fi, nullptr, &m_loadingFence) != VK_SUCCESS)
-        return;
+    // Headless runs never SHOW the loading screen, but they must still init
+    // ImGui HERE, before the world load allocates its buffers: the late init
+    // in run() (after the load) dies in CreateFontsTexture on this driver
+    // once the surfel buffer holds a few hundred MiB (VK_ERROR_
+    // INITIALIZATION_FAILED, then a GLX crash) — measured 2026-12-09, every
+    // --smoke/--shot attempt. The fence (and with it the screen) stays
+    // interactive-only; showLoading/endLoadingScreen guard on it.
+    const bool headless = !m_args.shot.empty() || !m_args.shots.empty() ||
+                          m_args.selftest || m_args.smokeFrames > 0;
+    if (!headless) {
+        VkFenceCreateInfo fi { VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
+        if (vkCreateFence(m_ctx.device(), &fi, nullptr, &m_loadingFence) != VK_SUCCESS)
+            return;
+    }
     initImGui();
 }
 

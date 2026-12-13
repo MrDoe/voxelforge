@@ -60,8 +60,6 @@ struct Settings {
     bool grass = true;       // grass and leaf cards
     bool grassShadows = true;
     bool animalFur = true;   // the fur coats of the animals
-    bool taa = false;        // temporal anti-aliasing
-    bool fog = false;        // volumetric mist
     bool motionBlur = false;
     bool depthOfField = false;
     float exposure = 1.15f;  // brightness
@@ -73,6 +71,13 @@ struct Settings {
     // which music plays: "auto" follows the game (title, exploring, ending);
     // "title", "explore" or "win" keeps that piece playing
     std::string musicTrack = "auto";
+    // Sophia's live-chat LLM (Options -> Chat): "openai" = any OpenAI-
+    // compatible endpoint (llama.cpp/llama-swap at llmUrl), "opencode" = the
+    // local OpenCode service (model is "provider/id"). Env VF_LLM_URL /
+    // VF_LLM_MODEL still override the OpenAI endpoint when set.
+    std::string llmProvider = "openai";
+    std::string llmModel = "gemma-4-12b-uncensored";
+    std::string llmUrl = "http://127.0.0.1:8080/v1";
 
     // The switch a name in settings.json / a script refers to; null if none.
     bool* option(const std::string& name);

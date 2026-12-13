@@ -1,0 +1,15 @@
+# A new game: both sit on the sand, talk, and get up only when you do
+# (tests/game/sophia_check.sh opening).
+settle
+wait 1.0
+expect sophia sitting
+expect sophia near 2.0
+screenshot
+wait 30.0
+expect flag done:sophia_talk
+expect sophia sitting
+screenshot
+walk -4.0 -25.8
+wait 12.0
+expect sophia standing
+screenshot

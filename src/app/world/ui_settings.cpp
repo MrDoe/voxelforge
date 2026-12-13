@@ -144,10 +144,6 @@ void App::applyUiSettingsFromManifest(bool heavy)
             ++applied;
         }
     }
-    boolean(u.taa, m_taaEnabled);
-    if (present(u.taa))
-        m_taaFirstFrame = true;
-    boolean(u.volFog, m_volFogEnabled);
     boolean(u.motionBlur, m_motionBlurEnabled);
     boolean(u.dof, m_dofEnabled);
     boolean(u.linearFx, m_linearFx);

@@ -152,15 +152,16 @@ bool SplatPass::init(const Context& ctx)
     if (!createPipelines(VK_FORMAT_R16G16B16A16_SFLOAT))
         return false;
 
-    VkDescriptorPoolSize sizes[4] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 },
-                                          { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4 },
-                                          { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 7 },
+    // One set per frame slot (see kSlots): every count below is per set.
+    VkDescriptorPoolSize sizes[4] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 * kSlots },
+                                          { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4 * kSlots },
+                                          { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 7 * kSlots },
                                           // 10 (Hi-Z sampled) + 11/12
                                           // (environment) + 22 (atlas) +
                                           // 26 (irradiance volume)
-                                          { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 5 } };
+                                          { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 5 * kSlots } };
     VkDescriptorPoolCreateInfo pi { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
-    pi.maxSets = 1;
+    pi.maxSets = kSlots;
     pi.poolSizeCount = 4;
     pi.pPoolSizes = sizes;
     if (vkCreateDescriptorPool(dev, &pi, nullptr, &m_pool) != VK_SUCCESS)
@@ -168,67 +169,72 @@ bool SplatPass::init(const Context& ctx)
 
     VkDescriptorSetAllocateInfo ai { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
     ai.descriptorPool = m_pool;
-    ai.descriptorSetCount = 1;
-    ai.pSetLayouts = &m_setLayout;
-    if (vkAllocateDescriptorSets(dev, &ai, &m_set) != VK_SUCCESS)
+    ai.descriptorSetCount = kSlots;
+    const VkDescriptorSetLayout slotLayouts[kSlots] = { m_setLayout, m_setLayout,
+                                                        m_setLayout };
+    ai.pSetLayouts = slotLayouts;
+    if (vkAllocateDescriptorSets(dev, &ai, m_sets) != VK_SUCCESS)
         return false;
-
-    m_paramsBuf = makeBuffer(ctx, 3 * sizeof(glm::vec4),
-                             VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                             VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
-    if (!m_paramsBuf.buf || !m_paramsBuf.mapped)
-        return false;
-    {
+    m_set = m_sets[0];
+    // Every host-written per-frame buffer exists once per slot, and each
+    // slot's set binds its own copy: the CPU fills slot N+1 while the GPU
+    // still reads slot N.
+    for (uint32_t s = 0; s < kSlots; ++s) {
+        m_paramsBuf[s] = makeBuffer(ctx, 3 * sizeof(glm::vec4),
+                                    VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                                    VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
+        if (!m_paramsBuf[s].buf || !m_paramsBuf[s].mapped)
+            return false;
         glm::vec4 init[3] = { m_params, glm::vec4(m_radiusScale, 0.0f, 0.0f, 0.0f),
-                               glm::vec4(0.0f, 0.0f, 0.0f, 0.0f) };
-        memcpy(m_paramsBuf.mapped, init, sizeof(init));
-    }
-    VkDescriptorBufferInfo pi3 { m_paramsBuf.buf, 0, VK_WHOLE_SIZE };
-    VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 3, 0, 1,
-                             VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &pi3, nullptr };
-    vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
-    // brush hover preview UBO (fragment tint of the affected splats)
-    m_brushBuf = makeBuffer(ctx, sizeof(m_brush), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                            VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
-    if (!m_brushBuf.buf || !m_brushBuf.mapped)
-        return false;
-    memcpy(m_brushBuf.mapped, m_brush, sizeof(m_brush));
-    VkDescriptorBufferInfo brushInfo { m_brushBuf.buf, 0, VK_WHOLE_SIZE };
-    VkWriteDescriptorSet wb { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 13, 0, 1,
-                              VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &brushInfo, nullptr };
-    vkUpdateDescriptorSets(dev, 1, &wb, 0, nullptr);
-    // live selected-owner transform UBO (rotation + optional Move translation);
-    // disabled by default
-    m_rotBuf = makeBuffer(ctx, sizeof(m_rot), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                          VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
-    if (!m_rotBuf.buf || !m_rotBuf.mapped)
-        return false;
-    memcpy(m_rotBuf.mapped, m_rot, sizeof(m_rot));
-    {
-        VkDescriptorBufferInfo ri { m_rotBuf.buf, 0, VK_WHOLE_SIZE };
-        VkWriteDescriptorSet wr { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 14, 0, 1,
-                                  VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &ri, nullptr };
+                              glm::vec4(0.0f, 0.0f, 0.0f, 0.0f) };
+        memcpy(m_paramsBuf[s].mapped, init, sizeof(init));
+        VkDescriptorBufferInfo pi3 { m_paramsBuf[s].buf, 0, VK_WHOLE_SIZE };
+        VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr,
+                                 m_sets[s], 3, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                                 nullptr, &pi3, nullptr };
+        vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
+        // brush hover preview UBO (fragment tint of the affected splats)
+        m_brushBuf[s] = makeBuffer(ctx, sizeof(m_brush), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                                   VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
+        if (!m_brushBuf[s].buf || !m_brushBuf[s].mapped)
+            return false;
+        memcpy(m_brushBuf[s].mapped, m_brush, sizeof(m_brush));
+        VkDescriptorBufferInfo brushInfo { m_brushBuf[s].buf, 0, VK_WHOLE_SIZE };
+        VkWriteDescriptorSet wb { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr,
+                                  m_sets[s], 13, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                                  nullptr, &brushInfo, nullptr };
+        vkUpdateDescriptorSets(dev, 1, &wb, 0, nullptr);
+        // live selected-owner transform UBO (rotation + optional Move
+        // translation); disabled by default
+        m_rotBuf[s] = makeBuffer(ctx, sizeof(m_rot), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                                 VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
+        if (!m_rotBuf[s].buf || !m_rotBuf[s].mapped)
+            return false;
+        memcpy(m_rotBuf[s].mapped, m_rot, sizeof(m_rot));
+        VkDescriptorBufferInfo ri { m_rotBuf[s].buf, 0, VK_WHOLE_SIZE };
+        VkWriteDescriptorSet wr { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr,
+                                  m_sets[s], 14, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                                  nullptr, &ri, nullptr };
         vkUpdateDescriptorSets(dev, 1, &wr, 0, nullptr);
-    }
-    // occlusion parameters (occlEnabled + hizNumMips)
-    m_occlBuf = makeBuffer(ctx, 2 * sizeof(int),
-                              VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                              VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
-    if (!m_occlBuf.buf || !m_occlBuf.mapped)
-        return false;
-    {
+        // occlusion parameters (occlEnabled + hizNumMips)
+        m_occlBuf[s] = makeBuffer(ctx, 2 * sizeof(int), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                                  VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
+        if (!m_occlBuf[s].buf || !m_occlBuf[s].mapped)
+            return false;
         int oc[2] = { 0, 0 }; // occlEnabled=0, hizNumMips=0
-        memcpy(m_occlBuf.mapped, oc, sizeof(oc));
+        memcpy(m_occlBuf[s].mapped, oc, sizeof(oc));
+        VkDescriptorBufferInfo ocInfo { m_occlBuf[s].buf, 0, VK_WHOLE_SIZE };
+        VkWriteDescriptorSet woc { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr,
+                                   m_sets[s], 15, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                                   nullptr, &ocInfo, nullptr };
+        vkUpdateDescriptorSets(dev, 1, &woc, 0, nullptr);
     }
-    VkDescriptorBufferInfo ocInfo { m_occlBuf.buf, 0, VK_WHOLE_SIZE };
-    VkWriteDescriptorSet woc { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 15, 0, 1,
-                              VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &ocInfo, nullptr };
-    vkUpdateDescriptorSets(dev, 1, &woc, 0, nullptr);
     // No image based lighting is fed yet. Black images make the shaders' terms
     // add nothing on every GPU; left unbound they read as noise on some.
     if (!createBlackEnv(ctx))
         return false;
-    bindBlackEnv(m_set);
+    for (VkDescriptorSet s : m_sets)
+        bindBlackEnv(s);
     // per-frame indirect draw command buffers (one vkCmdDraw per visible
     // chunk would be ~12k API calls/frame; indirect collapses each opaque
     // pass to a single call)
@@ -288,11 +294,12 @@ bool SplatPass::init(const Context& ctx)
             vkUpdateDescriptorSets(dev, 2, cw, 0, nullptr);
         }
     }
-    m_planesBuf = makeBuffer(ctx, 6 * sizeof(glm::vec4),
-                             VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                             VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
-    if (!m_planesBuf.buf || !m_planesBuf.mapped)
-        return false;
+    for (auto& p : m_planesBuf) {
+        p = makeBuffer(ctx, 6 * sizeof(glm::vec4), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                       VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
+        if (!p.buf || !p.mapped)
+            return false;
+    }
     // The tile path is WIP and opt-in (VF_TILE=1). Its resources are large -
     // a 12M-entry dup stream alone is 48 MiB - so the default forward path
     // must not pay for them. m_tileReady stays false and record() keeps the
@@ -486,7 +493,7 @@ bool SplatPass::initTileResources(const Context& ctx)
     VkDescriptorBufferInfo bi[] = { bufInfo(m_tileOffsets), bufInfo(m_tileCursor),
                                     bufInfo(m_tileFrame),  bufInfo(m_tileTotals),
                                     bufInfo(m_dupVals),    bufInfo(m_tileTotal),
-                                    bufInfo(m_paramsBuf), bufInfo(m_rotBuf) };
+                                    bufInfo(m_paramsBuf[0]), bufInfo(m_rotBuf[0]) };
     const uint32_t bb[] = { 6, 7, 8, 9, 10, 20, 3, 24 };
     VkWriteDescriptorSet w[8] = {};
     for (int k = 0; k < 8; ++k) {
@@ -822,9 +829,11 @@ bool SplatPass::createPipelines(VkFormat hdrFormat)
 void SplatPass::bindSurfelBuffer()
 {
     VkDescriptorBufferInfo bi0 { m_surfelBuf, 0, VK_WHOLE_SIZE };
-    VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 0, 0, 1,
-                             VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bi0, nullptr };
-    vkUpdateDescriptorSets(m_ctx->device(), 1, &w, 0, nullptr);
+    for (VkDescriptorSet s : m_sets) {
+        VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, s, 0, 0, 1,
+                                 VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bi0, nullptr };
+        vkUpdateDescriptorSets(m_ctx->device(), 1, &w, 0, nullptr);
+    }
     if (m_tileReady) {
         VkDescriptorBufferInfo tbi { m_surfelBuf, 0, VK_WHOLE_SIZE };
         VkWriteDescriptorSet tw { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr,
@@ -843,11 +852,15 @@ void SplatPass::setTexAtlas(VkImageView view, VkSampler sampler, VkBuffer tableU
     const VkDescriptorImageInfo img { sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     const VkDescriptorBufferInfo buf { tableUbo, 0, VK_WHOLE_SIZE };
     VkWriteDescriptorSet w[2] = {};
-    w[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 22, 0, 1,
+    w[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, VK_NULL_HANDLE, 22, 0, 1,
              VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &img, nullptr, nullptr };
-    w[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 23, 0, 1,
+    w[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, VK_NULL_HANDLE, 23, 0, 1,
              VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &buf, nullptr };
-    vkUpdateDescriptorSets(m_ctx->device(), 2, w, 0, nullptr);
+    for (VkDescriptorSet s : m_sets) {
+        w[0].dstSet = s;
+        w[1].dstSet = s;
+        vkUpdateDescriptorSets(m_ctx->device(), 2, w, 0, nullptr);
+    }
     // same bindings in the tile set (the compute path shares the shader
     // declarations, so both sets must carry them) - but only when the opt-in
     // tile path was actually created. Writing a null VkDescriptorSet crashes
@@ -870,6 +883,9 @@ void SplatPass::setLights(const vf::voxel::LightUBO& lights)
                                  VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
     if (!m_lightsBuf.buf || !m_lightsBuf.mapped)
         return;
+    // The mapped lights buffer is read by an in-flight frame; drain the queue
+    // before rewriting it (lights change on reload/edit, never per frame).
+    vkQueueWaitIdle(m_ctx->graphicsQueue());
     memcpy(m_lightsBuf.mapped, &lights, sizeof(lights));
     vf::voxel::lampShadows().upload(static_cast<uint8_t*>(m_lightsBuf.mapped) + sizeof(lights),
                                     lights.posRadius, lights.count, m_shadowSeen);
@@ -877,11 +893,14 @@ void SplatPass::setLights(const vf::voxel::LightUBO& lights)
     // Bind binding 25 ONCE per set: the buffer never changes after creation,
     // and vkUpdateDescriptorSets on a set that in-flight frames still use is
     // undefined behaviour (no UPDATE_AFTER_BIND). Only the contents change.
-    if (m_set && m_lightsBoundSet != m_set) {
-        m_lightsBoundSet = m_set;
-        VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 25,
-                                 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &info, nullptr };
-        vkUpdateDescriptorSets(m_ctx->device(), 1, &w, 0, nullptr);
+    if (m_sets[0] && !m_lightsBound) {
+        m_lightsBound = true;
+        for (VkDescriptorSet s : m_sets) {
+            VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, s, 25,
+                                     0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &info,
+                                     nullptr };
+            vkUpdateDescriptorSets(m_ctx->device(), 1, &w, 0, nullptr);
+        }
     }
     if (m_tileReady && m_lightsBoundTile != m_tileSet) {
         m_lightsBoundTile = m_tileSet;
@@ -924,10 +943,14 @@ void SplatPass::setIrrVolView(VkImageView view)
     }
     const VkDescriptorImageInfo img { m_irrSampler, view,
                                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-    VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 26,
-                             0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &img,
+    VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr,
+                             VK_NULL_HANDLE, 26, 0, 1,
+                             VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &img,
                              nullptr, nullptr };
-    vkUpdateDescriptorSets(m_ctx->device(), 1, &w, 0, nullptr);
+    for (VkDescriptorSet s : m_sets) {
+        w.dstSet = s;
+        vkUpdateDescriptorSets(m_ctx->device(), 1, &w, 0, nullptr);
+    }
     // same binding in the tile set: the tile compute path includes the same
     // common_base.glsl declaration, so both sets must carry it - when it exists.
     if (m_tileReady) {
@@ -941,7 +964,9 @@ void SplatPass::setSurfels(const void* data, size_t bytes, size_t count,
                            const std::vector<uint32_t>& waterChunkRange,
                            const std::vector<uint32_t>& edgeStart,
                            const std::vector<uint32_t>& lod1Range,
-                           const std::vector<uint32_t>& lod2Range)
+                           const std::vector<uint32_t>& lod2Range,
+                           const std::vector<uint32_t>& lod3Range,
+                           const std::vector<uint32_t>& microStart)
 {
     if (m_surfelBuf) {
         vmaDestroyBuffer(m_ctx->allocator(), m_surfelBuf, m_surfelAlloc);
@@ -954,11 +979,15 @@ void SplatPass::setSurfels(const void* data, size_t bytes, size_t count,
     m_chunkCount.clear();
     m_chunkCap.clear();
     m_edgeStart.clear();
+    m_microStart.clear();
     m_waterChunkRange.clear();
     m_lod1Range.clear();
     m_lod2Range.clear();
+    m_lod3Range.clear();
     m_lod1Valid.clear();
     m_lod2Valid.clear();
+    m_lod3Valid.clear();
+    m_lodRingState.clear();
     m_opaqueCap = 0;
     m_opaqueHigh = 0;
     m_bufSlots = 0;
@@ -970,6 +999,7 @@ void SplatPass::setSurfels(const void* data, size_t bytes, size_t count,
     size_t up = haveData ? bytes : sizeof(dummy);
     std::vector<uint8_t> repack;
     if (haveData && chunkRange.size() == kChunks + 1) {
+        m_lodRingState.assign(kChunks, 0);
         // --- paged repack: per-chunk slots with reserved capacity ----------
         const uint32_t opaqueTotal =
             std::min<uint32_t>(chunkRange[kChunks], uint32_t(count));
@@ -1027,6 +1057,20 @@ void SplatPass::setSurfels(const void* data, size_t bytes, size_t count,
             }
             m_edgeStart[kChunks] = uint32_t(slots);
         }
+        if (microStart.size() == kChunks + 1) {
+            // Same per-chunk repack as edgeStart: base+edge parents first,
+            // micro tail after; the split rides inside the chunk's slot.
+            m_microStart.resize(kChunks + 1);
+            for (uint32_t c = 0; c < kChunks; ++c) {
+                const uint32_t parentCnt =
+                    microStart[c] > chunkRange[c]
+                        ? microStart[c] - chunkRange[c]
+                        : 0;
+                m_microStart[c] = m_chunkStart[c] +
+                                  std::min(parentCnt, m_chunkCount[c]);
+            }
+            m_microStart[kChunks] = uint32_t(slots);
+        }
         auto shiftRange = [&](const std::vector<uint32_t>& in,
                               std::vector<uint32_t>& out) {
             if (in.size() != kChunks + 1) {
@@ -1040,19 +1084,24 @@ void SplatPass::setSurfels(const void* data, size_t bytes, size_t count,
         shiftRange(waterChunkRange, m_waterChunkRange);
         shiftRange(lod1Range, m_lod1Range);
         shiftRange(lod2Range, m_lod2Range);
+        shiftRange(lod3Range, m_lod3Range);
         m_lod1Valid.assign(m_lod1Range.empty() ? 0 : kChunks, 1);
         m_lod2Valid.assign(m_lod2Range.empty() ? 0 : kChunks, 1);
+        m_lod3Valid.assign(m_lod3Range.empty() ? 0 : kChunks, 1);
     } else if (haveData) {
         // legacy: no chunking info, keep the flat stream as-is
         m_waterStart = waterStart;
         m_count = count;
         m_bufSlots = uint32_t(up / kSurfelBytes);
         m_edgeStart = edgeStart;
+        m_microStart = microStart;
         m_waterChunkRange = waterChunkRange;
         m_lod1Range = lod1Range;
         m_lod2Range = lod2Range;
+        m_lod3Range = lod3Range;
         m_lod1Valid.assign(lod1Range.size() == kChunks + 1 ? kChunks : 0, 1);
         m_lod2Valid.assign(lod2Range.size() == kChunks + 1 ? kChunks : 0, 1);
+        m_lod3Valid.assign(lod3Range.size() == kChunks + 1 ? kChunks : 0, 1);
     }
 
     Buffer staging = makeBuffer(*m_ctx, up, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
@@ -1119,18 +1168,21 @@ void SplatPass::setSurfels(const void* data, size_t bytes, size_t count,
         destroyBuffer(*m_ctx, idStaging);
     }
     VkDescriptorBufferInfo ci0 { m_compactBuf.buf, 0, VK_WHOLE_SIZE };
-    VkWriteDescriptorSet wc { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 4, 0, 1,
-                              VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &ci0, nullptr };
-    vkUpdateDescriptorSets(m_ctx->device(), 1, &wc, 0, nullptr);
-    // cull-only bindings: frustum planes (7) and occlusion parameters (15)
-    VkDescriptorBufferInfo plInfo { m_planesBuf.buf, 0, VK_WHOLE_SIZE };
-    VkDescriptorBufferInfo ocInfo { m_occlBuf.buf, 0, VK_WHOLE_SIZE };
-    VkWriteDescriptorSet wcc[2] = {};
-    wcc[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 7, 0, 1,
-                 VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &plInfo, nullptr };
-    wcc[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 15, 0, 1,
-                 VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &ocInfo, nullptr };
-    vkUpdateDescriptorSets(m_ctx->device(), 2, wcc, 0, nullptr);
+    for (uint32_t s = 0; s < kSlots; ++s) {
+        VkWriteDescriptorSet wc { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr,
+                                  m_sets[s], 4, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                  nullptr, &ci0, nullptr };
+        vkUpdateDescriptorSets(m_ctx->device(), 1, &wc, 0, nullptr);
+        // cull-only bindings: frustum planes (7) and occlusion parameters (15)
+        VkDescriptorBufferInfo plInfo { m_planesBuf[s].buf, 0, VK_WHOLE_SIZE };
+        VkDescriptorBufferInfo ocInfo { m_occlBuf[s].buf, 0, VK_WHOLE_SIZE };
+        VkWriteDescriptorSet wcc[2] = {};
+        wcc[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_sets[s], 7, 0, 1,
+                   VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &plInfo, nullptr };
+        wcc[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_sets[s], 15, 0, 1,
+                   VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &ocInfo, nullptr };
+        vkUpdateDescriptorSets(m_ctx->device(), 2, wcc, 0, nullptr);
+    }
 }
 
 uint32_t SplatPass::readChunkSurfels(uint32_t chunk, std::vector<uint8_t>& out,
@@ -1214,6 +1266,7 @@ bool SplatPass::growOpaque(uint32_t minExtra){
     shift(m_waterChunkRange);
     shift(m_lod1Range);
     shift(m_lod2Range);
+    shift(m_lod3Range);
     m_waterStart += extra;
     m_opaqueCap += extra;
     m_bufSlots += extra;
@@ -1234,10 +1287,12 @@ bool SplatPass::growOpaque(uint32_t minExtra){
         if (!m_compactBuf.buf)
             return false;
         VkDescriptorBufferInfo ci { m_compactBuf.buf, 0, VK_WHOLE_SIZE };
-        VkWriteDescriptorSet wc { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr,
-                                  m_set, 4, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                                  nullptr, &ci, nullptr };
-        vkUpdateDescriptorSets(m_ctx->device(), 1, &wc, 0, nullptr);
+        for (VkDescriptorSet s : m_sets) {
+            VkWriteDescriptorSet wc { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr,
+                                      s, 4, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                      nullptr, &ci, nullptr };
+            vkUpdateDescriptorSets(m_ctx->device(), 1, &wc, 0, nullptr);
+        }
         writeCompactIdentity(0, m_bufSlots);
     }
     bindSurfelBuffer();
@@ -1287,6 +1342,12 @@ void SplatPass::patchChunkSurfels(uint32_t chunk, const void* data, size_t bytes
             m_lod1Valid[chunk] = 0;
         if (m_lod2Valid.size() == 16 * 16 * 16)
             m_lod2Valid[chunk] = 0;
+        if (m_lod3Valid.size() == 16 * 16 * 16)
+            m_lod3Valid[chunk] = 0;
+        if (chunk < m_lodRingState.size())
+            m_lodRingState[chunk] = 0;
+        if (m_microStart.size() == 16 * 16 * 16 + 1)
+            m_microStart[chunk] = m_chunkStart[chunk];
         return;
     }
     uint32_t base = m_chunkStart[chunk];
@@ -1340,6 +1401,14 @@ void SplatPass::patchChunkSurfels(uint32_t chunk, const void* data, size_t bytes
         m_lod1Valid[chunk] = 0;
     if (m_lod2Valid.size() == 16 * 16 * 16)
         m_lod2Valid[chunk] = 0;
+    if (m_lod3Valid.size() == 16 * 16 * 16)
+        m_lod3Valid[chunk] = 0;
+    if (chunk < m_lodRingState.size())
+        m_lodRingState[chunk] = 0;
+    // The patch's micro split is unknown here (LiveEditor sends one run), so
+    // the chunk draws its full patched run until the next full upload.
+    if (m_microStart.size() == 16 * 16 * 16 + 1)
+        m_microStart[chunk] = m_chunkStart[chunk] + m_chunkCount[chunk];
 }
 
 bool SplatPass::createCullPipeline()
@@ -1707,11 +1776,13 @@ bool SplatPass::createDepthResources(uint32_t w, uint32_t h)
         // change here
         const VkDescriptorImageInfo hizDi { m_hizSampler, m_hizSampledView,
                                             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-        const VkWriteDescriptorSet wHiz { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr,
-                                          m_set, 10, 0, 1,
-                                          VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                                          &hizDi, nullptr, nullptr };
-        vkUpdateDescriptorSets(m_ctx->device(), 1, &wHiz, 0, nullptr);
+        for (VkDescriptorSet s : m_sets) {
+            const VkWriteDescriptorSet wHiz { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                                              nullptr, s, 10, 0, 1,
+                                              VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                              &hizDi, nullptr, nullptr };
+            vkUpdateDescriptorSets(m_ctx->device(), 1, &wHiz, 0, nullptr);
+        }
     }
     // A view for sampling may name the depth OR the stencil aspect, never both
     // like the attachment's view.
@@ -1877,11 +1948,15 @@ void SplatPass::updateDescriptors(VkImageView hdrView, VkImageView gposView,
     VkDescriptorImageInfo hi { VK_NULL_HANDLE, heightView, VK_IMAGE_LAYOUT_GENERAL };
     VkDescriptorImageInfo oi { VK_NULL_HANDLE, objVolView, VK_IMAGE_LAYOUT_GENERAL };
     VkWriteDescriptorSet w[2] = {};
-    w[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 1, 0, 1,
+    w[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, VK_NULL_HANDLE, 1, 0, 1,
              VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &hi, nullptr, nullptr };
-    w[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 2, 0, 1,
+    w[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, VK_NULL_HANDLE, 2, 0, 1,
              VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &oi, nullptr, nullptr };
-    vkUpdateDescriptorSets(m_ctx->device(), 2, w, 0, nullptr);
+    for (VkDescriptorSet s : m_sets) {
+        w[0].dstSet = s;
+        w[1].dstSet = s;
+        vkUpdateDescriptorSets(m_ctx->device(), 2, w, 0, nullptr);
+    }
     if (m_tileReady) {
         // tile set mirrors the field images + the HDR/G-buffer targets
         // (bindings 1/2/14/15/21); surfel buffer follows in setSurfels
@@ -1993,6 +2068,10 @@ void SplatPass::refreshEnvCache()
         m_env.lod1Dist = float(atof(e));
     if (const char* e = getenv("VF_LOD2"))
         m_env.lod2Dist = float(atof(e));
+    if (const char* e = getenv("VF_LOD_PX"))
+        m_env.lodPx = std::max(0.0f, float(atof(e)));
+    if (const char* e = getenv("VF_MICRO_CULL"))
+        m_env.microCull = atoi(e) != 0;
     if (const char* e = getenv("VF_SPLAT_SIGMA"))
         m_env.sigma = float(atof(e));
     if (const char* e = getenv("VF_SPLAT_EXTENT"))
@@ -2046,16 +2125,32 @@ void SplatPass::computeDraws(const RaymarchPush& push)
     // the short preview/commit window.
     const bool rotating = m_rot[0].x > 0.5f;
     const bool cull = !m_env.noCull && !rotating;
-    // LOD ring selection: chunks past VF_LOD1 (default 30 m) draw their
-    // merged-terrain LOD1 run instead of base; past VF_LOD2 (90 m) the
-    // LOD2 run. Object-only chunks (empty merged runs) fall back to the base
-    // range. 0 disables the ring.
+    // LOD ring selection, two modes sharing the metre caps:
+    //  - screen-space (VF_LOD_PX > 0, default 4 px): the FINEST ring whose
+    //    centre spacing still projects to >= lodPx pixels wins (base
+    //    spacing sub-threshold -> lod1, ...), gated by the metre caps below
+    //    so a ring never appears closer than its legacy distance.
+    //    Per-chunk hysteresis (x1.3 band) keeps the boundary from crawling.
+    //  - legacy metres (VF_LOD_PX=0): past VF_LOD1 (20 m) lod1, past
+    //    VF_LOD2 (60 m) lod2/lod3 (px would have chosen between them).
+    //    The metre caps bind ONLY this mode; px mode needs none (its own
+    //    criterion keeps near chunks fine). 0 disables a ring.
+    // Object-only chunks (empty merged runs) fall back to the base range.
     const float lod1Dist = m_env.lod1Dist;
     const float lod2Dist = m_env.lod2Dist;
+    const float lodPx = m_env.lodPx;
+    const bool pxMode = lodPx > 0.0f && push.a.x > 1e-4f;
     const bool hasLod1 = m_lod1Range.size() == 16 * 16 * 16 + 1 &&
-                         m_lod1Valid.size() == 16 * 16 * 16 && lod1Dist > 0.0f;
+                         m_lod1Valid.size() == 16 * 16 * 16 &&
+                         (pxMode || lod1Dist > 0.0f);
     const bool hasLod2 = m_lod2Range.size() == 16 * 16 * 16 + 1 &&
-                         m_lod2Valid.size() == 16 * 16 * 16 && lod2Dist > 0.0f;
+                         m_lod2Valid.size() == 16 * 16 * 16 &&
+                         (pxMode || lod2Dist > 0.0f);
+    const bool hasLod3 = m_lod3Range.size() == 16 * 16 * 16 + 1 &&
+                         m_lod3Valid.size() == 16 * 16 * 16 &&
+                         (pxMode || lod2Dist > 0.0f);
+    const float tanHalfFov = std::max(push.a.x, 1e-4f);
+    const float halfH = 0.5f * float(m_frameHeightPx ? m_frameHeightPx : 720);
     const float cs = 102.4f / 16.0f;
     for (uint32_t c = 0; c < 16 * 16 * 16; ++c) {
         const uint32_t first = m_chunkStart[c];
@@ -2078,7 +2173,7 @@ void SplatPass::computeDraws(const RaymarchPush& push)
         // aggressive for LOD: surfel distances can only be larger than the
         // AABB nearest point)
         glm::vec3 ncp = camPos;
-        if (hasLod1 || hasLod2) {
+        if (hasLod1 || hasLod2 || hasLod3) {
             const glm::vec3 mn(-51.2f + float(cx) * cs, -51.2f + float(cy) * cs,
                                -51.2f + float(cz) * cs);
             ncp = glm::clamp(camPos, mn, mn + glm::vec3(cs));
@@ -2093,19 +2188,98 @@ void SplatPass::computeDraws(const RaymarchPush& push)
         // LOD ring selection replaces the chunk's base terrain run; object
         // surfels ride along unmerged inside the ring (trees must never
         // vanish).
-        if (hasLod2 && m_lod2Valid[c] && nearDist >= lod2Dist &&
-            m_lod2Range[c + 1] > m_lod2Range[c]) {
+        // A ring only counts when it actually thins: the flatness gate can
+        // leave a coarser ring with unmerged members outweighing the finer
+        // ring (measured: lod3 913k vs lod2 753k island-wide), and drawing
+        // it would cost MORE instances for a worse surface.
+        const uint32_t cntBase = last - first;
+        const uint32_t cnt1 = hasLod1 ? m_lod1Range[c + 1] - m_lod1Range[c] : 0;
+        const uint32_t cnt2 = hasLod2 ? m_lod2Range[c + 1] - m_lod2Range[c] : 0;
+        const uint32_t cnt3 = hasLod3 ? m_lod3Range[c + 1] - m_lod3Range[c] : 0;
+        // Metre caps bind only the legacy mode: in px mode the spacing
+        // criterion itself prevents coarsening a near chunk (its spacing is
+        // multi-pixel there by definition), and at small viewports the caps
+        // (tuned for 720p+) would block rings the pixels already forgive.
+        const float cap1 = pxMode ? 0.f : lod1Dist;
+        const float cap2 = pxMode ? 0.f : lod2Dist;
+        const bool ringOk1 = hasLod1 && m_lod1Valid[c] && nearDist >= cap1 &&
+                             cnt1 > 0 && cnt1 < cntBase;
+        const bool ringOk2 = hasLod2 && m_lod2Valid[c] && nearDist >= cap2 &&
+                             cnt2 > 0 && cnt2 < (cnt1 > 0 ? cnt1 : cntBase);
+        const bool ringOk3 = hasLod3 && m_lod3Valid[c] &&
+                             nearDist >= cap2 && cnt3 > 0 &&
+                             cnt3 < (cnt2 > 0 ? cnt2 : (cnt1 > 0 ? cnt1 : cntBase));
+        int ring = 0;
+        bool cullMicros = false;
+        if (pxMode) {
+            // Spacing-based: a ring is adequate while its centre SPACING
+            // projects to >= lodPx pixels (detail still resolves); coarsen
+            // when the current spacing drops below the threshold. Radius-
+            // based px would almost never reach lod3 in a 102 m world (the
+            // 2x radii keep even lod2 disks multi-pixel to the horizon);
+            // spacing is the detail scale the eye actually loses, and the
+            // flatness gate is what makes the coarser rings safe there.
+            const float inv = halfH / (std::max(nearDist, 1e-3f) * tanHalfFov);
+            // Micro-detail children (1-3 cm features) below ~1.5 px are
+            // sub-pixel: the base draw may end at microStart for this chunk.
+            cullMicros = m_env.microCull && (0.04f * inv < 1.5f);
+            const float pxBase = vf::voxel::VOXEL * inv;
+            const float px1 = 2.0f * pxBase, px2 = 4.0f * pxBase,
+                        px3 = 8.0f * pxBase;
+            int desired = 0;
+            if (pxBase >= lodPx)
+                desired = 0;
+            else if (ringOk1 && px1 >= lodPx)
+                desired = 1;
+            else if (ringOk2 && px2 >= lodPx)
+                desired = 2;
+            else if (ringOk3 && px3 >= lodPx)
+                desired = 3;
+            else
+                desired = ringOk3 ? 3 : (ringOk2 ? 2 : (ringOk1 ? 1 : 0));
+            // Hysteresis: coarsen late (current disks below tau/1.3) and
+            // refine late (finer disks above tau*1.3), so a chunk hovering
+            // at the boundary does not flicker rings frame to frame.
+            const float pxOf[4] = { pxBase, px1, px2, px3 };
+            int cur = (c < m_lodRingState.size()) ? m_lodRingState[c] : 0;
+            if (desired > cur && pxOf[cur] >= lodPx / 1.3f)
+                desired = cur;
+            else if (desired < cur && pxOf[desired] < lodPx * 1.3f)
+                desired = cur;
+            if (desired == 3 && !ringOk3)
+                desired = ringOk2 ? 2 : (ringOk1 ? 1 : 0);
+            if (desired == 2 && !ringOk2)
+                desired = ringOk1 ? 1 : 0;
+            if (c < m_lodRingState.size())
+                m_lodRingState[c] = desired;
+            ring = desired;
+        } else {
+            if (ringOk3)
+                ring = 3;
+            else if (ringOk2)
+                ring = 2;
+            else if (ringOk1)
+                ring = 1;
+        }
+        if (ring == 3) {
+            draws.push_back({ dist2, m_lod3Range[c],
+                              m_lod3Range[c + 1] - m_lod3Range[c] });
+            continue;
+        }
+        if (ring == 2) {
             draws.push_back({ dist2, m_lod2Range[c],
                               m_lod2Range[c + 1] - m_lod2Range[c] });
             continue;
         }
-        if (hasLod1 && m_lod1Valid[c] && nearDist >= lod1Dist &&
-            m_lod1Range[c + 1] > m_lod1Range[c]) {
+        if (ring == 1) {
             draws.push_back({ dist2, m_lod1Range[c],
                               m_lod1Range[c + 1] - m_lod1Range[c] });
             continue;
         }
-        draws.push_back({ dist2, first, last > first ? last - first : 0 });
+        uint32_t drawLast = last;
+        if (ring == 0 && cullMicros && m_microStart.size() == 16 * 16 * 16 + 1)
+            drawLast = std::min(last, std::max(first, m_microStart[c]));
+        draws.push_back({ dist2, first, drawLast > first ? drawLast - first : 0 });
     }
     // stable: equal keys keep insertion order
     std::stable_sort(draws.begin(), draws.end(),
@@ -2193,9 +2367,16 @@ void SplatPass::computeDraws(const RaymarchPush& push)
            "splat: draw entries exceed the selection-buffer budget");
 }
 
-void SplatPass::record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D extent)
+void SplatPass::record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D extent,
+                       uint32_t frameSlot)
 {
     refreshEnvCache();
+    // This frame's own set and host-written buffers: the previous frame may
+    // still be executing, so nothing here touches its slot. The tile path
+    // (VF_TILE, out of the multi-slot scope and submitted serialized) keeps
+    // its single set, which binds slot 0's buffers.
+    m_cmdSlot = m_env.tile ? 0 : frameSlot % kSlots;
+    m_set = m_sets[m_cmdSlot];
     glm::vec4 params = m_params;
     params.x = m_buried ? 1.0f : 0.0f;
     if (m_env.sigma >= 0.0f)
@@ -2261,20 +2442,20 @@ void SplatPass::record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D
     // exact use ("stencil to tell interior rims apart from silhouette rims").
     // sealAlpha now comes from the runtime member (see above).
     float oitWeight = m_env.oitWeight >= 0.0f ? m_env.oitWeight : 0.02f;
-    if (m_paramsBuf.mapped) {
+    if (m_paramsBuf[m_cmdSlot].mapped) {
         glm::vec4 words[3] = { params,
                                glm::vec4(m_radiusScale, opacity, depthTol, edgeStart),
                                glm::vec4(sealAlpha, oitWeight, m_shadowFade,
                                          m_softRims) };
-        memcpy(m_paramsBuf.mapped, words, sizeof(words));
+        memcpy(m_paramsBuf[m_cmdSlot].mapped, words, sizeof(words));
     }
     // brush hover preview feed (fragment tint of the splats the edit brush
     // would affect; strength 0 keeps it off)
-    if (m_brushBuf.mapped)
-        memcpy(m_brushBuf.mapped, m_brush, sizeof(m_brush));
+    if (m_brushBuf[m_cmdSlot].mapped)
+        memcpy(m_brushBuf[m_cmdSlot].mapped, m_brush, sizeof(m_brush));
     // live selected-owner transform feed (vertex/cull/tile); uRot.x = 0 disables it
-    if (m_rotBuf.mapped)
-        memcpy(m_rotBuf.mapped, m_rot, sizeof(m_rot));
+    if (m_rotBuf[m_cmdSlot].mapped)
+        memcpy(m_rotBuf[m_cmdSlot].mapped, m_rot, sizeof(m_rot));
 
     // GPU-driven cull pre-pass (before rendering scope: compute may not run
     // inside vkCmdBeginRendering). Compacts every entry to its
@@ -2282,6 +2463,7 @@ void SplatPass::record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D
     // the indirect command stream; the draws then run via
     // vkCmdDrawIndirectCount. Culled quads emit zero fragments today, so
     // the image is unchanged - only vertex/clipper work disappears.
+    m_frameHeightPx = extent.height; // screen-space LOD threshold input
     computeDraws(push);
     const uint32_t nDraws = uint32_t(m_cpuDraws.size());
     if (m_env.trace && int(push.b.w) % 60 == 0) {
@@ -2294,7 +2476,7 @@ void SplatPass::record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D
     const bool direct = m_env.direct;
     const bool gpuCull =
         !direct && !m_env.noGpuCull && nDraws > 0 && m_cullPipe &&
-        m_compactBuf.buf && m_selBufs[0].buf && m_planesBuf.buf;
+        m_compactBuf.buf && m_selBufs[m_cmdSlot].buf && m_planesBuf[m_cmdSlot].buf;
     // Tile path (VF_TILE=1): bin + sort + register-blend instead of the
     // two forward raster passes. Debug views (VF_SPLAT_DEBUG) stay on the
     // forward path; oversized extents fall back (tile table is fixed-size).
@@ -2352,7 +2534,7 @@ void SplatPass::record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D
     const bool prepassOk =
         nDraws > 0 && m_prepassPipe && m_depth.img != VK_NULL_HANDLE;
     const bool doOccl = occlOn && prepassOk && m_hiz.img != VK_NULL_HANDLE &&
-                        m_occlBuf.buf && m_depthSampler != VK_NULL_HANDLE &&
+                        m_occlBuf[m_cmdSlot].buf && m_depthSampler != VK_NULL_HANDLE &&
                         m_hizSampler != VK_NULL_HANDLE;
     const bool needPrepass = prepassOk;
     if (needPrepass) {
@@ -2550,12 +2732,12 @@ void SplatPass::record(VkCommandBuffer cmd, const RaymarchPush& push, VkExtent2D
         }
         glm::vec4 planes[6];
         frustumPlanes(push, planes);
-        if (m_planesBuf.mapped)
-            memcpy(m_planesBuf.mapped, planes, sizeof(planes));
+        if (m_planesBuf[m_cmdSlot].mapped)
+            memcpy(m_planesBuf[m_cmdSlot].mapped, planes, sizeof(planes));
         // OcclParams (must be before the host->compute barrier below)
-        if (m_occlBuf.mapped) {
+        if (m_occlBuf[m_cmdSlot].mapped) {
             int oc[2] = { (occlOn && m_hiz.img != VK_NULL_HANDLE) ? 1 : 0, m_hizNumMips };
-            memcpy(m_occlBuf.mapped, oc, sizeof(oc));
+            memcpy(m_occlBuf[m_cmdSlot].mapped, oc, sizeof(oc));
         }
         // host-written selection/planes/OcclParams -> compute reads. The cull
         // also rewrites the draw commands the prepass has just drawn from, so
@@ -2778,12 +2960,15 @@ void SplatPass::destroy()
     VkDevice dev = m_ctx->device();
     if (m_surfelBuf)
         vmaDestroyBuffer(m_ctx->allocator(), m_surfelBuf, m_surfelAlloc);
-    if (m_paramsBuf.buf)
-        destroyBuffer(*m_ctx, m_paramsBuf);
-    if (m_brushBuf.buf)
-        destroyBuffer(*m_ctx, m_brushBuf);
-    if (m_rotBuf.buf)
-        destroyBuffer(*m_ctx, m_rotBuf);
+    for (auto& b : m_paramsBuf)
+        if (b.buf)
+            destroyBuffer(*m_ctx, b);
+    for (auto& b : m_brushBuf)
+        if (b.buf)
+            destroyBuffer(*m_ctx, b);
+    for (auto& b : m_rotBuf)
+        if (b.buf)
+            destroyBuffer(*m_ctx, b);
     for (auto& c : m_drawCmds)
         if (c.buf)
             destroyBuffer(*m_ctx, c);
@@ -2835,10 +3020,12 @@ void SplatPass::destroy()
     for (auto& c : m_selBufs)
         if (c.buf)
             destroyBuffer(*m_ctx, c);
-    if (m_planesBuf.buf)
-        destroyBuffer(*m_ctx, m_planesBuf);
-    if (m_occlBuf.buf)
-        destroyBuffer(*m_ctx, m_occlBuf);
+    for (auto& b : m_planesBuf)
+        if (b.buf)
+            destroyBuffer(*m_ctx, b);
+    for (auto& b : m_occlBuf)
+        if (b.buf)
+            destroyBuffer(*m_ctx, b);
     if (m_lightsBuf.buf)
         destroyBuffer(*m_ctx, m_lightsBuf);
     // occlusion culling (Hi-Z depth pyramid)

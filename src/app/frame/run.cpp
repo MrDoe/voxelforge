@@ -384,6 +384,19 @@ int App::run(const Args& args)
             at && m_frameIdx == uint64_t(atoi(at)))
             m_screenshotPending = true;
 
+        // VF_TEST_CAM_SPIN=<deg per frame>: turn the headless camera a fixed
+        // amount each frame. A multi-frame-in-flight A/B needs a MOVING view -
+        // a static shot has identical depth every frame and hides cross-frame
+        // resource sharing by construction (the case the old serialization
+        // protected is exactly the turn). Deterministic: no dt involved.
+        if (fx.headlessRun) {
+            static const float spinDeg = [] {
+                const char* s = getenv("VF_TEST_CAM_SPIN");
+                return s ? float(atof(s)) : 0.f;
+            }();
+            if (spinDeg != 0.f)
+                m_camera.yaw += glm::radians(spinDeg);
+        }
         FrameSync& fr = waitFrameSlot();
         // VF_HUD_SHOT needs the interactive path (it draws the UI); in an
         // automated run that path renders into the unmapped window.

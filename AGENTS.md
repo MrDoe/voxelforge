@@ -389,10 +389,9 @@ one costs a whole turn, because the bad call is rejected before any work runs.
 - Keys: `WASD/QE` move, `RMB+mouse` look, `Ctrl+LMB` pick anchor,
   `Shift`/`Ctrl` fly 3.5x faster / 4x slower (the base speed is the Render
   panel's **Speed** slider - the wheel does NOT change it),
-  `F` toggles splats/SVO renderer, `N` toggles TAA (off by default; headless
-  never ran it), `[`/`]` shrink/grow splat disks. The window close button quits; `Esc` is reserved and does not exit.
-  `B` toggles texture detail normals (render-flag bit 7, default on), `G`/`H` toggle SSR/SSAO,
-  `J` volumetric fog (opt-in, see below). Enclosed-space sky occlusion
+  `F` toggles splats/SVO renderer, `[`/`]` shrink/grow splat disks. The window close button quits; `Esc` is reserved and does not exit.
+  `B` toggles texture detail normals (render-flag bit 7, default on), `G`/`H` toggle SSR/SSAO.
+  Enclosed-space sky occlusion
   (render-flag bit 8) has no key — it is on by default and `VF_RENDER_FLAGS=255`
   turns it off; see "Enclosed-space shading + light sources" below.
   **Terrain surfel interpolation** (render-flag **bit 9**, default OFF,
@@ -495,6 +494,10 @@ one costs a whole turn, because the bad call is rejected before any work runs.
   `VF_TEST_TRACKBALL_PROBE=1` is a headless diagnostic used by
   `visual_check.py` to verify the independently projected bounds centre/radius
   and yaw/pitch/roll ring hit classes without changing the manifest.
+  `VF_TEST_SAVE_ANIM="layer[,clip]"` runs the World panel's
+  save-pose-as-animation on a micro layer (the same entry point as the
+  button: writes the `.anim`, attaches it to `clips`, clears the pose array)
+  so the UI-only feature has a headless gate.
   **Placement** — the searchable World section of the sidebar exposes per-layer
   `x/y/z`, yaw, pitch, and roll fields. `transformRecords()` rotates about the
   layer's authored bottom-center and then applies `pos`; the placement hash
@@ -547,11 +550,21 @@ one costs a whole turn, because the bad call is rejected before any work runs.
   `--probe X Y Z`, `--sun <elev> <azim>`, `--animtime <s>`, `--width/--height`,
   `--mode splat|svo` (default `splat`; SVO is the pixel reference).
 - Splat perf knobs (all env, default tuned): `VF_LOD=0` disables the baked
-  merged-terrain LOD rings (surfelize 2x2x2 / 4x4x4, draw-time selection
-  `VF_LOD1`/`VF_LOD2` = 20/60 m, material-split blocks keep shore/rock
+  merged-terrain LOD rings (surfelize 2x2x2 / 4x4x4 / 8x8x8, FLATNESS-GATED
+  since 2026-12-09: a block merges only when its members form one plane —
+  coherent normals + covariance RMS bound — else members ride unmerged in
+  the ring; merged radius is the uncapped covering radius
+  `max(spread+meanR, 1.4·s·0.72)`; `VF_LOD_FLAT=0` restores the legacy
+  merge-everything rings bit-exact, `VF_LOD3=0` drops the 8x ring; draw-time
+  selection is screen-space by ring SPACING (`VF_LOD_PX`, default 4 px,
+  finest ring whose spacing still projects ≥ τ, hysteresis ×1.3; the
+  `VF_LOD1`/`VF_LOD2` = 20/60 m thresholds remain as caps in px mode and as
+  the whole rule with `VF_LOD_PX=0`; a ring only counts when it has fewer
+  instances than the finer level), material-split blocks keep shore/rock
   boundaries readable; `VF_LOD_SPLIT=0` restores the single-majority disk;
   objects ride along unmerged — trees must
-  never vanish), `VF_NO_GPU_CULL=1` disables the GPU per-surfel
+  never vanish; the micro-detail tail is pixel-culled the same way
+  (`VF_MICRO_CULL=0` off)), `VF_NO_GPU_CULL=1` disables the GPU per-surfel
   cull pre-pass (compute compaction + GPU-written indirect counts;
   bit-exact), `VF_NO_OCCL=1` disables the Hi-Z occlusion pyramid + GPU
   occlusion cull (~3 ms overhead at 720p; saves fragments when objects
@@ -775,7 +788,7 @@ one costs a whole turn, because the bad call is rejected before any work runs.
   path quantizes depth to 1e-5 units internally; the forward resolve now
   uses the fixed-function gl_Position depth (no gl_FragDepth writes).
 - GPU timestamp profiler: HUD "GPU ms" line + `VF_TRACE` log (`geo/post/fx/
-  taa/tail`), 6 marks × 3 frame slots, readback after each slot's fence wait.
+  tail`), 6 marks × 3 frame slots, readback after each slot's fence wait.
 - `VF_TEST_FORCE_PRESENT_ERR="CODE[,CODE…]"` (a `VkResult` name or an int)
   drives the acquire/present result probe with **synthetic** results so its
   reporting has a positive firing test — device-lost/out-of-host-memory log at
@@ -813,12 +826,20 @@ one costs a whole turn, because the bad call is rejected before any work runs.
   `WATER_LEVEL + 0.01`; a blocked step is withdrawn and a throttled scan picks
   a clear heading (16 directions, its FIRST rung is the frame's own step,
   cached until the pose moved / the body swung / the direction was reached /
-  0.4 s passed), and the body is lifted to
-  the max terrain (the CPU mirror of the SHADED height texture, patched after
-  every live stamp, so an added mound lifts it) under the footprint's four
-  corners + 0.002 m (lift-only, so an authored platform height survives). The
-  response lives in
-  `App::updateMicroBehaviours`, not `MicroBehaviour` (a pure transform).
+  0.4 s passed), and the body is ground-clamped PER HOOF: each posed hoof
+  bottom (leg-tip minus its skirt below the joint) against the terrain under
+  itself (the CPU mirror of the SHADED height texture, patched after every
+  live stamp, so an added mound lifts it), tightest hoof wins, + 0.002 m.
+  `followGround` walkers correct both ways, rate-limited; the App also feeds
+  the behaviour the terrain (`groundAt` + slope pitch/roll targets) so legIK
+  plants each hoof on its own ground and the body tilts onto the slope —
+  measured 2026-12-09, the old lowest-posed-AABB-corner vs highest-corner
+  ground held the isle sheep/goats 0.2–0.6 m in the air (empty corners
+  rotated by graze/leg bones dip far below any hoof). A rig with no legs
+  (rigid scuttlers) keeps the AABB rule, lift-only for non-followGround, so an
+  authored platform height survives. The response lives in
+  `App::updateMicroBehaviours`; the behaviour stays pure — it only consumes
+  the fed terrain.
   **A walker whose STANDING pose is already inside geometry** has no clear
   direction to turn to (all 16 scan rungs start inside the same solid): the
   response probes that pose, finds the nearest free footprint
@@ -844,7 +865,9 @@ one costs a whole turn, because the bad call is rejected before any work runs.
 
 ## Tests & verification
 
-Run `ninja -C build check` (3 tests, about 2 min); see `docs/testing.md`. The
+Run only the tier your change touches (`ninja -C build check-unit` /
+`check-game` / `check-gpu`); full `ninja -C build check` (3 tests, ~2 min)
+before landing. See `docs/testing.md` for the tier table. The
 Python pixel gates and test groups named elsewhere in this file
 (`visual_check`, `live_edit_check`, `micro_check`, `test-visual`, …) were
 removed on 2026-12-03; git history has them. MCP and editor behaviour now has no
@@ -903,7 +926,7 @@ automated gate.
   (`m_chunkStart/Count/Cap`, LOD+water in a trailing region) so
   `patchChunkSurfels()` can update one chunk without touching the rest; a
   chunk that outgrows its slot relocates to the opaque free area (growing the
-  buffer if needed). `taa_pass.*` resolve. `src/rhi/*` Vulkan + VMA.
+  buffer if needed). `src/rhi/*` Vulkan + VMA.
 - `src/voxel/surfelize.{hpp,cpp}` — CPU surfel extraction from the live
   `VoxelField` (one anisotropic parent per outer surface cell, plus optional
   small hard-edge crease bridges, mean face normal + smoothing, baked CPU
@@ -1126,6 +1149,17 @@ automated gate.
   Gated by `tests/test_micro.cpp` (the pivot's world position is unchanged
   within 1 mm) and by `tests/micro_check.py` (the footprint's aspect flips and
   the base row does not move).
+- **A micro layer can be POSED in the world editor and the pose SAVED as an
+  animation.** The World panel's POSE group lists the rig's bones with
+  per-bone euler angles, previews them live into the behaviour (no rebuild)
+  and persists them to the manifest `pose` array on Apply. "Save as
+  animation" converts that pose into a one-key `.anim` clip
+  (`micro/<stem>_<name>.anim`, attached to the layer's `clips`, pose array
+  cleared so the clip is the single source of truth) — the first clip
+  autoplays in normal runs, so the saved pose holds exactly where the array
+  held. Sampling the clip reproduces the pose path bit for bit (both go
+  through `boneEulerMatrix`), which `tests/test_micro.cpp` pins including
+  the serialize/parse round trip.
 - **A micro object is manipulable with the MOUSE, and the obstacle is the
   owner id, not the geometry.** Three gates ask the world's code whether a
   layer is real, and all three refused a micro object for the same reason —
@@ -1559,8 +1593,8 @@ automated gate.
   card is filed in a cell that holds it.
 
 ## Shaders — data-only rule
-- `shaders/svo_raymarch.comp` is the SVO reference shader (+`taa_resolve.comp`,
-  `post.comp`); `shaders/splat.{vert,frag}` are the primary
+- `shaders/svo_raymarch.comp` is the SVO reference shader (+`post.comp`);
+  `shaders/splat.{vert,frag}` are the primary
   splat path. Shared lighting lives in `common_base.glsl` (sky/PBR/AO/flora/fog,
   `applyFlora` with per-backend shadow dispatch) + `common_svo.glsl` (SVO
   traversal + `shadeTerrain`) + `common_splat.glsl` (splat marches +

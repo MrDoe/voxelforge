@@ -50,6 +50,10 @@ std::string defaultBoneName(const MicroBone& b)
         case BoneRole::Leg:      return "leg" + std::to_string(b.legIndex);
         case BoneRole::LowerLeg: return "lowerleg" + std::to_string(b.legIndex);
         case BoneRole::Wing:     return "wing";
+        case BoneRole::Arm:      return "arm";
+        case BoneRole::Foot:     return "foot";
+        case BoneRole::Knee:     return "knee";
+        case BoneRole::Hand:     return "hand";
     }
     return "bone";
 }
@@ -733,6 +737,10 @@ BoneRole parseRole(const std::string& s) {
     if (s == "neck") return BoneRole::Neck;
     if (s == "wing") return BoneRole::Wing;
     if (s == "lowerleg") return BoneRole::LowerLeg;
+    if (s == "arm") return BoneRole::Arm;
+    if (s == "foot") return BoneRole::Foot;
+    if (s == "knee") return BoneRole::Knee;
+    if (s == "hand") return BoneRole::Hand;
     return BoneRole::Spine;
 }
 
@@ -745,6 +753,10 @@ const char* roleName(BoneRole r) {
         case BoneRole::Neck:  return "neck";
         case BoneRole::Wing:  return "wing";
         case BoneRole::LowerLeg: return "lowerleg";
+        case BoneRole::Arm: return "arm";
+        case BoneRole::Foot: return "foot";
+        case BoneRole::Knee: return "knee";
+        case BoneRole::Hand: return "hand";
     }
     return "spine";
 }

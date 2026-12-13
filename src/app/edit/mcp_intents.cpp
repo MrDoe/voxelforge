@@ -554,7 +554,6 @@ void App::consumeMcpIntents()
                 m_editBrush = EditBrush::Rotate;
                 m_rotating = false;
                 m_rotateHandle = TrackballHandle::None;
-                m_taaFirstFrame = true;
             }
             const std::vector<float> delta = { y, p, r };
             const std::vector<float> placed = { it->rotDeg, it->rotX, it->rotZ };
@@ -584,7 +583,6 @@ void App::consumeMcpIntents()
             m_panel = Panel::Edit;
             m_editBrush = EditBrush::Move;
             m_moving = false;
-            m_taaFirstFrame = true;
         }
         const std::vector<float> delta = { dx, dy, dz };
         const std::vector<float> placed = { it->pos[0], it->pos[1], it->pos[2] };

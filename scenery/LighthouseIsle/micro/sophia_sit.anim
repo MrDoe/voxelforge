@@ -1,0 +1,28 @@
+{
+  "format": "vf-anim/1",
+  "name": "sit",
+  "description": "saved from the world editor pose",
+  "layer": "micro/sophia.glb",
+  "length": 1,
+  "fps": 30,
+  "loop": true,
+  "clock": "time",
+  "speed": 0.2,
+  "stride": 0.9,
+  "blendIn": 0.2,
+  "body": [],
+  "tracks": [
+    { "bone": 2, "name": "thigh_l", "keys": [
+      { "t": 0, "rot": [-90, 0, 0], "ease": "step" }
+    ] },
+    { "bone": 3, "name": "thigh_r", "keys": [
+      { "t": 0, "rot": [-90, 0, 0], "ease": "step" }
+    ] },
+    { "bone": 8, "name": "shin_l", "keys": [
+      { "t": 0, "rot": [10, 0, 0], "ease": "step" }
+    ] },
+    { "bone": 9, "name": "shin_r", "keys": [
+      { "t": 0, "rot": [10, 0, 0], "ease": "step" }
+    ] }
+  ]
+}

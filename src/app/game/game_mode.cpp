@@ -30,6 +30,9 @@ constexpr float kSwingSeconds = 0.34f; // one blow of the tool in the hand
 // Where the models of the tools wait while they are not in a hand: a corner
 // of the world high over the sea (open sky, where the light is) (the game poses them in front of the camera).
 const glm::vec3 kHeldParking(-49.0f, 38.0f, -49.0f);
+constexpr float kSophiaToolRow = 7.0f; // her things wait this far along z,
+constexpr float kSophiaSlot = 3.0f;    // one slot apart
+float sophiaSlotZ(int slot) { return kSophiaToolRow + kSophiaSlot * float(slot); }
 constexpr float kMessageTime = 7.0f;
 constexpr float kAutosaveEvery = 5.0f;
 constexpr float kPickPad = 0.12f;      // small items get this much aim slack (m)
@@ -286,6 +289,39 @@ bool App::gameRefreshProps()
             l.pos[c] = kHeldParking[c];
         layers.push_back(std::move(l));
     }
+    // What Sophia has in her hand, parked apart from the player's things (they
+    // are the same models): one waiting instance per use, each in its slot.
+    {
+        int slot = 0;
+        for (const vf::game::SophActionDef& a : g.data.sophiaActions)
+            for (const std::string* file : { &a.tool, &a.carry }) {
+                if (file->empty())
+                    continue;
+                vf::voxel::worldfile::WorldLayer l;
+                l.file = *file;
+                l.role = "micro";
+                l.name = "game:sophia_hand:" + a.id;
+                for (int c = 0; c < 3; ++c)
+                    l.pos[c] = kHeldParking[c] + (c == 2 ? sophiaSlotZ(slot) : 0.f);
+                layers.push_back(std::move(l));
+                ++slot;
+            }
+    }
+    {
+        // The first-person body: arms and legs seen from the player's own
+        // view. Parked like a held item; the behaviour feed in
+        // updateMicroBehaviours pins it to the player every frame.
+        vf::voxel::worldfile::WorldLayer l;
+        l.file = "../../assets/models/player_body.glb";
+        l.role = "micro";
+        l.name = "game:playerbody";
+        for (int c = 0; c < 3; ++c)
+            l.pos[c] = kHeldParking[c];
+        l.scale = 1.0f;
+        l.behaviour = "grazer 2.2 1.2 1.0";
+        l.enabled = true;
+        layers.push_back(std::move(l));
+    }
     g.heldWorld.clear(); // the worlds are renumbered by the reload
     g.propWorld.clear();
     m_extraMicroLayers = std::move(layers);
@@ -304,7 +340,6 @@ void App::gameReloadMicro()
     gameRefreshProps();
     loadMicroObjects();
     uploadLightSources(); // a lamp among the micro objects may have changed
-    m_taaFirstFrame = true;
 }
 
 vf::game::CellQuery App::gameCellQuery()
@@ -335,6 +370,14 @@ vf::voxel::SolidTest App::gameSolid(glm::vec3 feet)
         // channel counted as ground grown around the body and lifted it out
         if (i < m_microBehaviours.size() && m_microBehaviours[i].active &&
             m_microBehaviours[i].kind == vf::voxel::MicroBehaviour::Kind::Swim)
+            continue;
+        // whoever is searching their own way is not in it
+        if (int(i) == m_solidSkip)
+            continue;
+        // the first-person body rides at the player's own position: solid,
+        // it would unstick-ratchet the player into the sky every frame
+        if (i < m_microOccluders.size() &&
+            m_microOccluders[i].layerFile == "../../assets/models/player_body.glb")
             continue;
         glm::vec3 a, b;
         if (microWorldBounds(i, a, b) && glm::all(glm::lessThanEqual(a, hi)) &&
@@ -395,7 +438,24 @@ void App::gamePlacePlayer()
         m_camera.yaw = g.state.yaw;
         m_camera.pitch = g.state.pitch;
     }
-    m_taaFirstFrame = true;
+    // The start: both still on the sand, side by side, talking before anyone
+    // gets up. (A move key stands the player, as at the fire.)
+    if (g.data.openingSits && !m_args.camSet && !g.state.has("done:sophia_talk") &&
+        glm::distance(glm::vec2(g.player.pos.x, g.player.pos.z), g.data.openingSeat) < 3.f) {
+        const vf::voxel::SolidTest solid = gameSolid(g.player.pos);
+        glm::vec3 seat(g.data.openingSeat.x, g.player.pos.y + 1.f, g.data.openingSeat.y);
+        while (seat.y > g.player.pos.y - 2.f && !solid({ seat.x, seat.y - 0.05f, seat.z }))
+            seat.y -= 0.05f;
+        g.player.pos = g.sitPos = seat;
+        g.sitYaw = glm::radians(g.data.openingYawDeg);
+        g.sitting = true;
+        g.player.settleView();
+        m_camera.pos = seat + glm::vec3(0.f, g.data.player.eye * 0.62f, 0.f);
+        m_camera.yaw = g.sitYaw;
+        m_camera.pitch = -0.2f;
+        g.openingTalkIn = g.data.openingTalkAfter;
+        spdlog::info("game: the story opens with both sitting on the sand");
+    }
     g.worldReady = true;
     spdlog::info("game: player at {:.2f} {:.2f} {:.2f}", g.player.pos.x,
                  g.player.pos.y, g.player.pos.z);
@@ -537,6 +597,7 @@ void App::gameApply(const std::vector<vf::game::Effect>& effects)
         case Kind::Flag:
         case Kind::Drink: // the meters are the state's own
         case Kind::Eat: break;
+        case Kind::Stage: break; // staged in gameUse, which knows the layer
         }
     }
     gameSave();
@@ -556,6 +617,7 @@ void App::gameApply(const std::vector<vf::game::Effect>& effects)
 // What the crosshair is on, within reach and not behind geometry.
 void App::gameFindTargets()
 {
+    sophiaSteerKick(); // refresh the cached topic choice (no-op when fresh/off)
     GameRuntime& g = m_game;
     g.targetItem.clear();
     g.targetInteract.clear();
@@ -606,10 +668,52 @@ void App::gameFindTargets()
                                                                  : "Open the door";
         return;
     }
-    for (const vf::game::InteractDef& it : g.data.interactables) {
-        if (g.state.has("done:" + it.id))
+    const std::string steerId = sophiaSteerChoice();
+    std::string steeredHit;
+    int liveIdx = -1; // sophia_livechat index when it is in view-range data
+    for (size_t ii = 0; ii < g.data.interactables.size(); ++ii) {
+        const vf::game::InteractDef& it = g.data.interactables[ii];
+        if (!it.enabled)
+            continue; // disabled in data (kept for later): never offered
+        if (it.id == "sophia_livechat")
+            liveIdx = int(ii);
+        if (it.id == "firesit") {
+            const vf::game::FireDef& fire = g.data.fire;
+            if (!g.state.fireBurns())
+                continue; // cold pit: the spot prompt offers lighting instead
+            // An actionable fire-spot prompt (cook / refuel) wins over
+            // sitting down; while seated firesit stays reachable as the
+            // stand toggle.
+            const bool actionable = !g.sitting &&
+                                    (g.state.canCook(g.data) ||
+                                     g.state.wood >= fire.logs);
+            if (actionable)
+                continue;
+        }
+        if (g.scripted && it.id == "sophia_livechat" &&
+            !std::getenv("VF_TEST_CHAT"))
+            continue; // live chat is interactive-only (deterministic gates)
+        if (!it.repeat && g.state.has("done:" + it.id))
             continue;
-        const glm::vec3 to = it.pos - ro;
+        // A layer-bound interactable (a person) is aimed at where its object
+        // stands now, not at its authored home.
+        glm::vec3 at = it.pos;
+        if (ii < g.interactLayerFile.size() && !g.interactLayerFile[ii].empty()) {
+            bool found = false;
+            for (size_t k = 0; k < m_microOccluders.size(); ++k) {
+                const vf::voxel::MicroOccluder& o = m_microOccluders[k];
+                if (o.layerFile != g.interactLayerFile[ii])
+                    continue;
+                at = 0.5f * (o.aabbMin + o.aabbMax);
+                if (k < m_microBehaviours.size() && m_microBehaviours[k].active)
+                    at += m_microBehaviours[k].renderOffset();
+                found = true;
+                break;
+            }
+            if (!found)
+                continue;
+        }
+        const glm::vec3 to = at - ro;
         const float t = glm::dot(to, rd);
         if (t <= 0.0f || glm::length(to) > std::max(reach, it.radius + 1.0f))
             continue;
@@ -623,6 +727,32 @@ void App::gameFindTargets()
         best = t;
         g.targetInteract = it.id;
         g.prompt = it.prompt;
+        if (it.id == steerId)
+            steeredHit = it.id;
+    }
+    if (!steeredHit.empty()) {
+        g.targetInteract = steeredHit;
+        g.prompt = g.data.interactable(steeredHit)->prompt;
+    }
+    static const bool testChatHook = std::getenv("VF_TEST_CHAT") != nullptr;
+    if ((!g.scripted || testChatHook) && !g.chatting && liveIdx >= 0 &&
+        g.state.has("done:sophia_talk")) {
+        // Free conversation wins up close: within reach of her, the authored
+        // topics step aside for typed talk.
+        const std::string& lf = g.interactLayerFile[size_t(liveIdx)];
+        for (size_t k = 0; k < m_microOccluders.size(); ++k) {
+            if (m_microOccluders[k].layerFile != lf)
+                continue;
+            const glm::vec3 centre = 0.5f * (m_microOccluders[k].aabbMin +
+                                             m_microOccluders[k].aabbMax);
+            const glm::vec3 cur = centre + m_microBehaviours[k].offset;
+            if (glm::length(glm::vec2(cur.x - g.player.pos.x,
+                                      cur.z - g.player.pos.z)) < 2.4f) {
+                g.targetInteract = "sophia_livechat";
+                g.prompt = "Talk freely";
+            }
+            break;
+        }
     }
     if (g.targetInteract.empty())
         gameFindWell(ro, rd);
@@ -987,6 +1117,57 @@ void App::gameUse()
         gameBuildWell();
     } else if (!g.targetInteract.empty()) {
         const std::string id = g.targetInteract;
+        if (id == "firesit") { // engine-handled: sit by the fire (toggle)
+            if (!g.data.fire.enabled || !g.state.fireBurns()) {
+                gameMessage("A cold fire pit. Light it first.");
+                return;
+            }
+            if (g.sitting) {
+                g.sitting = false;
+                gameMessage("You stand up by the fire.");
+            } else {
+                const vf::game::FireDef& fire = g.data.fire;
+                glm::vec2 dir(g.player.pos.x - fire.pos.x,
+                              g.player.pos.z - fire.pos.z);
+                if (glm::length(dir) < 1e-4f)
+                    dir = glm::vec2(1.f, 0.f);
+                dir = glm::normalize(dir);
+                const bool bench = glm::length(fire.seatDir) > 0.f;
+                if (bench) // onto the log, whichever side he came from
+                    dir = fire.seatDir;
+                const float out = fire.radius + (bench ? 0.45f : 0.30f);
+                g.sitPos = glm::vec3(fire.pos.x + dir.x * out, g.player.pos.y,
+                                     fire.pos.z + dir.y * out);
+                if (bench) { // its top, found from above
+                    const vf::voxel::SolidTest solid = gameSolid(g.sitPos);
+                    float y = g.player.pos.y + 1.2f;
+                    while (y > g.player.pos.y - 1.5f &&
+                           !solid({ g.sitPos.x, y - 0.05f, g.sitPos.z }))
+                        y -= 0.05f;
+                    g.sitPos.y = y;
+                }
+                g.sitYaw = std::atan2(fire.pos.z - g.sitPos.z,
+                                      fire.pos.x - g.sitPos.x);
+                g.sitting = true;
+                g.player.settleView();
+                gameMessage("You settle down by the fire.");
+                spdlog::info("game: player sits by the fire");
+            }
+            gameSave();
+            return;
+        }
+        if (id == "sophia_livechat") { // engine-handled: live conversation
+            if (!g.state.has("done:sophia_talk")) {
+                gameMessage("She is still watching the sea flatten out. Talk to her first.");
+                return;
+            }
+            gameChatOpen();
+            return;
+        }
+        if (id == "bed") { // engine-handled: rest alone or beside her
+            gameUseBed();
+            return;
+        }
         switch (g.state.interact(g.data, id, effects)) {
         case vf::game::InteractResult::Missing:
             g.audio.play("click");
@@ -1013,6 +1194,46 @@ void App::gameUse()
                 gameReloadMicro();
             g.audio.mixer()->hush();
             gameApply(effects);
+            // A staged effect: the kiss takes the camera to her face, the
+            // stand gets her up once the talking is over. Only an
+            // interactable knows whose layer it is, so both are bound here.
+            for (const vf::game::Effect& e : effects) {
+                if (e.kind != vf::game::Effect::Kind::Stage)
+                    continue;
+                const vf::game::InteractDef* it = g.data.interactable(id);
+                size_t ii = 0;
+                while (ii < g.data.interactables.size() && g.data.interactables[ii].id != id)
+                    ++ii;
+                if (!it || it->layer.empty() || ii >= g.interactLayerFile.size() ||
+                    g.interactLayerFile[ii].empty())
+                    continue;
+                if (e.arg == "stand") {
+                    // Persistent intent, not a transient request: a micro
+                    // reload or a saved game must keep her on her feet. The
+                    // per-frame binding gets her up once the dialogue is
+                    // quiet (micro_objects.cpp).
+                    g.state.flags.insert("stood:" + g.interactLayerFile[ii]);
+                    gameSave();
+                    spdlog::info("game: '{}' will stand up after the talk",
+                                 it->layer);
+                    continue;
+                }
+                if (e.arg != "kiss")
+                    continue;
+                g.staging = true;
+                g.stagingT = g.stagingLen;
+                g.stagingFromPos = m_camera.pos;
+                g.stagingFromYaw = m_camera.yaw;
+                g.stagingFromPitch = m_camera.pitch;
+                g.stagingLayerFile = g.interactLayerFile[ii];
+                g.stagingBehaviour = -1;
+                for (size_t k = 0; k < m_microOccluders.size(); ++k)
+                    if (m_microOccluders[k].layerFile == g.stagingLayerFile) {
+                        g.stagingBehaviour = int(k);
+                        break;
+                    }
+                spdlog::info("game: kiss staging {} s to layer '{}'", g.stagingLen, it->layer);
+            }
             break;
         default: break;
         }
@@ -1188,6 +1409,60 @@ void App::gameSyncProps()
 // The tool in the right hand and the torch in the left: each a micro object
 // parked high over the sea and moved in front of the camera by its animation
 // transform (the same one that walks the animals). A blow swings it.
+// What her job puts in her right hand. The tool swings with the arm, gripped
+// near the end of its haft; what she brings back stays level.
+void App::sophiaHoldTool()
+{
+    const SophiaMind& m = m_game.mind;
+    if (m_sophiaMicro < 0 || m_sophiaMicro >= int(m_microBehaviours.size()))
+        return;
+    const vf::voxel::MicroBehaviour& b = m_microBehaviours[size_t(m_sophiaMicro)];
+    // her right forearm: the one on the -x side of a body facing +z
+    int arm = -1;
+    for (size_t k = 0; k < b.rig.bones.size(); ++k)
+        if (b.rig.bones[k].name.rfind("forearm", 0) == 0 && b.rig.bones[k].a.x < b.rig.center.x)
+            arm = int(k);
+    int slot = 0;
+    for (const vf::game::SophActionDef& a : m_game.data.sophiaActions)
+        for (const bool back : { false, true }) {
+            const std::string& file = back ? a.carry : a.tool;
+            if (file.empty())
+                continue;
+            const float z = kHeldParking.z + sophiaSlotZ(slot++);
+            for (size_t i = 0; i < m_microOccluders.size(); ++i) {
+                const vf::voxel::MicroOccluder& o = m_microOccluders[i];
+                const glm::vec3 base(0.5f * (o.aabbMin.x + o.aabbMax.x), o.aabbMin.y,
+                                     0.5f * (o.aabbMin.z + o.aabbMax.z));
+                if (o.layerFile != file || base.x > -40.f ||
+                    std::abs(base.z - z) > 0.5f * kSophiaSlot)
+                    continue;
+                // what she brings is gone from her hand once it is handed over
+                const bool show = m.order == a.id &&
+                                  (m.phase == SophiaMind::Phase::Returning) == back &&
+                                  (!back || !m_game.sophiaPendingLine.empty()) &&
+                                  arm >= 0 && b.boneRot.size() == b.rig.bones.size();
+                if (!show) {
+                    m_microSvoPass.setWorldAnimation(i, glm::vec3(0.f), glm::mat3(1.f), base,
+                                                     false);
+                    continue;
+                }
+                const glm::mat3 swing = b.renderRot() * b.boneRot[size_t(arm)];
+                const glm::vec3 hand =
+                    b.toWorld(b.boneRot[size_t(arm)] * b.rig.bones[size_t(arm)].b +
+                              b.boneXform[size_t(arm)]);
+                glm::mat3 R = b.renderRot(); // carried: upright, turned with her
+                glm::vec3 grip(0.f, 0.06f, 0.f);
+                if (!back && a.clip == "chop") {
+                    const glm::vec3 haft = swing * glm::normalize(glm::vec3(0.f, 0.25f, 1.f));
+                    const glm::vec3 side = swing * glm::vec3(1.f, 0.f, 0.f);
+                    R = glm::mat3(side, haft, glm::normalize(glm::cross(side, haft)));
+                    grip = glm::vec3(0.f, 0.12f, 0.f);
+                }
+                m_microSvoPass.setWorldAnimation(i, hand - base - R * grip, R, base, true);
+            }
+        }
+}
+
 void App::gameUpdateHeld(float dt)
 {
     GameRuntime& g = m_game;
@@ -1198,7 +1473,8 @@ void App::gameUpdateHeld(float dt)
                 continue;
             for (size_t i = 0; i < m_microOccluders.size(); ++i)
                 if (m_microOccluders[i].layerFile == item.held &&
-                    m_microOccluders[i].aabbMin.x < -40.f)
+                    m_microOccluders[i].aabbMin.x < -40.f &&
+                    m_microOccluders[i].aabbMin.z < kHeldParking.z + 0.5f * kSophiaToolRow)
                     g.heldWorld[item.id] = i;
         }
         if (g.heldWorld.empty())
@@ -1346,7 +1622,6 @@ void App::gameReturnToStart()
     m_camera.yaw = glm::radians(g.data.spawnYawDeg);
     m_camera.pitch = 0.0f;
     g.screen = GameScreen::Playing;
-    m_taaFirstFrame = true;
 }
 
 // The state has been replaced (a new game, another saved game): forget what
@@ -1355,6 +1630,7 @@ void App::gameEnterState(bool fresh)
 {
     GameRuntime& g = m_game;
     g.player = {}; // not still up a palm
+    sophiaMindReset();
     g.prepareWorld = fresh;
     g.worldReady = false;
     g.started = !fresh;
@@ -1569,8 +1845,6 @@ void App::gameInitSettings()
         const int bit = withIt & ~only.renderFlags(0);
         *s.option(name) = (m_renderFlags & bit) != 0;
     }
-    s.taa = m_taaEnabled;
-    s.fog = m_volFogEnabled;
     s.motionBlur = m_motionBlurEnabled;
     s.depthOfField = m_dofEnabled;
     s.animalFur = m_furEnabled;
@@ -1596,10 +1870,6 @@ void App::gameApplySettings()
     GameRuntime& g = m_game;
     const vf::game::Settings& s = g.settings;
     m_renderFlags = s.renderFlags(m_renderFlags);
-    if (m_taaEnabled != s.taa)
-        m_taaFirstFrame = true;
-    m_taaEnabled = s.taa;
-    m_volFogEnabled = s.fog;
     m_motionBlurEnabled = s.motionBlur;
     m_dofEnabled = s.depthOfField;
     m_exposure = s.exposure;
@@ -1838,6 +2108,174 @@ bool App::gameMenu(const std::string& action)
     return true;
 }
 
+// A tool or meal Sophia found for the player, granted with collect()'s
+// bookkeeping minus the taken check and the prop sync: a gift is a second
+// instance in the pack, not the world's own prop. (She has her own kit -
+// the fiction collect() cannot see - so the world copy stays put.)
+void App::gameGiftItem(const std::string& itemId)
+{
+    GameRuntime& g = m_game;
+    const vf::game::ItemDef* item = g.data.item(itemId);
+    if (!item)
+        return;
+    g.state.flags.insert("item:" + itemId);
+    g.state.inventory.push_back(itemId);
+    for (const std::string& a : item->grants)
+        g.state.abilities.insert(a);
+    if (!item->tool.empty() && g.state.equipped.empty())
+        g.state.equipped = itemId;
+    if (item->meal)
+        g.state.flags.insert("done:picked");
+    if (!item->ingredient.empty()) {
+        const auto need = g.data.recipe.needs.find(item->ingredient);
+        if (g.state.carried(g.data, item->ingredient) >=
+            (need == g.data.recipe.needs.end() ? 1 : need->second))
+            g.state.flags.insert("have:" + item->ingredient);
+    }
+}
+
+// Sophia works for the survival of both while the player is away: one job
+// at a time from the game.json `sophia.work` table, its result handed over
+// (with her line) when the player comes back to her. Fire fuel lands at
+// once (it is world state, not carried); everything else is a pending gift.
+// Disabled in scripted runs so the playthrough gate stays deterministic.
+void App::sophiaWorkTick(float dt)
+{
+    GameRuntime& g = m_game;
+    g.sophiaSteerAge += dt;
+    if ((g.data.sophiaWork.empty() && g.data.sophiaActions.empty()) || m_sophiaMicro < 0 ||
+        m_sophiaMicro >= int(m_microBehaviours.size()) ||
+        m_sophiaMicro >= int(m_microOccluders.size()))
+        return;
+    const vf::voxel::MicroBehaviour& b = m_microBehaviours[size_t(m_sophiaMicro)];
+    const vf::voxel::MicroOccluder& oc = m_microOccluders[size_t(m_sophiaMicro)];
+    const glm::vec3 herPos = 0.5f * (oc.aabbMin + oc.aabbMax) + b.renderOffset();
+    const float dist = glm::length(g.state.pos - herPos);
+    if (!g.sophiaPendingLine.empty() && dist < 3.5f) {
+        if (g.sophiaPendingWood > 0)
+            g.state.wood += g.sophiaPendingWood;
+        if (!g.sophiaPendingItem.empty())
+            gameGiftItem(g.sophiaPendingItem);
+        if (g.sophiaPendingWater) {
+            if (!g.state.bottleFull && g.state.has("item:bottle"))
+                g.state.bottleFull = true;
+            else
+                g.state.drink();
+        }
+        g.audio.mixer()->hush();
+        gameSpeak(g.sophiaPendingLine);
+        if (!g.sophiaPendingMsg.empty())
+            gameMessage(g.sophiaPendingMsg);
+        g.sophiaPendingLine.clear();
+        g.sophiaPendingMsg.clear();
+        g.sophiaPendingItem.clear();
+        g.sophiaPendingWood = 0;
+        g.sophiaPendingWater = false;
+        gameSave();
+        spdlog::info("game: sophia delivered her work");
+        return;
+    }
+    // jobs done unseen, while he is away (never in a scripted run)
+    if (g.scripted || dist < 20.f || !g.sophiaPendingLine.empty() || g.mind.order != "none")
+        return; // she works while you're away; one gift at a time
+    g.sophiaWorkT += dt * g.data.clock.secondsPerMinute / 3600.f;
+    if (g.sophiaWorkT < g.sophiaNextWork)
+        return;
+    g.sophiaWorkT = 0.f;
+    auto rnd = [&]() {
+        g.sophiaWorkSeed = g.sophiaWorkSeed * 1664525u + 1013904223u;
+        return float(g.sophiaWorkSeed >> 8) / 16777216.f;
+    };
+    for (const vf::game::SophWorkDef& job : g.data.sophiaWork) {
+        bool ok = true;
+        for (const std::string& n : job.needs)
+            if (!g.state.has(n))
+                ok = false;
+        if (ok && job.water)
+            ok = (!g.state.bottleFull && g.state.has("item:bottle")) ||
+                 g.state.thirst < 0.6f;
+        if (ok && job.fuel > 0.f)
+            ok = g.state.fireBurns();
+        if (!ok)
+            continue;
+        g.sophiaNextWork = job.everyLo + rnd() * (job.everyHi - job.everyLo);
+        if (job.fuel > 0.f) {
+            g.state.fireLeft += job.fuel * 60.f * g.data.fire.burnMinutes;
+            g.state.flags.insert("fire:lit");
+        }
+        g.sophiaPendingLine = job.line;
+        g.sophiaPendingMsg = job.message;
+        g.sophiaPendingItem = job.item;
+        g.sophiaPendingWood = job.wood;
+        g.sophiaPendingWater = job.water;
+        spdlog::info("game: sophia went to work ({})", job.id);
+        return;
+    }
+    g.sophiaNextWork = 0.05f; // nothing eligible: re-check soon
+}
+
+// Affinity from milestones (data table): latch love:warm/close/inlove as
+// the score crosses the thresholds. Deterministic on purpose - quest logic
+// stays gate-testable; the decision model may flavor behaviour around the
+// thresholds but never gates them (see [[concepts/sophia-arc-plan]]).
+void App::sophiaLoveTick()
+{
+    GameRuntime& g = m_game;
+    if (g.scripted || g.data.sophiaAffinity.empty())
+        return;
+    int score = 0;
+    for (const vf::game::SophAffinityDef& a : g.data.sophiaAffinity)
+        if (g.state.has(a.flag))
+            score += a.points;
+    auto latch = [&](const char* flag, int at) {
+        if (score >= at && !g.state.has(flag)) {
+            g.state.flags.insert(flag);
+            spdlog::info("game: sophia affinity {} (score {})", flag, score);
+            gameSave();
+        }
+    };
+    latch("love:warm", g.data.sophiaWarmAt);
+    latch("love:close", g.data.sophiaCloseAt);
+    latch("love:inlove", g.data.sophiaLoveAt);
+}
+
+// The barn loft bed. Alone (or before she is close): the ordinary Rest
+// offer. Once close and before the evening talk: she sleeps beside you -
+// camped at the bed, facing into the room, rested to dusk; the evening
+// dialogue is then hers to open. followGround off for the move: the
+// heightfield under the barn would sink her through the loft floor.
+void App::gameUseBed()
+{
+    GameRuntime& g = m_game;
+    const bool together = g.state.has("love:close") &&
+                          !g.state.has("done:sophia_evening") &&
+                          m_sophiaMicro >= 0 &&
+                          m_sophiaMicro < int(m_microBehaviours.size()) &&
+                          m_sophiaMicro < int(m_microOccluders.size());
+    if (!together) {
+        g.screen = GameScreen::Rest; // sleep until dusk, as anywhere
+        return;
+    }
+    vf::voxel::MicroBehaviour& b = m_microBehaviours[size_t(m_sophiaMicro)];
+    const vf::voxel::MicroOccluder& oc = m_microOccluders[size_t(m_sophiaMicro)];
+    const vf::game::InteractDef* bed = g.data.interactable("bed");
+    const glm::vec3 bedPos = bed ? bed->pos : glm::vec3(-6.3f, 10.5f, -4.0f);
+    const glm::vec3 centre = 0.5f * (oc.aabbMin + oc.aabbMax);
+    b.offset = bedPos - centre;
+    b.homeOffset = b.offset;
+    b.followGround = false;
+    const glm::vec3 toPlayer = g.state.pos - bedPos;
+    if (glm::length(glm::vec2(toPlayer.x, toPlayer.z)) > 0.05f)
+        b.heading = std::atan2(toPlayer.x, toPlayer.z);
+    g.state.flags.insert("sophia_evening_ready");
+    g.state.restUntilDusk(g.data.clock);
+    gameApplyClock();
+    g.screen = GameScreen::Playing;
+    gameMessage("You sleep beside her until the sun is low.");
+    gameSave();
+    spdlog::info("game: sophia sleeps in the loft bed");
+}
+
 void App::updateGame(float dt)
 {
     GameRuntime& g = m_game;
@@ -1875,6 +2313,14 @@ void App::updateGame(float dt)
     GameKeys keys = g.scripted ? gameScriptKeys(dt) : gamePollKeys();
     if (g.quit)
         return;
+    if (g.chatting) {
+        // Typed letters are text, not commands: Enter/E/F/I/J/L/Q/1-9/Space
+        // must not fire game actions while the chat field owns the keyboard
+        // (Esc still closes, handled via pauseEdge below).
+        keys.use = keys.torch = keys.drink = keys.meal = false;
+        keys.bag = keys.book = keys.jump = keys.dive = keys.fullscreen = false;
+        keys.slot = 0;
+    }
     g.running = false; // set again below while he is playing and does run
     const bool useEdge = keys.use && !g.prevUse;
     const bool torchEdge = keys.torch && !g.prevTorch;
@@ -1895,11 +2341,19 @@ void App::updateGame(float dt)
     g.prevTorch = keys.torch;
     g.prevPause = keys.pause;
     g.prevFullscreen = keys.fullscreen;
+    // During the kiss staging the player stands still and the camera is
+    // scripted: no walking, no stick look (the mouse look is gated below).
+    if (g.staging) {
+        keys.move = glm::vec2(0.f);
+        keys.look = glm::vec2(0.f);
+    }
     if (fullscreenEdge)
         gameMenu("toggle fullscreen");
 
     if (pauseEdge) {
-        if (g.screen == GameScreen::Playing) {
+        if (g.chatting) {
+            gameChatClose();
+        } else if (g.screen == GameScreen::Playing) {
             g.screen = GameScreen::Paused;
             gameSave();
         } else if (g.screen == GameScreen::ConfirmNew) {
@@ -1930,7 +2384,8 @@ void App::updateGame(float dt)
     if (interactive && g.screen == GameScreen::Playing && !focused)
         g.screen = GameScreen::Paused;
 
-    const bool capture = interactive && focused && g.screen == GameScreen::Playing;
+    const bool capture =
+        interactive && focused && g.screen == GameScreen::Playing && !g.chatting;
     if (m_window.mouseCaptured() != capture)
         m_window.setMouseCaptured(capture);
     ImGuiIO& io = ImGui::GetIO();
@@ -1940,7 +2395,7 @@ void App::updateGame(float dt)
         io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
     double dx = 0, dy = 0;
     m_window.getMouseDelta(dx, dy);
-    if (capture)
+    if (capture && !g.staging)
         vf::Camera::applyLook(m_camera.yaw, m_camera.pitch, float(dx), float(dy));
     if (g.screen == GameScreen::Playing) {
         // the right stick at full tilt: 160 degrees a second round, 115 up and down
@@ -1959,13 +2414,26 @@ void App::updateGame(float dt)
         in.yaw = m_camera.yaw;
         in.mayClimb = !g.state.weak();
         const float walkedBefore = g.player.walked;
+        if (g.sitting) {
+            // Seated by the fire: any move key or jump stands back up;
+            // otherwise the body stays planted (the camera block below
+            // pins the eye to the seat).
+            if (glm::length(keys.move) > 0.1f || jumpEdge) {
+                g.sitting = false;
+                gameMessage("You stand up.");
+            } else {
+                g.player.pos = g.sitPos;
+                g.player.vel = glm::vec3(0.f);
+            }
+        }
         const vf::voxel::SolidTest solid = gameSolid(g.player.pos);
         // geometry can arrive around the body (a layer hot-reload): lift it out
         if (!g.player.onTrunk &&
             vf::game::boxBlocked(solid, g.player.pos, g.data.player.radius,
                                  g.data.player.height))
             g.player.unstick(solid, g.data.player);
-        if (!g.player.stepClimb(solid, g.data.climbables, in, g.data.player, dt))
+        if (!g.sitting && !g.chatting &&
+            !g.player.stepClimb(solid, g.data.climbables, in, g.data.player, dt))
             g.player.step(solid, in, g.data.player, dt);
         g.player.pos.x = std::clamp(g.player.pos.x, -kEdgeOfWorld, kEdgeOfWorld);
         g.player.pos.z = std::clamp(g.player.pos.z, -kEdgeOfWorld, kEdgeOfWorld);
@@ -1975,10 +2443,88 @@ void App::updateGame(float dt)
         }
         if (!m_args.camSet)
             m_camera.pos = g.player.eyePos(g.data.player);
+        if (g.sitting) {
+            // Seated eye: lower than standing, look clamped around the fire
+            // so she and the flames stay in frame while seated beside her.
+            m_camera.pos = g.sitPos + glm::vec3(0.f, g.data.player.eye * 0.62f, 0.f);
+            const float rel = std::remainder(m_camera.yaw - g.sitYaw, 6.28318531f);
+            m_camera.yaw = g.sitYaw + std::clamp(rel, -2.0f, 2.0f);
+            m_camera.pitch = std::clamp(m_camera.pitch, -0.45f, 0.5f);
+        }
+        if (g.staging) {
+            // The kiss shot: her face recomputed every frame (she may turn),
+            // the camera eased to it and back by the pure pose helper. She is
+            // asked to watch the player each frame, so she turns this way and
+            // holds still for the shot instead of strolling out of it.
+            g.stagingT -= dt;
+            bool found = false;
+            for (size_t k = 0; k < m_microOccluders.size(); ++k) {
+                const vf::voxel::MicroOccluder& o = m_microOccluders[k];
+                if (o.layerFile != g.stagingLayerFile)
+                    continue;
+                glm::vec3 c = 0.5f * (o.aabbMin + o.aabbMax);
+                // Her face sits near the TOP of the coarse box: the box is
+                // 0.8 of her height plus a 0.2 m margin each side (the GLB
+                // branch in loadMicroObjects), so undo that instead of aiming
+                // at 88% of the box - which is her chin.
+                const float boxH = std::max(0.f, o.aabbMax.y - o.aabbMin.y);
+                const float raise = 0.2f + 1.163f * std::max(0.f, boxH - 0.4f);
+                glm::vec3 face(c.x, o.aabbMin.y + raise, c.z);
+                if (k < m_microBehaviours.size() && m_microBehaviours[k].active) {
+                    const glm::vec3 off = m_microBehaviours[k].renderOffset();
+                    c += off;
+                    face = glm::vec3(c.x, o.aabbMin.y + off.y + raise, c.z);
+                    m_microBehaviours[k].notice(
+                        glm::vec2(g.player.pos.x - c.x, g.player.pos.z - c.z), false);
+                }
+                const float u = 1.f - std::clamp(g.stagingT / g.stagingLen, 0.f, 1.f);
+                const vf::game::KissShot shot = vf::game::kissShotPose(
+                    u, g.stagingFromPos, g.stagingFromYaw, g.stagingFromPitch, face);
+                m_camera.pos = shot.pos;
+                m_camera.yaw = shot.yaw;
+                m_camera.pitch = shot.pitch;
+                found = true;
+                break;
+            }
+            if (!found)
+                g.stagingT = 0.f;
+            if (g.stagingT <= 0.f)
+                g.staging = false;
+        }
+        if (g.chatting && !g.staging && m_sophiaMicro >= 0 &&
+            size_t(m_sophiaMicro) < m_microOccluders.size()) {
+            // Conversation framing: face her head (same raise math as the
+            // kiss staging); the converse hold keeps her turned to us, so
+            // the eyes meet while typing.
+            const vf::voxel::MicroOccluder& oc = m_microOccluders[size_t(m_sophiaMicro)];
+            const glm::vec3 c = 0.5f * (oc.aabbMin + oc.aabbMax);
+            const float boxH = std::max(0.f, oc.aabbMax.y - oc.aabbMin.y);
+            const float raise = 0.2f + 1.163f * std::max(0.f, boxH - 0.4f);
+            glm::vec3 face(c.x, oc.aabbMin.y + raise, c.z);
+            if (size_t(m_sophiaMicro) < m_microBehaviours.size()) {
+                const glm::vec3 off =
+                    m_microBehaviours[size_t(m_sophiaMicro)].renderOffset();
+                face = glm::vec3(c.x + off.x, oc.aabbMin.y + off.y + raise,
+                                 c.z + off.z);
+            }
+            const glm::vec3 d = face - m_camera.pos;
+            const float dl = glm::length(d);
+            if (dl > 1e-4f) {
+                m_camera.yaw = std::atan2(d.z, d.x);
+                m_camera.pitch = std::clamp(std::asin(std::clamp(d.y / dl, -1.f, 1.f)),
+                                            -0.45f, 0.5f);
+            }
+        }
+        gameChatUpdate();
         g.running = in.run && g.player.walked - walkedBefore > 1.2f * g.data.player.walkSpeed * dt;
         gameFootsteps(glm::length(keys.move) > 0.1f, keys.run, walkedBefore, dt);
-        gameFindTargets();
-        if (useEdge)
+        if (!g.staging)
+            gameFindTargets();
+        else {
+            g.targetInteract.clear();
+            g.prompt.clear();
+        }
+        if (useEdge && !g.staging)
             gameUse();
         if (drinkEdge)
             gameDrink();
@@ -2000,7 +2546,7 @@ void App::updateGame(float dt)
             g.screen = GameScreen::Missions;
         gameCheckMissions();
         g.digCooldown -= dt;
-        if (keys.dig && g.digCooldown <= 0.0f && !g.reloadPending) {
+        if (keys.dig && g.digCooldown <= 0.0f && !g.reloadPending && !g.staging) {
             gameDig();
             g.digCooldown = kDigCooldown;
         }
@@ -2009,6 +2555,9 @@ void App::updateGame(float dt)
             gameSave();
         gameAdvanceBreath(dt);
         gameAdvanceNeeds(dt);
+        sophiaWorkTick(dt);
+        sophiaMindTick(dt);
+        sophiaLoveTick();
         for (GameMessage& m : g.messages)
             m.ttl -= dt;
         std::erase_if(g.messages, [](const GameMessage& m) { return m.ttl <= 0.0f; });
@@ -2019,8 +2568,21 @@ void App::updateGame(float dt)
         }
     }
     g.prevDig = keys.dig;
+    // the first talk comes of itself to two who sit side by side
+    static const bool testOpening = std::getenv("VF_TEST_OPENING") != nullptr;
+    if (g.openingTalkIn >= 0.f && g.screen == GameScreen::Playing && g.worldReady &&
+        (!g.scripted || testOpening)) {
+        g.openingTalkIn -= dt;
+        if (g.openingTalkIn < 0.f && g.sitting && !g.state.has("done:sophia_talk")) {
+            g.targetItem.clear();
+            g.targetDoor = -1;
+            g.targetInteract = "sophia_talk";
+            gameUse();
+        }
+    }
     gameSyncProps();
     gameUpdateHeld(dt);
+    sophiaHoldTool();
     gameUpdateAudio(dt);
     gameUpdateTorch();
 }
@@ -2028,6 +2590,20 @@ void App::updateGame(float dt)
 
 void App::shutdownGame()
 {
+    if (m_game.sophiaSteerThread.joinable())
+        m_game.sophiaSteerThread.join();
+    // Quitting must not wait out a reply in the making: tell the workers it
+    // is over and take the voice server away from them first.
+    m_game.mind.quit = true;
+    {
+        std::lock_guard<std::mutex> lk(m_game.chatMtx);
+        ++m_game.chatGen;
+    }
+    gameChatStopTtsServer();
+    if (m_game.chatThread.joinable())
+        m_game.chatThread.join();
+    sophiaMindStop();
+    gameChatStopTtsServer(); // one a worker started meanwhile
     GameRuntime& g = m_game;
     if (!g.active)
         return;

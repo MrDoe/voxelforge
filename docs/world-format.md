@@ -181,6 +181,7 @@ Only emissive cells with air next to them glow and cast light.
 | `command` | `""`/`"auto"` \| `"walk"` \| `"run"` \| `"graze"` \| `"stop"`, applied at load; the AI's `set_behaviour` writes the same field at runtime |
 | `pose` | flat `(bone, rx, ry, rz)` degrees triplets applied to the rig at load; empty = rest pose |
 | `clips` | `.anim` paths (relative to the manifest); the first is the default. Empty = the procedural gait |
+| `weathered` | `0`..`1` shipwreck grime on a glTF layer (wet darkening + gloss everywhere, matte dirt low on upward faces); `0`/absent = as authored |
 | `meshSource` | the STL/OBJ the layer was derived from; when set the layer is **raster-drawn from the mesh**, with its `.vxw` demoted to the shading/rig source. Relative to the manifest |
 | `meshUp` | the axis `meshSource` was authored in: `""`/`"y"` (engine frame, default) or `"z"` (a DCC export, rotated `(x,y,z) → (x,z,−y)` on load). Never substitute `mesh_import`'s mirroring `swapYz` |
 
@@ -262,6 +263,7 @@ struct WorldLayer { std::string file, role, name;
                     std::vector<float> pose;          // (bone, rx, ry, rz) *
                     std::vector<std::string> clips;   // .anim paths
                     std::string meshSource, meshUp;   // raster actor + its axis
+                    float weathered;                  // 0..1 shipwreck grime (glTF)
                   };
 
 bool loadManifest(const std::string& path, std::vector<WorldLayer>& out);
