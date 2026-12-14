@@ -197,7 +197,12 @@ void main()
     // a narrow white glint shifted toward the root, a broad one in the hair's
     // own colour shifted toward the tip, and light through the fringe.
     if (hair >= 0.5) {
-        const vec3 T = normalize(E.xyz);
+        // Where strands of opposing directions cross, their sum nearly cancels and
+        // what is left points anywhere: a glint there is one pixel's chance, a
+        // lattice of bright specks. It only shows where the strands agree.
+        const float agree = length(E.xyz) / sumA;
+        const float glint = smoothstep(0.70, 0.95, agree);
+        const vec3 T = E.xyz / max(length(E.xyz), 1e-6);
         const vec3 rdv = normalize(pAvg - pc.camPos.xyz);
         const vec3 H = normalize(kSunDir - rdv);
         const vec3 T1 = normalize(T - nAvg * 0.08);
@@ -205,11 +210,11 @@ void main()
         const float s1 = sqrt(max(1.0 - dot(T1, H) * dot(T1, H), 0.0));
         const float s2 = sqrt(max(1.0 - dot(T2, H) * dot(T2, H), 0.0));
         const float lit = clamp((A.y / sumA) * 2.5, 0.0, 1.0);
-        furCol += sunCol() * lit * (vec3(0.035) * pow(s1, 140.0) + alb * 0.20 * pow(s2, 24.0));
+        furCol += sunCol() * lit * glint * (vec3(0.035) * pow(s1, 140.0) + alb * 0.20 * pow(s2, 24.0));
         // the sky's glint from above
         const vec3 Hs = normalize(vec3(0.0, 1.0, 0.0) - rdv);
         const float s3 = sqrt(max(1.0 - dot(T1, Hs) * dot(T1, Hs), 0.0));
-        furCol += skyIrradiance(vec3(0.0, 1.0, 0.0)) * aoAvg * (0.03 * pow(s3, 80.0));
+        furCol += skyIrradiance(vec3(0.0, 1.0, 0.0)) * aoAvg * glint * (0.03 * pow(s3, 80.0));
         const float towardSun = max(dot(rdv, kSunDir), 0.0);
         furCol += alb * sunCol() * pow(towardSun, 4.0) * exp(-sumA) * 0.9;
     }
