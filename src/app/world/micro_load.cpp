@@ -17,6 +17,7 @@
 #include "game/walk_path.hpp"
 
 #include "voxel/parallel_for.hpp"
+#include "voxel/fur_cards.hpp"
 #include "voxel/glb_mesh.hpp"
 #include "voxel/micro_mesh.hpp"
 #include "voxel/surfelize.hpp"
@@ -603,6 +604,29 @@ void App::loadMicroObjects()
         size_t nCards = 0;
         double furMs = 0.0;
         int nBones = 0;
+        // Her dry hair: its strands as cards (the second look's ribbons then
+        // stay out of the opaque draw; without fur they are drawn as they are).
+        if (p.dry && furEnabled && p.layer->fur.empty()) {
+            const int self = int(m_microFields.size()) - 1;
+            m_glbCoats[self] = { p.dry, "__hair__" };
+            furIndex = growGlbFur(self, offset);
+            if (furIndex >= 0) {
+                nCards = m_furObjects[size_t(furIndex)].cards.size();
+                nBones = m_furObjects[size_t(furIndex)].boneCount;
+                for (auto& g : pendingGlb)
+                    if (g.world == size_t(microWorldCount) && !g.altIndices.empty()) {
+                        std::vector<uint32_t> kept;
+                        kept.reserve(g.altIndices.size());
+                        for (size_t t = 0; t + 2 < g.altIndices.size(); t += 3)
+                            if (!vf::voxel::hairStrandTriangle(*p.dry, t))
+                                kept.insert(kept.end(), g.altIndices.begin() + long(t),
+                                            g.altIndices.begin() + long(t) + 3);
+                        spdlog::info("fur: '{}' hair -> {} cards; {} of {} triangles stay opaque",
+                                     l.file, nCards, kept.size() / 3, g.altIndices.size() / 3);
+                        g.altIndices = std::move(kept);
+                    }
+            }
+        }
         if (p.glb && furEnabled && !p.layer->fur.empty()) {
             const int self = int(m_microFields.size()) - 1;
             m_glbCoats[self] = { p.glb, p.layer->fur };
