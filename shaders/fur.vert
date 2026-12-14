@@ -51,12 +51,16 @@ layout(location = 7) flat out vec3 vTint;
 layout(location = 8) flat out int vBone;
 layout(location = 9) flat out int vWorld;
 layout(location = 10) flat out float vJit; // per-card tone: clumps are not clones
+layout(location = 11) flat out float vHair; // 0 fur, 1 a hair strand's segment, 2 its tip
+layout(location = 12) flat out vec3 vDir;   // the strand's direction (rest frame)
 
 void main()
 {
     const uint ci = uint(gl_InstanceIndex);
     const int w = furWorldOf(ci);
-    if (w < 0) {
+    vHair = 0.0;
+    vDir = vec3(0.0, 1.0, 0.0);
+    if (w < 0 || ft.uWorlds[max(w, 0)].items.y > 0.5) {
         // Not owned by any object (a stale instance count): collapse the quad.
         gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
         vRest = vec3(0.0); vRestN = vec3(0.0, 1.0, 0.0); vS = 0.0; vUGeo = 0.0;
@@ -167,6 +171,8 @@ void main()
     vB = vec4(shade.y, shade.z, curl.x, curl.y);
     vCurlPhase = curl.z;
     vTint = tint.rgb;
+    vHair = curl.w;
+    vDir = dir;
     vBone = rigid ? -2 - bone : bone;
     vWorld = w;
     // A per-card tone offset. Every card is a CLUMP, not a clone: real

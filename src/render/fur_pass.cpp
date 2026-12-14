@@ -324,6 +324,18 @@ void FurPass::setWorldPreview(size_t worldIndex, glm::vec3 offset, bool active)
     vmaFlushAllocation(m_ctx->allocator(), m_table.alloc, 0, VK_WHOLE_SIZE);
 }
 
+void FurPass::setWorldHidden(size_t worldIndex, bool hidden)
+{
+    if (!m_table.mapped || worldIndex >= size_t(m_objectCount))
+        return;
+    auto* rows = reinterpret_cast<FurWorldRow*>(m_table.mapped);
+    const float want = hidden ? 1.0f : 0.0f;
+    if (rows[worldIndex].items[1] == want)
+        return;
+    rows[worldIndex].items[1] = want; // read by fur.vert
+    vmaFlushAllocation(m_ctx->allocator(), m_table.alloc, 0, VK_WHOLE_SIZE);
+}
+
 void FurPass::setWorldRotation(size_t worldIndex, glm::mat3 R, glm::vec3 pivot, bool active)
 {
     if (!m_table.mapped || worldIndex >= size_t(m_objectCount))

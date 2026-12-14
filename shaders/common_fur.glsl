@@ -39,7 +39,7 @@ struct FurWorld {
     vec4 cards;   // x = the first card, y = the card count
     vec4 grid;    // xyz = the grid's LOCAL origin, w = the cell size (m)
     vec4 gdim;    // xyz = the grid's dims, w = the cellStart base
-    vec4 items;   // x = the cellItems base
+    vec4 items;   // x = the cellItems base, y = hidden (1)
     vec4 preview; // xyz = the Move preview offset (m), w = active
     vec4 rot0;
     vec4 rot1;

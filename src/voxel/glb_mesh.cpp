@@ -1072,7 +1072,7 @@ std::vector<GlbGpuVertex> glbGpuVertices(const GlbActor& actor, glm::vec3 offset
                   (unorm(std::sqrt(std::max(cf.b, 0.f))) << 16) | (unorm(rf) << 24);
         g.uv = v.uv;
         g.face = { uint8_t(std::lround(v.jaw * 255.f)), uint8_t(std::lround(v.skin * 255.f)), uint8_t(std::lround(v.eye * 255.f)),
-                   uint8_t(v.hair > 0.f ? 255 : 0) };
+                   uint8_t(v.hair > 0.10f ? 255 : 0) /* strands only (fur_cards HAIR_STRAND), not the scalp layer */ };
         {
             const glm::vec3 t(v.tangent);
             const float tl = glm::length(t);

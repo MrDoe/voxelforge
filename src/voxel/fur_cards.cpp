@@ -17,6 +17,8 @@
 #include "voxel/common.hpp"
 
 #include <algorithm>
+#include <map>
+#include <set>
 #include <cmath>
 #include <cstring>
 
@@ -470,6 +472,151 @@ bool buildMeshFurCards(const GlbActor& actor, glm::vec3 offset, glm::vec3 frame,
     soft.tiltMin = std::min(soft.tiltMin, 6.f);
     return growCards(roots, kSpacing, soft, placed.bones.empty() ? nullptr : &placed, frame, out,
                      err);
+}
+
+bool hairStrandTriangle(const GlbActor& actor, size_t first)
+{
+    const GlbModel& m = actor.model;
+    for (size_t k = 0; k < 3; ++k)
+        if (m.verts[m.indices[first + k]].hair <= HAIR_STRAND)
+            return false;
+    return true;
+}
+
+bool buildHairCards(const GlbActor& actor, glm::vec3 offset, glm::vec3 frame, glm::vec3 sunDir,
+                    FurObject& out, std::string* err)
+{
+    out = FurObject {};
+    const GlbModel& m = actor.model;
+    const auto tex = glbAlbedoTexture(m);
+    auto colourAt = [&](const GlbModel::Vertex& v) {
+        glm::vec3 c = v.color;
+        if (tex && tex->width > 0) {
+            const float u = v.uv.x - std::floor(v.uv.x), w = v.uv.y - std::floor(v.uv.y);
+            const int x = std::clamp(int(u * float(tex->width - 1)), 0, tex->width - 1);
+            const int y = std::clamp(int(w * float(tex->height - 1)), 0, tex->height - 1);
+            const uint8_t* p = &tex->rgba[(size_t(y) * size_t(tex->width) + size_t(x)) * 4];
+            for (int k = 0; k < 3; ++k)
+                c[k] *= std::pow(float(p[k]) / 255.f, 2.2f);
+        }
+        return c;
+    };
+    auto boneOf = [&](const GlbModel::Vertex& v) {
+        if (actor.rig.bones.empty() || v.weight[0] <= 0.f)
+            return -1;
+        int best = 0;
+        for (int k = 1; k < 4; ++k)
+            if (v.weight[size_t(k)] > v.weight[size_t(best)])
+                best = k;
+        return -2 - actor.boneOfJoint[v.joint[size_t(best)]];
+    };
+    // A ribbon is pairs of vertices across the strand joined by quads: the
+    // SHORTEST edge of each of its triangles runs across the ribbon, the third
+    // vertex lies on the neighbouring pair. The pairs are the strand's points,
+    // the quads between them its segments.
+    std::map<std::pair<uint32_t, uint32_t>, int> pairOf;
+    std::vector<std::pair<uint32_t, uint32_t>> pairs;
+    std::vector<int> pairAt(m.verts.size(), -1);
+    std::vector<std::pair<int, uint32_t>> loose; // (pair, the third vertex)
+    for (size_t t = 0; t + 2 < m.indices.size(); t += 3) {
+        if (!hairStrandTriangle(actor, t))
+            continue;
+        const uint32_t i[3] = { m.indices[t], m.indices[t + 1], m.indices[t + 2] };
+        int best = 0;
+        float shortest = 1e9f;
+        for (int k = 0; k < 3; ++k) {
+            const float d = glm::distance(m.verts[i[k]].pos, m.verts[i[(k + 1) % 3]].pos);
+            if (d < shortest) {
+                shortest = d;
+                best = k;
+            }
+        }
+        const uint32_t a = i[best], b = i[(best + 1) % 3], c = i[(best + 2) % 3];
+        const auto key = std::make_pair(std::min(a, b), std::max(a, b));
+        auto it = pairOf.find(key);
+        if (it == pairOf.end()) {
+            it = pairOf.emplace(key, int(pairs.size())).first;
+            pairs.push_back(key);
+            pairAt[a] = pairAt[b] = it->second;
+        }
+        loose.emplace_back(it->second, c);
+    }
+    std::set<std::pair<int, int>> links;
+    std::vector<int> degree(pairs.size(), 0);
+    for (const auto& [p, c] : loose) {
+        const int q = pairAt[c];
+        if (q < 0 || q == p)
+            continue;
+        if (links.insert({ std::min(p, q), std::max(p, q) }).second) {
+            ++degree[size_t(p)];
+            ++degree[size_t(q)];
+        }
+    }
+    if (links.empty()) {
+        if (err)
+            *err = "no hair strands";
+        return false;
+    }
+    const glm::vec3 sun = safeNorm(sunDir, glm::vec3(0.f, 1.f, 0.f));
+    auto mid = [&](int p) {
+        return 0.5f * (m.verts[pairs[size_t(p)].first].pos + m.verts[pairs[size_t(p)].second].pos);
+    };
+    uint32_t seed = 7;
+    auto random = [&seed]() {
+        seed = seed * 1664525u + 1013904223u;
+        return float(seed >> 8) / float(1u << 24);
+    };
+    for (const auto& [p0, p1] : links) {
+        // root to tip: downwards, unless one end is a loose end below the other
+        int a = p0, b = p1;
+        const glm::vec3 pa = mid(a), pb = mid(b);
+        if (pb.y > pa.y)
+            std::swap(a, b);
+        const bool tip = degree[size_t(b)] == 1 && degree[size_t(a)] > 1;
+        const glm::vec3 ra = mid(a), rb = mid(b);
+        const float len = glm::distance(ra, rb);
+        if (len < 1e-5f)
+            continue;
+        const GlbModel::Vertex& va = m.verts[pairs[size_t(a)].first];
+        const GlbModel::Vertex& va2 = m.verts[pairs[size_t(a)].second];
+        const GlbModel::Vertex& vb = m.verts[pairs[size_t(b)].first];
+        const float width = glm::distance(va.pos, va2.pos);
+        const glm::vec3 n = safeNorm(va.nrm + va2.nrm, glm::vec3(0.f, 1.f, 0.f));
+        const float open = std::clamp(0.5f * (va.hair + vb.hair), 0.f, 1.f);
+        FurCard c;
+        c.rootLen = glm::vec4(ra + offset - frame, len);
+        c.dirWidth = glm::vec4((rb - ra) / len, width * 1.3f);
+        c.nrmAlpha = glm::vec4(n, 0.95f);
+        c.tint = glm::vec4(0.5f * (colourAt(va) + colourAt(vb)), (random() - 0.5f) * 0.6f);
+        // light that reaches into the hair: less the deeper the strand lies
+        const float sh = std::clamp(0.35f + 0.65f * glm::dot(n, sun) + 0.3f, 0.f, 1.f);
+        c.shade = glm::vec4(open, sh * (0.45f + 0.55f * open), 0.f, float(boneOf(va)));
+        c.curl = glm::vec4(0.f, 0.f, 0.f, tip ? 2.f : 1.f);
+        out.cards.push_back(c);
+    }
+    // the bucket grid of the old ray path: one cell holding every card
+    glm::vec3 lo(1e9f), hi(-1e9f);
+    for (const FurCard& c : out.cards) {
+        lo = glm::min(lo, glm::vec3(c.rootLen));
+        hi = glm::max(hi, glm::vec3(c.rootLen));
+    }
+    out.grid.origin = lo - glm::vec3(0.05f);
+    out.grid.cell = glm::vec3(glm::max(hi.x - lo.x, glm::max(hi.y - lo.y, hi.z - lo.z)) + 0.1f);
+    out.grid.dim = glm::ivec3(1);
+    out.cellStart = { 0u, uint32_t(out.cards.size()) };
+    out.cellItems.resize(out.cards.size());
+    for (size_t i = 0; i < out.cards.size(); ++i)
+        out.cellItems[i] = uint32_t(i);
+    MicroRig placed = actor.rig;
+    placeMicroRig(placed, offset);
+    out.boneCount = int(placed.bones.size());
+    out.rigFrame = frame;
+    for (const MicroBone& bone : placed.bones) {
+        out.boneSegA.push_back(bone.a - frame);
+        out.boneSegB.push_back(bone.b - frame);
+        out.boneRadius.push_back(bone.radius);
+    }
+    return true;
 }
 
 }  // namespace vf::voxel

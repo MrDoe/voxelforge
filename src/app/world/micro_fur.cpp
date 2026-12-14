@@ -61,8 +61,11 @@ int App::growGlbFur(int index, glm::vec3 offset)
     vf::voxel::FurObject fo;
     std::string ferr;
     const glm::vec3 frame = m_microFields[size_t(index)].origin + offset;
-    if (!vf::voxel::buildMeshFurCards(*it->second.actor, offset, frame, it->second.material,
-                                      furParams(), fo, &ferr)) {
+    const bool built = it->second.material == "__hair__"
+        ? vf::voxel::buildHairCards(*it->second.actor, offset, frame, glm::vec3(m_sunDir), fo, &ferr)
+        : vf::voxel::buildMeshFurCards(*it->second.actor, offset, frame, it->second.material,
+                                       furParams(), fo, &ferr);
+    if (!built) {
         spdlog::warn("fur: {}", ferr);
         return -1;
     }

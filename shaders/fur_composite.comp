@@ -107,6 +107,7 @@ void main()
     const vec4 E = imageLoad(uAccE, pix);
 
     vec3 nAvg = normalize(C.xyz);
+    const float hair = D.w / sumA; // the share of hair strands in this pixel
     const vec3 pAvg = B.xyz / sumA;
     const vec3 pRest = E.xyz / sumA;
     const float aoAvg = (gRenderFlags & 1) != 0 ? (A.z / sumA) : 1.0;
@@ -117,7 +118,8 @@ void main()
     // dozen cards, so the per-card relief averages out; at pixel scale it
     // survives. `detailNormal` is a no-op when the feature is off or the
     // material is untextured, so the bit-7-off frame is unchanged.
-    nAvg = detailNormal(nAvg, pRest, matId);
+    if (hair < 0.5)
+        nAvg = detailNormal(nAvg, pRest, matId);
 
     // Sun occlusion for the GROUND FOLIAGE CARDS only. A.y holds the sum of
     // every card's alpha*ndl, but a FUR card folds its CPU-baked sun shadow
@@ -138,6 +140,8 @@ void main()
     // ambient is a function of the average normal.
     vec3 light = sunCol() * ((A.y - grassSun + grassSun * sunVis) / sumA);
     light += skyIrradiance(nAvg) * (0.28 + 0.30 * aoAvg);
+    if (D.w / sumA >= 0.5) // hair: light goes in among the strands, less comes back
+        light = sunCol() * ((A.y / sumA) * 0.55) + skyIrradiance(nAvg) * (0.16 + 0.26 * aoAvg);
 
     // Backlit TRANSMISSION through foliage (render-flag bit 11): a blade or leaf with the sun
     // behind it passes light, so it glows warm instead of going dark (N.L is zero on its back,
@@ -155,7 +159,9 @@ void main()
     // The albedo: the alpha-weighted average of the CARDS' own colours, so
     // the coat keeps the fleece's variation instead of one flat tone.
     vec3 alb = D.xyz / sumA;
-    if (uTex.matTex[matId].x >= 0.0) {
+    if (hair >= 0.5) {
+        // hair keeps its strands' own colours
+    } else if (uTex.matTex[matId].x >= 0.0) {
         // A TEXTURED material: the universal mottling and grain only (the
         // photo carries its own accents). This is detailAlbedo's textured
         // path, spelled out because the texture itself was already sampled
@@ -185,6 +191,27 @@ void main()
         const float towardSun = max(dot(rdv, kSunDir), 0.0);
         const float thin = exp(-sumA);
         furCol += alb * sunCol() * pow(towardSun, 3.0) * thin * sss;
+    }
+
+    // HAIR shines along its strands (Kajiya-Kay with Marschner's two lobes):
+    // a narrow white glint shifted toward the root, a broad one in the hair's
+    // own colour shifted toward the tip, and light through the fringe.
+    if (hair >= 0.5) {
+        const vec3 T = normalize(E.xyz);
+        const vec3 rdv = normalize(pAvg - pc.camPos.xyz);
+        const vec3 H = normalize(kSunDir - rdv);
+        const vec3 T1 = normalize(T - nAvg * 0.08);
+        const vec3 T2 = normalize(T + nAvg * 0.12);
+        const float s1 = sqrt(max(1.0 - dot(T1, H) * dot(T1, H), 0.0));
+        const float s2 = sqrt(max(1.0 - dot(T2, H) * dot(T2, H), 0.0));
+        const float lit = clamp((A.y / sumA) * 2.5, 0.0, 1.0);
+        furCol += sunCol() * lit * (vec3(0.035) * pow(s1, 140.0) + alb * 0.20 * pow(s2, 24.0));
+        // the sky's glint from above
+        const vec3 Hs = normalize(vec3(0.0, 1.0, 0.0) - rdv);
+        const float s3 = sqrt(max(1.0 - dot(T1, Hs) * dot(T1, Hs), 0.0));
+        furCol += skyIrradiance(vec3(0.0, 1.0, 0.0)) * aoAvg * (0.03 * pow(s3, 80.0));
+        const float towardSun = max(dot(rdv, kSunDir), 0.0);
+        furCol += alb * sunCol() * pow(towardSun, 4.0) * exp(-sumA) * 0.9;
     }
 
     // The coverage: the standard many-layer approximation, exact for the

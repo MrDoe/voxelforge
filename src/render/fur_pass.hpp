@@ -64,6 +64,8 @@ public:
     // The live preview state, mirrored from the micro overlay so the fur
     // follows the object it belongs to.
     void setWorldPreview(size_t worldIndex, glm::vec3 offset, bool active);
+    // Draw an object's cards or not (her dry hair, only once it is dry).
+    void setWorldHidden(size_t worldIndex, bool hidden);
     void setWorldRotation(size_t worldIndex, glm::mat3 R, glm::vec3 pivot, bool active);
     // The autonomous behaviour's transform (the whole-object walk), mirrored
     // from the micro overlay so the coat and the body are always in the same

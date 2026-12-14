@@ -1089,6 +1089,13 @@ class DryHair:
         rng = np.random.default_rng(5)
         grain = rng.uniform(0.97, 1.03, (rows // 2, cols // 2, 1)).repeat(2, 0).repeat(2, 1)
         head = head * sure[..., None] + (0.5 * head + 0.5 * tone * grain) * (1 - sure[..., None])
+        # where her hair grows the scalp is dark between the strands
+        flat_pos = pos.reshape(-1, 3)
+        scalp = np.array([self._scalp(Vector(q), 0.004) for q in flat_pos[:, :]]).reshape(rows, cols)
+        for axis in (0, 1):  # a soft edge
+            scalp = sum(np.roll(scalp.astype(float), k, axis) for k in range(-3, 4)) / 7
+        dark = HAIR_BROWN / 255.0 * 0.55 * grain
+        head = head * (1 - scalp[..., None]) + dark * scalp[..., None]
 
         ears = []
         for tag in ("l", "r"):
@@ -1542,7 +1549,7 @@ class DryHair:
             return self._on_head(CENTRE + Vector((math.sin(th) * math.cos(ph), math.sin(th) * math.sin(ph),
                                                   math.cos(th))), -0.0055)
 
-        sheet(56, 240, skull, lambda p: True)
+        # (no dark shell over the skull: the scalp itself is painted dark)
 
         def curtain(r, c):
             z = 0.690 - r * 0.170
@@ -1551,7 +1558,7 @@ class DryHair:
             x = min(behind, -0.085) - 0.002 + 0.035 * (abs(y) / 0.10) ** 2
             return Vector((x, y, z))
 
-        sheet(20, 24, curtain, lambda p: True)
+        # (no backing sheet behind her neck: seen through the strands its edge showed)
 
         me = bpy.data.meshes.new("dry_hair")
         me.from_pydata(verts, [], faces)
