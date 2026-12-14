@@ -29,6 +29,7 @@ struct Args {
     std::string animClip;    // path to a .anim file
     float animClipTime = -1.f;   // pinned clip time (-1 = live)
     bool animWorld = false;  // open studio over the live hamlet
+    std::string animLights;  // studio lamps file (default: next to the layer)
     std::string shot;    // dump one frame to PPM and exit
     std::vector<ShotSpec> shots; // --shotlist: one load, N cameras
     float camx=0,camy=0,camz=0,tx=0,ty=0,tz=0;

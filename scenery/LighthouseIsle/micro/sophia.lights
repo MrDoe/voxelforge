@@ -1,0 +1,4 @@
+# lit like the reference front picture (studio, sun below the horizon)
+sun -30 12
+lamp 60 5 0.9393 1.0000 0.9500 0.9000
+ambient 1.2850 0.8702 0.9129 1.0000

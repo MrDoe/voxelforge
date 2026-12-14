@@ -833,6 +833,7 @@ vec3 shadeMicroLit(int w, vec3 p, vec3 occlP, vec3 n, vec3 rd, vec3 alb, vec2 rr
                exp(-depth * 0.55);
     }
     col += applyLights(p, n, V, rr, alb, enclosed);
+    col += studioLamps(n, V, rr, alb);
     col += emissiveTerm(p, n, mId, alb);
     return col;
 }

@@ -154,6 +154,50 @@ void App::drawPanelAnimate()
         groupEnd();
     }
 
+    // ---- the lamps ----------------------------------------------------------
+    if (groupHeader("anim.lights", "Lights", false, studioLampsOn() ? "on" : nullptr)) {
+        static const char* kName[] = { "Key light", "Fill light", "Back light" };
+        bool changed = false;
+        for (size_t i = 0; i < m_studio.lamps.size(); ++i) {
+            StudioLamp& l = m_studio.lamps[i];
+            ImGui::PushID(int(i));
+            changed |= ImGui::Checkbox(kName[i], &l.on);
+            if (l.on) {
+                controlRow("Azimuth", [&] {
+                    ImGui::SetNextItemWidth(-1.f);
+                    changed |= ImGui::SliderFloat("##az", &l.azim, -180.f, 180.f, "%.0f deg");
+                });
+                controlRow("Elevation", [&] {
+                    ImGui::SetNextItemWidth(-1.f);
+                    changed |= ImGui::SliderFloat("##el", &l.elev, -80.f, 85.f, "%.0f deg");
+                });
+                controlRow("Strength", [&] {
+                    ImGui::SetNextItemWidth(-1.f);
+                    changed |= ImGui::SliderFloat("##st", &l.strength, 0.f, 4.f, "%.2f");
+                });
+                controlRow("Colour", [&] {
+                    changed |= ImGui::ColorEdit3("##col", &l.color.x, ImGuiColorEditFlags_NoInputs);
+                });
+            }
+            ImGui::PopID();
+        }
+        controlRow("Ambient", [&] {
+            ImGui::SetNextItemWidth(-1.f);
+            changed |= ImGui::SliderFloat("##amb", &m_studio.ambient, 0.f, 3.f, "%.2f");
+        });
+        controlRow("Ambient colour", [&] {
+            changed |= ImGui::ColorEdit3("##ambcol", &m_studio.ambientColor.x,
+                                         ImGuiColorEditFlags_NoInputs);
+        });
+        if (actionButton("Save lights", false, ImVec2(-1.f, 0.f)))
+            saveStudioLamps(m_studio.lampsFile);
+        hintLine("0 deg is in front of the figure, + toward its left. For these lights "
+                 "alone, put the sun below the horizon under Render.");
+        if (changed)
+            m_studio.lampsChanged = true;
+        groupEnd();
+    }
+
     // ---- clips -------------------------------------------------------------
     if (groupHeader("anim.clips", "Clips", false)) {
     // ---- clip selection -------------------------------------------------

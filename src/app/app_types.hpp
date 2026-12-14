@@ -6,6 +6,7 @@
 
 #include <imgui.h>
 
+#include <array>
 #include <deque>
 #include <memory>
 #include <string>
@@ -99,6 +100,16 @@ struct MicroMeshData {
 };
 
 // Animation studio state.
+// One of the studio's LAMPS (app/world/studio_lamps.cpp): a light from one
+// direction. Azimuth 0 is straight ahead of the figure as loaded (+z), positive
+// toward its left (+x).
+struct StudioLamp {
+    bool on = false;
+    float azim = 30.f, elev = 30.f; // degrees
+    float strength = 1.f;
+    glm::vec3 color { 1.f };
+};
+
 struct StudioState {
     bool active = false;
     bool overWorld = false;
@@ -167,6 +178,16 @@ struct StudioState {
     // and the bone slides in the camera plane.
     bool gizmoTranslating = false;
     glm::vec2 gizmoLastMouse { 0.f };
+    // ---- the LAMPS --------------------------------------------------
+    std::array<StudioLamp, 3> lamps { { { false, 35.f, 25.f, 1.f, { 1.f, 0.96f, 0.92f } },
+                                        { false, -45.f, 10.f, 0.4f, { 0.85f, 0.90f, 1.f } },
+                                        { false, 150.f, 40.f, 0.6f, { 1.f, 0.90f, 0.80f } } } };
+    float ambient = 0.f; // the even light from everywhere
+    glm::vec3 ambientColor { 1.f };
+    bool lampsChanged = false; // upload them again
+    std::string lampsFile;     // read at the start, written by "Save lights"
+    bool lampsSun = false;     // that file places the sun too
+    float sunElev = 0.f, sunAzim = 0.f;
 };
 
 // The glTF actors that wear a coat, by micro field index: their cards grow

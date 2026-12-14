@@ -1222,6 +1222,8 @@ vec3 applyLights(vec3 p, vec3 n, vec3 V, vec2 reflRough, vec3 alb,
     for (int i = 0; i < 256; ++i) {
         if (i >= count)
             break;
+        if (lights.lightPosRadius[i].w < 0.0)
+            continue; // one of the studio's lamps (studioLamps)
         vec3 toLight = lights.lightPosRadius[i].xyz - p;
         float radius = max(lights.lightPosRadius[i].w, 0.001);
         float dist = length(toLight);
@@ -1293,6 +1295,30 @@ vec3 applyLights(vec3 p, vec3 n, vec3 V, vec2 reflRough, vec3 alb,
         total += (alb * ndl * 0.55 + spec * ndl) * colLight * atten * vis;
     }
     return total * gain;
+}
+
+// The animation studio's lamps (app/world/studio_lamps.cpp), marked by a radius
+// below zero: -1 shines from the direction in xyz, -2 from everywhere. No
+// shadows: they stand for a soft set, not for the sun. They fill the buffer
+// alone, so the first one tells whether there are any.
+vec3 studioLamps(vec3 n, vec3 V, vec2 reflRough, vec3 alb)
+{
+    if (lights.lightCount <= 0 || lights.lightPosRadius[0].w >= 0.0)
+        return vec3(0.0);
+    const float rough = clamp(reflRough.y, 0.05, 1.0);
+    const vec3 f0 = vec3(0.04) + vec3(reflRough.x) * 0.70;
+    vec3 total = vec3(0.0);
+    for (int i = 0; i < min(lights.lightCount, 8); ++i) {
+        const float kind = lights.lightPosRadius[i].w;
+        const vec3 light = lights.lightColorIntensity[i].rgb * lights.lightColorIntensity[i].w;
+        if (kind < -1.5) {
+            total += alb * light;
+            continue;
+        }
+        const vec3 l = lights.lightPosRadius[i].xyz;
+        total += (alb + pbrSpec(n, V, l, f0, rough)) * max(dot(n, l), 0.0) * light;
+    }
+    return total;
 }
 
 // 3-tap analytic-sky irradiance: full hemisphere integral approximated by

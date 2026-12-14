@@ -187,6 +187,11 @@ private:
     // Authored world.json point lights are intentionally ignored: a light
     // must have visible emissive geometry, or come from the sun/moon.
     void uploadLightSources();
+    // The studio's lamps (world/studio_lamps.cpp), in place of the scene's.
+    bool studioLampsOn() const;
+    void uploadStudioLamps();
+    void loadStudioLamps(const std::string& path);
+    bool saveStudioLamps(const std::string& path) const;
     // Emission table shared by the bake upload and the live trigger:
     // palette emitters + emissive-flagged atlas textures (read from the
     // ATLAS, so VF_TEXTURES=0 kills derived lights with the glow).

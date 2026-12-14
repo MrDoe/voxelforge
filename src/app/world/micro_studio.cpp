@@ -38,6 +38,13 @@ namespace app {
 
 float App::studioStep(float dt)
 {
+    if (m_studio.lampsChanged) {
+        m_studio.lampsChanged = false;
+        if (studioLampsOn())
+            uploadStudioLamps();
+        else
+            uploadLightSources(); // back to the scene's own
+    }
     float stepped = dt * m_studio.rate;
     if (m_studio.frozen) {
         stepped = m_studio.stepFrames > 0 ? 1.f / 60.f : 0.f;

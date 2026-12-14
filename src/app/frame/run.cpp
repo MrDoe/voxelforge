@@ -120,6 +120,12 @@ int App::run(const Args& args)
         m_panel = Panel::Animate;
     if (!args.animLayer.empty()) m_studio.layerFile = args.animLayer;
     else m_studio.layerFile = "micro/alpaca.vxw";
+    if (m_studio.active) { // lamps beside the model, unless a file is named
+        const std::string beside = m_studio.layerFile.substr(0, m_studio.layerFile.rfind('.')) + ".lights";
+        m_studio.lampsFile = args.animLights.empty() ? vf::voxel::scenery::root() + "/" + beside
+                                                     : args.animLights;
+        loadStudioLamps(m_studio.lampsFile);
+    }
     if (!args.animClip.empty()) m_studio.clipFile = args.animClip;
     if (args.animClipTime >= 0.f) {
         m_studio.time = args.animClipTime;
@@ -143,6 +149,11 @@ int App::run(const Args& args)
             e = me;
             a = ma;
             spdlog::info("scene sun: elev {:.1f} deg azim {:.1f} deg (world.json)", e, a);
+        }
+        // the studio's lights file may place the sun (--sun still wins)
+        if (m_studio.active && m_studio.lampsSun && !args.sunSet) {
+            e = m_studio.sunElev;
+            a = m_studio.sunAzim;
         }
         setSunAngles(e, a);
         // VF_TEST_SUN_PHASE="day"|"night" drives the SAME switch the Render

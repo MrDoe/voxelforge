@@ -228,6 +228,12 @@ pose it.
   rig* writes `micro/<name>.rig.json`; *Reload rig* derives it from the voxels
   again.
 
+- **Lamps:** the **Lights** group places up to three directional lamps
+  (azimuth 0 = in front of the figure, + toward its left; elevation, strength,
+  colour) and an even light from everywhere. *Save lights* writes
+  `micro/<name>.lights`, read at the next start; `--anim-lights FILE` names
+  another one. A `sun ELEV AZIM` line there places the sun (`--sun` wins).
+
 Bones form a chain: each bone's rotation is relative to its parent. The studio
 only ever writes local rotations. `sampleTrackEuler` in `micro_clip.cpp` is
 the single implementation of "bone pose at time t", used both for playback and

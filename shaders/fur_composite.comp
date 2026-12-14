@@ -219,6 +219,9 @@ void main()
         furCol += alb * sunCol() * pow(towardSun, 4.0) * exp(-sumA) * 0.9;
     }
 
+    // the animation studio's lamps light the coat and the hair like the skin
+    furCol += studioLamps(nAvg, normalize(pc.camPos.xyz - pAvg), vec2(0.0, 0.7), alb);
+
     // The coverage: the standard many-layer approximation, exact for the
     // small alphas a coat is made of.
     const float coverage = 1.0 - exp(-sumA);

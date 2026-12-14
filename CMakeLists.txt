@@ -348,6 +348,7 @@ add_executable(voxelforge
     src/app/world/micro_load.cpp src/app/world/micro_pick.cpp
     src/app/world/micro_fur.cpp src/app/world/micro_behaviours.cpp
     src/app/world/micro_studio.cpp
+    src/app/world/studio_lamps.cpp
     src/app/world/lamps.cpp
     src/app/world/ui_settings.cpp
     src/app/textures/texture_bindings.cpp

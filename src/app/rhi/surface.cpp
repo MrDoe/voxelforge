@@ -366,6 +366,8 @@ void App::uploadLightSources()
     m_splatPass.setLights(ubo);
     m_microSvoPass.setLights(ubo);
     m_furPass.setLights(ubo);
+    if (studioLampsOn()) // the studio's lamps stand in for the scene's
+        uploadStudioLamps();
     if (n > 0)
         spdlog::info("lighting: {} visible emissive clusters, {}/{} budget used, K={}",
                      n, n, budget, ubo.perPixelK);
