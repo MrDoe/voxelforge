@@ -227,6 +227,8 @@ void main()
     // wall's foot, reflections) would darken the blades with a shadow that is not theirs and
     // show it through them like a ghost. The card's own position and type 3 keep those passes
     // off it, and give fog, depth of field and the TAA reprojection the depth that is seen.
-    if (B.w > 3.0 || (grassSun > 0.0 && coverage > 0.55))
+    // HAIR likewise: over open sea those passes took its pixels for water beyond it and laid
+    // a pale box round her head, straight-edged where the water's distance crossed theirs.
+    if (B.w > 3.0 || ((grassSun > 0.0 || hair >= 0.5) && coverage > 0.55))
         imageStore(uOutGPos, pix, vec4(pAvg, 3.0));
 }
