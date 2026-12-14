@@ -702,7 +702,20 @@ void MicroBehaviour::update(float dt)
     // snapping. The head LEADS a turn - it looks where the body is about to
     // go - so a turning animal reads as deciding, not pivoting.
     {
-        if (hasHeadingTarget) {
+        // A glance at a near speaker (App-fed lookEye) wins over the
+        // lead-the-turn default while he is within reach of the neck.
+        float glance = 0.f;
+        bool glancing = false;
+        if (hasLook) {
+            const glm::vec3 hw = pivot + offset + glm::vec3(0.f, 1.5f, 0.f);
+            glance = std::remainder(std::atan2(lookEye.x - hw.x, lookEye.z - hw.z) -
+                                        heading,
+                                    6.28318531f);
+            glancing = std::abs(glance) < 1.2f;
+        }
+        if (glancing) {
+            headTurn = glm::clamp(glance, -0.7f, 0.7f);
+        } else if (hasHeadingTarget) {
             float d = headingTarget - heading;
             while (d > 3.14159265f) d -= 6.28318531f;
             while (d < -3.14159265f) d += 6.28318531f;
@@ -1144,9 +1157,10 @@ void MicroBehaviour::animateBones()
             // two pitches, the head stays near level, chin just down).
             if (rig.legCount == 2)
                 angle += 0.02f / float(std::max(1, neckLinks));
-            // Eye contact: while talked to, pitch the chain toward the
-            // speaker's eyes (yaw already comes from the heading hold).
-            if (hasLook && talkLeft > 0.f) {
+            // Eye contact: while talked to (or glancing past him), pitch the
+            // chain toward the speaker's eyes (yaw comes from the heading
+            // hold / the glance above).
+            if (hasLook) {
                 const MicroBone* hb = nullptr;
                 for (const MicroBone& bb : rig.bones)
                     if (bb.role == BoneRole::Head) {

@@ -538,6 +538,12 @@ void App::updateMicroBehaviours(float dt)
                     // eyes while she speaks (cleared when the dialogue ends).
                     b.lookEye = m_camera.pos;
                     b.hasLook = true;
+                } else if (int(i) == m_sophiaMicro &&
+                           glm::length(flat) < 4.f && std::abs(to.y) < 1.5f) {
+                    // Passing near him: glance over (head yaw+pitch in the
+                    // behaviour), even mid-stride on an order.
+                    b.lookEye = m_camera.pos;
+                    b.hasLook = true;
                 } else if (int(i) == m_sophiaMicro) {
                     b.hasLook = false;
                 }
@@ -776,6 +782,37 @@ void App::updateMicroBehaviours(float dt)
             b.update(dt);
             // How long the cached escape answer has stood unanswered.
             b.scanAge += dt;
+            // Her footsteps: one soft step per stride-half travelled, the
+            // surface family read under her feet like the player's.
+            if (int(i) == m_sophiaMicro && m_game.active &&
+                b.state == vf::voxel::MicroBehaviour::State::Walk) {
+                SophiaMind& mind = m_game.mind;
+                mind.stepAccum += std::hypot(b.offset.x - prevOffset.x,
+                                             b.offset.z - prevOffset.z);
+                const float stepLen = std::max(0.3f, 0.5f * b.stride);
+                if (mind.stepAccum >= stepLen) {
+                    mind.stepAccum = 0.f;
+                    std::string family = "wood"; // on a small object / indoors
+                    const glm::vec3 feetPos(b.pivot.x + b.offset.x,
+                                            b.pivot.y + b.renderOffset().y,
+                                            b.pivot.z + b.offset.z);
+                    const vf::game::CellQuery query = gameCellQuery();
+                    for (float depth = 0.05f; depth <= 0.25f; depth += 0.1f) {
+                        const glm::ivec3 c =
+                            vf::game::cellOf(feetPos - glm::vec3(0.f, depth, 0.f));
+                        const vf::game::DigCell cell = query(c.x, c.y, c.z);
+                        if (!cell.solid)
+                            continue;
+                        if (const vf::game::SurfaceDef* s =
+                                m_game.data.surface(cell.mat))
+                            family = s->sound;
+                        break;
+                    }
+                    m_game.audio.mixer()->playAt(
+                        "step_" + family,
+                        vf::audio::Place { feetPos, 2.f, 25.f }, 0.55f);
+                }
+            }
         }
 
         // OBSTACLE RESPONSE. The behaviour itself has no notion of geometry

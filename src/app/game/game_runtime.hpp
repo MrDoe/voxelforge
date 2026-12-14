@@ -64,6 +64,7 @@ struct SophiaMind {
     float progClock = 0.f;       // seconds in the current progress window
     glm::vec2 detourGoal { 1e9f }; // sidestep sub-goal around a stalling obstacle
     float detourCooldown = 0.f;
+    float stepAccum = 0.f;       // metres walked since her last audible step
     float best = 1e9f, lost = 0.f; // nearest yet to the goal; time without gain
     float baseSpeed = -1.f;     // her own walking speed
     float attention = 0.f;      // seconds she still turns to him

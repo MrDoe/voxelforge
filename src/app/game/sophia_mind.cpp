@@ -131,7 +131,7 @@ bool App::sophiaWalkTo(size_t i, vf::voxel::MicroBehaviour& b, float dt, glm::ve
         const bool toDoor = m.doorGoal.x < 1e8f;
         const bool toDetour = !toDoor && m.detourGoal.x < 1e8f;
         const glm::vec2 wp = toDoor ? m.doorGoal : toDetour ? m.detourGoal : p;
-        const float warrive = toDoor ? 0.7f : toDetour ? 0.45f : arrive;
+        const float warrive = toDoor ? 1.6f : toDetour ? 0.45f : arrive;
         const glm::vec2 d = wp - here;
         const float len = glm::length(d);
         // Her feet height and the goal's: "arrived" in plan view under a loft
@@ -146,7 +146,7 @@ bool App::sophiaWalkTo(size_t i, vf::voxel::MicroBehaviour& b, float dt, glm::ve
             if (s > -1e8f)
                 goalY = s;
         }
-        if (len < warrive && std::abs(feetY - goalY) <= 0.6f) {
+        if (len < warrive && std::abs(feetY - goalY) <= (toDoor ? 1.0f : 0.6f)) {
             if (toDetour) {
                 // Sidestep reached: the obstacle is now beside her, not in
                 // front — search the real goal again from here.
@@ -176,9 +176,32 @@ bool App::sophiaWalkTo(size_t i, vf::voxel::MicroBehaviour& b, float dt, glm::ve
                 !m_microBehaviours[size_t(door)].open) {
                 toggleDoor(door);
                 m.doorCooldown = 4.f;
-                m.doorWait = 10.f;
-                sophiaUtter("Come with me — through here.", "");
-                b.converse(him - here, 3.f);
+                // Already beyond the leaf (he is inside, she outside — or
+                // the reverse): she opened it for herself, no invitation
+                // to wait out. Sides of the leaf plane (its thin axis).
+                bool beyond = false;
+                {
+                    glm::vec3 blo, bhi;
+                    if (microWorldBounds(size_t(door), blo, bhi)) {
+                        const float ex = bhi.x - blo.x, ez = bhi.z - blo.z;
+                        if (ez < ex)
+                            beyond = (here.y - 0.5f * (blo.z + bhi.z)) *
+                                         (him.y - 0.5f * (blo.z + bhi.z)) < 0.f;
+                        else
+                            beyond = (here.x - 0.5f * (blo.x + bhi.x)) *
+                                         (him.x - 0.5f * (blo.x + bhi.x)) < 0.f;
+                    }
+                }
+                if (!beyond) {
+                    m.doorWait = 10.f;
+                    sophiaUtter("Come with me — through here.", "");
+                    b.converse(him - here, 3.f);
+                } else {
+                    // He is already beyond the leaf: no invitation to wait
+                    // out, but let the swing finish before searching through
+                    // (a mid-swing leaf blocks the disc checks).
+                    m.doorWait = 1.6f;
+                }
                 spdlog::info("game: sophia opens a door herself");
             }
             b.command = Command::Stop;
@@ -196,7 +219,8 @@ bool App::sophiaWalkTo(size_t i, vf::voxel::MicroBehaviour& b, float dt, glm::ve
             b.startClip(nullptr);
             m.working = false;
         }
-        if (b.clip && b.clipActive)
+        if (b.clip && b.clipActive &&
+            !(m.doorWait > 0.f && b.clip->name == "wave"))
             b.startClip(nullptr);
         // The invitation after opening a door herself: stand at the step and
         // ask him along, but only wait so long — an order must not hang on
@@ -214,6 +238,13 @@ bool App::sophiaWalkTo(size_t i, vf::voxel::MicroBehaviour& b, float dt, glm::ve
                 m.stuck = 0.f;
             } else {
                 m.lost = 0.f; // waiting on purpose is not being lost
+                // too far to hear: beckon him over while she waits
+                if (apart > 3.5f && !(b.clip && b.clipActive)) {
+                    if (const vf::voxel::MicroClip* w = clipNamed("wave")) {
+                        b.startClip(w);
+                        spdlog::info("game: sophia waves him through");
+                    }
+                }
                 b.command = Command::Stop;
                 b.hasHeadingTarget = true;
                 b.headingTarget = std::atan2(him.x - here.x, him.y - here.y);
@@ -273,6 +304,7 @@ bool App::sophiaWalkTo(size_t i, vf::voxel::MicroBehaviour& b, float dt, glm::ve
                 }
             }
             if (bestScore <= -1e8f) {
+                spdlog::debug("game: sophia detour search found no sidestep");
                 m.detourCooldown = 3.f;
                 return false;
             }
@@ -396,6 +428,18 @@ bool App::sophiaWalkTo(size_t i, vf::voxel::MicroBehaviour& b, float dt, glm::ve
                 }
             }
             if (door >= 0 && bestD < 15.f) {
+                // The clamped step can land inside the wall corner's disc
+                // shadow (unreachable): pull it back toward her until it is
+                // a place she can actually stand.
+                m_solidSkip = int(i);
+                const vf::voxel::SolidTest solidAt = gameSolid(centre);
+                m_solidSkip = -1;
+                for (int t = 0; t < 4; ++t) {
+                    const float sup = supportTopAt(stepPt.x, stepPt.y, feetY, int(i));
+                    if (sup > -1e8f && !solidAt({ stepPt.x, sup + 0.9f, stepPt.y }))
+                        break;
+                    stepPt = glm::mix(stepPt, here, 0.35f);
+                }
                 m.detourGoal = glm::vec2(1e9f);
                 m.doorGoal = stepPt;
                 m.doorIndex = door;
@@ -429,11 +473,26 @@ bool App::sophiaWalkTo(size_t i, vf::voxel::MicroBehaviour& b, float dt, glm::ve
             m.detourGoal = glm::vec2(1e9f);
             return true; // searched, no way at all: stop at the barrier
         }
+        if (toDoor && m.path.empty() && m.lost > 6.f) {
+            // The step itself proved unreachable: give up the door rather
+            // than push into the corner until the order's lost-timer does.
+            m.doorGoal = glm::vec2(1e9f);
+            m.doorIndex = -1;
+            return true;
+        }
         // No way at her height (searched from this floor already, or none at
         // all): stand rather than push straight across a floor boundary —
         // the straight line here slides down the next flight instead.
         if ((m.path.empty() || m.step >= m.path.size()) &&
             std::abs(feetY - goalY) > 1.f && std::abs(feetY - m.pathFromY) <= 1.f) {
+            b.command = Command::Stop;
+            return false;
+        }
+        // He is standing in her way: wait, don't walk through him. (The
+        // searched way avoids where he stood at search time; a player who
+        // steps into the path afterwards is yielded to, briefly.)
+        if (len > warrive && glm::distance(here, him) < 0.6f &&
+            std::abs(feetY - m_game.player.pos.y) < 1.4f) {
             b.command = Command::Stop;
             return false;
         }

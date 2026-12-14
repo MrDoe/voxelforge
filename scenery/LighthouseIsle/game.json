@@ -474,7 +474,7 @@
       { "id": "sophia_ambient", "when": "nothing is urgent; idle talk on the beach" }
     ],
     "work": [
-      { "id": "chop", "everyLo": 0.10, "everyHi": 0.20, "needs": ["done:sophia_plan"], "wood": 2, "line": "sophia_chop", "message": "Fresh logs are stacked by the fire — Sophia's work with her own axe." },
+      { "id": "chop", "everyLo": 0.10, "everyHi": 0.20, "needs": ["done:sophia_plan"], "wood": 2, "line": "sophia_chop", "message": "Fresh logs are packed in your backpack as firewood — Sophia's work with her own axe." },
       { "id": "water", "everyLo": 0.15, "everyHi": 0.30, "needs": ["item:bottle"], "water": true, "line": "sophia_waterwork", "message": "Your bottle is full and cold — she drew from the well." },
       { "id": "gather", "everyLo": 0.12, "everyHi": 0.22, "needs": ["done:sophia_plan"], "item": "carrots_a", "line": "sophia_gather", "message": "She presses a just-pulled carrot into your hand." },
       { "id": "fire", "everyLo": 0.15, "everyHi": 0.25, "needs": ["done:sophia_plan"], "fuel": 1, "line": "sophia_firework", "message": "The fire is fed and bright again — she kept it going." }
@@ -504,9 +504,9 @@
       { "id": "come", "needs": ["done:sophia_talk"], "hint": "walk over to him", "phrases": ["come here", "come over", "over here", "come with"] },
       { "id": "follow", "needs": ["done:sophia_talk"], "hint": "walk with him from now on", "phrases": ["follow", "walk with me", "stick with me"] },
       { "id": "stay", "needs": ["done:sophia_talk"], "hint": "stop and wait where you are", "phrases": ["stay", "wait here", "stop there"] },
-      { "id": "chop_wood", "needs": ["done:sophia_talk"], "hint": "take your axe to the chopping block and split firewood", "phrases": ["wood", "chop", "logs"],
-        "spot": [-8.0, -19.05], "face": [-8.0, -18.2], "seconds": 8, "clip": "chop", "tool": "micro/isle_hold_axe.vxw",
-        "wood": 3, "line": "sophia_chop", "message": "Sophia comes back with an armful of split logs." },
+      { "id": "chop_wood", "needs": ["done:sophia_talk"], "hint": "take your axe to the woodpile behind the cottage and split firewood", "phrases": ["wood", "chop", "logs"],
+        "spot": [-16.3, -1.5], "face": [-17.0, -2.5], "seconds": 8, "clip": "chop", "tool": "micro/isle_hold_axe.vxw",
+        "wood": 3, "line": "sophia_chop", "message": "Sophia packs split logs into your backpack as firewood." },
       { "id": "fetch_water", "needs": ["done:sophia_talk"], "hint": "go and fetch drinking water", "phrases": ["water", "drink", "thirsty"],
         "spot": [-12.6, -8.6], "face": [-13.6, -7.6], "seconds": 6, "clip": "gather", "water": true,
         "line": "sophia_waterwork", "message": "Sophia comes back with fresh water for you." },

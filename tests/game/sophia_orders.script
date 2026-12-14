@@ -6,8 +6,8 @@ flag item:bottle
 lookat 30.0 2.0 -24.0
 teleport -10.0 0.9 -24.0
 order chop_wood
-wait 30.0
-wait 20.0
+wait 45.0
+wait 35.0
 expect wood 3
 expect played chop
 order follow

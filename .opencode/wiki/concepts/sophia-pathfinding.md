@@ -161,5 +161,31 @@ keep-out instead of floating at the test's 2.2 m cap — the player falls
 *through* her volume to the ground (brief clip) rather than standing.
 Verified by drop test (`expect height` after falling onto her spot).
 
+## Pace, glance, yield, wave (2026-12-14 rounds)
+
+- **Smoothed pace** in `sophiaWalkTo`: target speed eases in on approach
+  (<3 m), around turns (0.7 m/s) and on steep support (stairs, capped
+  0.85 m/s — measured stair gait rate −33 %), actual speed rate-limited
+  (accel 2.2, brake 4.0 m/s²) instead of instant 1.8↔1.2 switches.
+  Heading-vs-velocity lag measured median 0.2° (p99 2.8°) — no strafing.
+- **Glance**: passing within 4 m of the player on her level, her head yaws
+  toward him (≤0.7 rad, behaviour-side `hasLook` glance branch winning
+  over the lead-the-turn default) and pitches to his eyes — set in
+  `micro_behaviours.cpp` near-player branch, consumed in
+  `MicroBehaviour::update`/`animateBones`.
+- **Yield**: if the player steps into her path (<0.6 m, same level, goal
+  farther than arrival), she stops instead of walking through him; the
+  progress monitor/wait logic then detours or resumes when he moves.
+- **Wave on invite**: while waiting at a self-opened door with the player
+  >3.5 m away, she plays the wave clip (beckoning) — the clip-clear in
+  `sophiaWalkTo` exempts it while `doorWait > 0`. If the player is already
+  beyond the leaf (plane-side test), there is no invitation wait, only a
+  1.6 s swing-settle before she searches through.
+
+Freeze note: `pinPose` with a clipTime pinned past the end now also
+releases LOOPING clips at the freeze application site (the beach sit
+otherwise poses every frozen gait identically — measured identical
+frames; after the fix, gait phases differ by 8–10k px in her bbox).
+
 See [[concepts/collision]] (the walker footprint/escape she bypasses while
 on a searched path) and [[concepts/animal-gait]].
