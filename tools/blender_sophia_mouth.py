@@ -52,7 +52,10 @@ stretch_forearms(body, arm)
 
 # --- VF_DRY=1: the second model, her hair dry and combed back (blender_drystyle.py)
 DRY = os.environ.get("VF_DRY") == "1"
-if DRY:
+# HEAD: the head the reference pictures show. The dry model has it, and with
+# VF_HEAD=1 the wet one too, which keeps its own hair and body.
+HEAD = DRY or os.environ.get("VF_HEAD") == "1"
+if HEAD:
     import numpy as np
 
     colour = max((i for i in bpy.data.images if i.size[0] >= 1024 and "Color" in i.name),
@@ -60,7 +63,7 @@ if DRY:
     dry_pix = np.empty(colour.size[0] * colour.size[1] * 4, dtype=np.float32)
     colour.pixels.foreach_get(dry_pix)
     dry_pix = dry_pix.reshape(colour.size[1], colour.size[0], 4)
-    dry_hair = blender_drystyle.DryHair(body, dry_pix)
+    dry_hair = blender_drystyle.DryHair(body, dry_pix, keep_hair=not DRY)
     del dry_pix
 
 # --- surface: the scan is a loose soup of triangles with faceted normals of its
@@ -107,15 +110,17 @@ pix = pix.reshape(H, W, 4)
 CELL = 64
 grid_w, grid_h = W // CELL, H // CELL
 used = np.zeros((grid_h, grid_w), dtype=bool)
+# (her wet locks, set aside while the head is made, keep their places too)
+for me in [body.data] + ([dry_hair.locks.data] if HEAD and not DRY else []):
+    uv_all = np.empty(len(me.loops) * 2, dtype=np.float32)
+    me.uv_layers.active.data.foreach_get("uv", uv_all)
+    uv_all = uv_all.reshape(-1, 2)
+    for poly in me.polygons:
+        q = uv_all[poly.loop_start: poly.loop_start + poly.loop_total] % 1.0
+        lo = np.floor(q.min(0) * (grid_w, grid_h)).astype(int)
+        hi = np.floor(q.max(0) * (grid_w, grid_h)).astype(int)
+        used[max(lo[1], 0): hi[1] + 1, max(lo[0], 0): hi[0] + 1] = True
 me = body.data
-uv_all = np.empty(len(me.loops) * 2, dtype=np.float32)
-me.uv_layers.active.data.foreach_get("uv", uv_all)
-uv_all = uv_all.reshape(-1, 2)
-for poly in me.polygons:
-    q = uv_all[poly.loop_start: poly.loop_start + poly.loop_total] % 1.0
-    lo = np.floor(q.min(0) * (grid_w, grid_h)).astype(int)
-    hi = np.floor(q.max(0) * (grid_w, grid_h)).astype(int)
-    used[max(lo[1], 0): hi[1] + 1, max(lo[0], 0): hi[0] + 1] = True
 colours = {"tooth": (186, 170, 150), "gum": (150, 78, 76), "tongue": (166, 86, 86), "dark": (40, 14, 14)}
 free = []
 for gy in range(1, grid_h - 3):
@@ -220,7 +225,7 @@ if teeth_img is not None:
     pad = 0.5  # texels kept off the strip's border
     teeth_uv = ((gx * CELL + pad) / W, (gy * CELL + pad) / H, (tw - 2 * pad) / W, (th - 2 * pad) / H)
     print("teeth: strip at cell", gx, gy, "at 1 /", scale)
-if DRY:
+if HEAD:
     nmap = max((i for i in bpy.data.images if i.size[0] >= 1024 and "Normal" in i.name),
                key=lambda i: i.size[0], default=None)
     npix = None
@@ -233,10 +238,10 @@ if DRY:
         nmap.pixels.foreach_set(npix.ravel())
         nmap.pack()
         del npix
-if DRY:  # her irises as the pictures have them: larger, very dark
+if HEAD:  # her irises as the pictures have them: larger, very dark
     blender_eyes.IRIS_R = 0.0070
 eye_uv, eye_half = eye_picture(pix)
-if DRY:  # her whites as the pictures have them: in the lids' shade
+if HEAD:  # her whites as the pictures have them: in the lids' shade
     x0, y0 = int((eye_uv[0] - eye_half) * W) - 4, int((eye_uv[1] - eye_half) * H) - 4
     n = int(2 * eye_half * W) + 8
     patch = pix[y0: y0 + n, x0: x0 + n, :3]
@@ -264,7 +269,7 @@ def refine(body):
     skinned = {f for f in bm.faces if skin(f)}  # the new ones too
     inner = [v for v in bm.verts
              if v.link_faces and all(f in skinned for f in v.link_faces) and not any(e.is_boundary for e in v.link_edges)]
-    keep = {v: min(max((abs(v.co.y) - 0.045) / 0.020, 0.0), 1.0) if DRY and v.co.z > 0.585 else
+    keep = {v: min(max((abs(v.co.y) - 0.045) / 0.020, 0.0), 1.0) if HEAD and v.co.z > 0.585 else
             0.3 if v.co.x > 0.055 and 0.60 < v.co.z < 0.745 and abs(v.co.y) < 0.065 else 1.0 for v in inner}
     for step in (0.52, -0.54) * 6:
         moved = {v: sum((e.other_vert(v).co for e in v.link_edges), Vector()) / len(v.link_edges) - v.co for v in inner}
@@ -287,7 +292,7 @@ lip_z = 0.5 * (eyes[0].z + eyes[1].z) - 0.1474
 front = max(v.co.x for v in body.data.vertices
             if abs(v.co.z - lip_z) < 0.012 and abs(v.co.y) < 0.012)
 moved = 0
-for v in ([] if DRY else body.data.vertices):
+for v in ([] if HEAD else body.data.vertices):
     dz, dy = v.co.z - lip_z, v.co.y
     if abs(dz) >= 0.019 or abs(dy) >= 0.036 or v.co.x < front - 0.035:
         continue
@@ -465,8 +470,14 @@ parts.vertex_groups.new(name="head").add(range(len(verts)), 1.0, "REPLACE")
 # the eyes (blender_eyes.py): lids opened, eyeballs behind them
 from blender_eyes import CAM_DIST, CAM_DROP, CAM_F, CAM_H, CAM_W
 
-drawn = dry_hair.eyes(arm, CAM_DIST, CAM_DROP, CAM_F, CAM_W, CAM_H) if DRY else (None, None)
+drawn = dry_hair.eyes(arm, CAM_DIST, CAM_DROP, CAM_F, CAM_W, CAM_H) if HEAD else (None, None)
 eyeballs, sockets = add_eyes(body, arm, eye_uv, eye_half, uvs_of["dark"], *drawn)
+if HEAD and not DRY:  # her wet locks come back, set aside while the head was made
+    bpy.ops.object.select_all(action="DESELECT")
+    dry_hair.locks.select_set(True)
+    body.select_set(True)
+    bpy.context.view_layer.objects.active = body
+    bpy.ops.object.join()
 # how much of each vertex is skin (by its colour): the engine shades skin apart
 # from cloth and hair
 sum_, hits = np.zeros(len(body.data.vertices)), np.zeros(len(body.data.vertices))

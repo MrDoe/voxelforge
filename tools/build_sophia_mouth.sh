@@ -1,6 +1,11 @@
 #!/bin/sh
-# Rebuild Sophia's openable mouth into micro/sophia.glb from the Blender scene.
-# The previous model is kept as sophia.glb.bak-prev.
+# Rebuild Sophia from the Blender scene: micro/sophia.glb (wet) and
+# micro/sophia_dry.glb, both with the head the reference pictures show and the
+# openable mouth. The previous model is kept as <name>.glb.bak-prev.
+#   sh tools/build_sophia_mouth.sh [wet|dry]     (no argument: both)
+# VF_FACE_PHOTOS / VF_WET_FACE_PHOTOS (front, left, right.jpg; the wet front
+# from tools/sophia_face/wetfront.py) repaint the face colours; without them the
+# saved micro/sophia_{dry,wet}_face.png are used.
 set -eu
 cd "$(dirname "$0")/.."
 M=scenery/LighthouseIsle/micro
@@ -8,7 +13,10 @@ T=$(mktemp -d)
 # twice: her wet self (sophia.glb) and the same with dry hair (sophia_dry.glb)
 for kind in "sophia:0" "sophia_dry:1"; do
     name=${kind%:*}
-    VF_DRY=${kind#*:} PATH=/usr/bin:/bin blender -b "$M/sophia.blend" --python-exit-code 1 \
+    dry=${kind#*:}
+    case "${1:-both}:$dry" in wet:1 | dry:0) continue ;; esac
+    if [ "$dry" = 0 ]; then photos=${VF_WET_FACE_PHOTOS:-}; else photos=${VF_FACE_PHOTOS:-}; fi
+    VF_DRY=$dry VF_HEAD=1 VF_FACE_PHOTOS=$photos PATH=/usr/bin:/bin blender -b "$M/sophia.blend" --python-exit-code 1 \
         --python tools/blender_sophia_mouth.py -- "$T/$name.rigged.glb"
     python3 tools/mouth_cut.py "$T/$name.rigged.glb" "$T/$name.cut.glb"
     [ -f "$M/$name.glb" ] && cp "$M/$name.glb" "$M/$name.glb.bak-prev"

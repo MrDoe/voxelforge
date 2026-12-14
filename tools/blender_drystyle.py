@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "sop
 import project  # noqa: E402  (her face from the reference pictures)
 
 FACE = "sophia_dry_face.png"                # her projected face, beside the .blend
+WET_FACE = "sophia_wet_face.png"            # the same with her skin still wet
 EAR = 256                                   # px of one ear's picture in it
 
 HAIR_BROWN = np.array([56.0, 40.0, 30.0])   # as the dry reference picture has it
@@ -113,6 +114,30 @@ def _locks(body, pix):
     return out
 
 
+def _set_aside(body, indices):
+    """A copy of the body holding only the vertices `indices`, welded and
+    shaded smoothly by themselves (her wet locks, joined back later)."""
+    obj = body.copy()
+    obj.data = body.data.copy()
+    obj.name = "wet_locks"
+    bpy.context.scene.collection.objects.link(obj)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.verts.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.index not in indices], context="VERTS")
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=7e-4)
+    for f in bm.faces:
+        f.smooth = True
+    for e in bm.edges:
+        e.smooth = True
+    bm.to_mesh(obj.data)
+    bm.free()
+    if obj.data.has_custom_normals:
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.mesh.customdata_custom_splitnormals_clear()
+    return obj
+
+
 def _ellipsoid(d):
     radii = (FRONT if d[0] > 0 else RADII[0], RADII[1], RADII[2])
     return 1.0 / math.sqrt(sum((d[i] / radii[i]) ** 2 for i in range(3)))
@@ -121,7 +146,10 @@ def _ellipsoid(d):
 class DryHair:
     TH, PH = 32, 64  # envelope table: polar angle 0..150 degrees, azimuth
 
-    def __init__(self, body, pix):
+    def __init__(self, body, pix, keep_hair=False):
+        """With `keep_hair` only her head is made anew (the face the pictures show)
+        and the scan's wet locks stay, bent along with it; the rest is left."""
+        self.keep_hair = keep_hair
         tree = BVHTree.FromObject(body, bpy.context.evaluated_depsgraph_get())
         table = np.zeros((self.TH, self.PH))
         for i in range(self.TH):
@@ -147,9 +175,13 @@ class DryHair:
         self.worn = [(v.co.copy(), [(names[g.group], g.weight) for g in v.groups if g.weight > 0])
                      for v in body.data.vertices]  # for weighting what is made anew
         self._measure_torso(body, pix)
-        self._unstrap(body, pix)
+        if not keep_hair:
+            self._unstrap(body, pix)
         locks = _locks(body, pix)
         drop = {i for isle in locks for i in isle}
+        # her wet locks are set aside, so the head is made as on the dry model:
+        # left in, the weld after it pulled her face toward the strands
+        self.locks = _set_aside(body, drop) if keep_hair else None
         bm = bmesh.new()
         bm.from_mesh(body.data)
         bm.verts.ensure_lookup_table()
@@ -204,11 +236,18 @@ class DryHair:
         bm.to_mesh(body.data)
         bm.free()
         print("dry: took off", len(locks), "wet locks,", len(drop), "vertices")
-        self._clear_torso(body, pix)
+        if not keep_hair:
+            self._clear_torso(body, pix)
         self._build_head(body, pix)
-        self.yoke = self._yoke_grid(body)
-        self._clear_yoke(body, pix)
-        self._lie_on(body)
+        if keep_hair:  # her locks follow the face they lie round
+            verts = self.locks.data.vertices
+            for v, co in zip(verts, self.warp(np.array([v.co for v in verts]))):
+                v.co = Vector(co)
+            print("head: kept", len(locks), "wet locks,", len(verts), "vertices bent with it")
+        self.yoke = self._yoke_grid(body)  # (the face colour is measured on it too)
+        if not keep_hair:
+            self._clear_yoke(body, pix)
+            self._lie_on(body)
         # how far back her back reaches, height by height
         self.zs = np.arange(0.30, 0.67, 0.02)
         back = []
@@ -839,14 +878,16 @@ class DryHair:
         # cells of the atlas that no triangle of the model touches
         self.cells = self.W0 // 64
         used = np.zeros((self.cells, self.cells), bool)
-        all_uv = np.empty(len(me.loops) * 2, np.float32)
-        uvl.foreach_get("uv", all_uv)
-        all_uv = all_uv.reshape(-1, 2)
-        for poly in me.polygons:
-            q = all_uv[poly.loop_start: poly.loop_start + poly.loop_total] % 1.0
-            lo = np.floor(q.min(0) * self.cells).astype(int)
-            hi = np.floor(q.max(0) * self.cells).astype(int)
-            used[max(lo[1], 0): hi[1] + 1, max(lo[0], 0): hi[0] + 1] = True
+        # (her wet locks, set aside, keep their places in it too)
+        for part in [me] + ([self.locks.data] if self.locks else []):
+            all_uv = np.empty(len(part.loops) * 2, np.float32)
+            part.uv_layers.active.data.foreach_get("uv", all_uv)
+            all_uv = all_uv.reshape(-1, 2)
+            for poly in part.polygons:
+                q = all_uv[poly.loop_start: poly.loop_start + poly.loop_total] % 1.0
+                lo = np.floor(q.min(0) * self.cells).astype(int)
+                hi = np.floor(q.max(0) * self.cells).astype(int)
+                used[max(lo[1], 0): hi[1] + 1, max(lo[0], 0): hi[0] + 1] = True
 
         # the colour map's rows run down from the crown, its columns round her
         rows, cols = MAP
@@ -903,6 +944,11 @@ class DryHair:
             c = f.calc_center_median()
             lash = c.x > 0.05 and 0.012 < abs(c.y) < 0.056 and 0.698 < c.z < 0.718 and f.calc_area() < 2e-6
             if (c.z > 0.598 or (c.z > 0.580 and c.x > -0.02 and abs(c.y) < 0.07)) and not lash:
+                if self.keep_hair:
+                    # her old neck stays: only what the new head covers goes
+                    jaw = float(self._jaw(HEAD_Z[0], math.atan2(c.y, c.x - HEAD_X)))
+                    if c.z < jaw + 0.004:
+                        continue
                 gone.append(f)
         bmesh.ops.delete(bm, geom=gone, context="FACES")
 
@@ -1032,10 +1078,10 @@ class DryHair:
             relief = -0.0040 * (1.0 - rho * rho) + 0.0012 * rim
         return tuple(middle + up * v + ahead * h * wide + out * (relief + 0.0035))
 
-    @staticmethod
-    def _face_path():
+    def _face_path(self):
         # VF_FACE_FILE: keep a trial's colours away from the model's own
-        return os.environ.get("VF_FACE_FILE") or os.path.join(os.path.dirname(bpy.data.filepath), FACE)
+        name = WET_FACE if self.keep_hair else FACE
+        return os.environ.get("VF_FACE_FILE") or os.path.join(os.path.dirname(bpy.data.filepath), name)
 
     def _face_map(self):
         """Her skin from the three pictures, over the head's (row, column) map and
@@ -1261,6 +1307,9 @@ class DryHair:
                 k = normal_pix.shape[0] / H
                 normal_pix[int(y * k): int((y + h) * k), int(x * k): int((x + w) * k), :3] = (0.5, 0.5, 1.0)
 
+        if self.keep_hair:
+            self._paint_head(pix, normal_pix, cell)
+            return
         self._paint_unstrapped(pix)
         self._paint_head(pix, normal_pix, cell)  # first: the torso takes its tone
 
