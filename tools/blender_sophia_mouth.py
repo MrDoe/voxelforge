@@ -368,72 +368,89 @@ def grid(rows, cols, point, uv, weight, flip=False):
             uvs.append([uv(i / (rows - 1), j / (cols - 1)) for i, j in corners] if callable(uv) else [uv] * 4)
 
 
-HALF = 0.032
-front = {k: skin_front(MID_Y + k * HALF) for k in (-1.0, -0.5, 0.0, 0.5, 1.0)}
-mid_x = front[0.0]
+# Two shapes of her mouth's inside, made alike so one turns into the other: at
+# rest and talking (small, mostly hidden behind the lips), and smiling, sized
+# from the smiling picture's pixels as seen from the front. Teeth run from her
+# right premolar to her left.
+EVEN = [1.0] * 10
+TALK = dict(half=0.021, curve=0.011, upper_w=EVEN, lower_w=EVEN, upper_h=[0.0058] * 10,
+            upper_gum=0.0016, lower_gum=-0.0085, lower_edge=-0.0028, lower_span=0.82, tongue=-0.0062)
+SMILING = dict(half=0.032, curve=0.019,
+               upper_w=[22, 31, 35, 42, 66, 66, 42, 35, 31, 22],
+               lower_w=[22, 28, 30, 34, 38, 38, 34, 30, 28, 22],
+               upper_h=[0.0078, 0.0090, 0.0104, 0.0107, 0.0121, 0.0121, 0.0107, 0.0104, 0.0090, 0.0078],
+               upper_gum=0.0050, lower_gum=-0.0150, lower_edge=-0.0065, lower_span=0.77, tongue=-0.0105)
+mid_x = skin_front(MID_Y)
 
 
-def arch(s, depth):
-    """A point of the dental arch, s in -1..1, `depth` behind the lips."""
-    y = MID_Y + s * HALF
-    return mid_x - depth - 0.019 * s * s, y
+def mouth_inside(shape):
+    """Fill verts/faces/uvs/jaws with her teeth, gums and tongue in `shape`."""
+    for part in (verts, faces, uvs, jaws):
+        part.clear()
+
+    def arch(s, depth):
+        """A point of the dental arch, s in -1..1, `depth` behind the lips."""
+        return mid_x - depth - shape["curve"] * s * s, MID_Y + s * shape["half"]
+
+    for upper in (True, False):
+        z0 = LIP_Z + shape["upper_gum" if upper else "lower_gum"]  # at the gum
+        depth = 0.0075 if upper else 0.0118
+        weight = 0.0 if upper else 0.29
+        widths = shape["upper_w" if upper else "lower_w"]
+        span = 1.0 if upper else shape["lower_span"]  # the lower arch is narrower
+        edges = np.concatenate([[0.0], np.cumsum(widths)]) / sum(widths) * 2.0 - 1.0
+        for t in range(10):
+            s0, s1 = edges[t] + 0.0008, edges[t + 1] - 0.0008
+            z1 = z0 - shape["upper_h"][t] if upper else LIP_Z + shape["lower_edge"]  # the biting edge
+
+            def point(u, v, s0=s0, s1=s1, z0=z0, z1=z1, depth=depth, upper=upper, span=span):
+                s = (s0 + (s1 - s0) * v) * span
+                bulge = 0.0010 * math.sin(math.pi * v) * (0.4 + 0.6 * u)
+                x, y = arch(s, depth - bulge)
+                z = z0 + (z1 - z0) * u
+                # rounded where the edge meets the sides
+                side = abs(v - 0.5) * 2.0
+                z -= (z1 - z0) * 0.10 * u ** 3 * side ** 3
+                return Vector((x, y, z))
+
+            def tooth_uv(u, v, t=t, upper=upper):
+                if teeth_uv is None:
+                    return uv_tooth
+                u0, v0, du, dv = teeth_uv
+                across = (t + 0.04 + 0.92 * v) / 10.0
+                down = u * 0.96
+                row = (1.0 - 0.5 * down) if upper else (0.5 - 0.5 * down)
+                return (u0 + du * across, v0 + dv * row)
+
+            grid(5, 4, point, tooth_uv, weight, flip=upper)
+        # gum behind and above (below) the row; it starts behind the teeth, so no
+        # slit shows from above or below
+        grid(2, 13, lambda u, v, z0=z0, depth=depth, upper=upper, span=span: Vector(
+            (*arch((-1.0 + 2.0 * v) * span, depth + 0.0006 + 0.002 * u),
+             z0 + (-0.0018 + 0.0048 * u if upper else 0.0018 - 0.0048 * u))),
+             uv_gum, weight, flip=not upper)
+
+    def tongue(u, v):
+        s = (v - 0.5) * 2.0
+        x = mid_x - 0.0115 - 0.018 * u
+        y = MID_Y + s * 0.0135 * (0.55 + 0.45 * math.sin(math.pi * min(1.0, u + 0.35) * 0.5))
+        z = LIP_Z + shape["tongue"] + 0.0030 * (1.0 - s * s) * math.sin(math.pi * min(1.0, u + 0.25))
+        return Vector((x, y, z))
+
+    grid(6, 7, tongue, uv_tongue, 0.27)
 
 
-# widths and heights as the smiling picture shows them from the front (its
-# pixels), from her right premolar to her left (upper, lower)
-UPPER_W = [22, 31, 35, 42, 66, 66, 42, 35, 31, 22]
-LOWER_W = [22, 28, 30, 34, 38, 38, 34, 30, 28, 22]
-UPPER_H = [0.0078, 0.0090, 0.0104, 0.0107, 0.0121, 0.0121, 0.0107, 0.0104, 0.0090, 0.0078]
-for upper in (True, False):
-    z0 = LIP_Z + 0.0050 if upper else LIP_Z - 0.0150  # at the gum
-    depth = 0.0075 if upper else 0.0118
-    weight = 0.0 if upper else 0.29
-    widths = UPPER_W if upper else LOWER_W
-    span = 1.0 if upper else 0.77  # the lower arch is narrower
-    edges = np.concatenate([[0.0], np.cumsum(widths)]) / sum(widths) * 2.0 - 1.0
-    for t in range(10):
-        s0, s1 = edges[t] + 0.0008, edges[t + 1] - 0.0008
-        z1 = z0 - UPPER_H[t] if upper else LIP_Z - 0.0065  # the biting edge
-
-        def point(u, v, s0=s0, s1=s1, z0=z0, z1=z1, depth=depth, upper=upper, span=span):
-            s = (s0 + (s1 - s0) * v) * span
-            bulge = 0.0010 * math.sin(math.pi * v) * (0.4 + 0.6 * u)
-            x, y = arch(s, depth - bulge)
-            z = z0 + (z1 - z0) * u
-            # rounded where the edge meets the sides
-            side = abs(v - 0.5) * 2.0
-            z -= (z1 - z0) * 0.10 * u ** 3 * side ** 3
-            return Vector((x, y, z))
-
-        def tooth_uv(u, v, t=t, upper=upper):
-            if teeth_uv is None:
-                return uv_tooth
-            u0, v0, du, dv = teeth_uv
-            across = (t + 0.04 + 0.92 * v) / 10.0
-            down = u * 0.96
-            row = (1.0 - 0.5 * down) if upper else (0.5 - 0.5 * down)
-            return (u0 + du * across, v0 + dv * row)
-
-        grid(5, 4, point, tooth_uv, weight, flip=upper)
-    # gum behind and above (below) the row
-    grid(2, 13, lambda u, v, z0=z0, depth=depth, upper=upper, span=span: Vector(
-        (*arch((-1.0 + 2.0 * v) * span, depth + 0.0006 + 0.002 * u), z0 + (-0.0018 + 0.0048 * u if upper else 0.0018 - 0.0048 * u))),
-         uv_gum, weight, flip=not upper)
-
-
-def tongue(u, v):
-    s = (v - 0.5) * 2.0
-    x = mid_x - 0.0115 - 0.018 * u
-    y = MID_Y + s * 0.0135 * (0.55 + 0.45 * math.sin(math.pi * min(1.0, u + 0.35) * 0.5))
-    z = LIP_Z - 0.0105 + 0.0030 * (1.0 - s * s) * math.sin(math.pi * min(1.0, u + 0.25))
-    return Vector((x, y, z))
-
-
-grid(6, 7, tongue, uv_tongue, 0.27)
+mouth_inside(SMILING)
+smiling = [v.copy() for v in verts]
+mouth_inside(TALK)
 
 mesh = bpy.data.meshes.new("mouth_parts")
 mesh.from_pydata(verts, [], faces)
 mesh.update()
+# her smile takes the inside of the mouth to its smiling shape (glb_mesh.vert)
+for k, name in enumerate(("_SMX", "_SMY", "_SMZ")):
+    attr = mesh.attributes.new(name, "FLOAT", "POINT")
+    attr.data.foreach_set("value", [big[k] - small[k] for big, small in zip(smiling, verts)])
 layer = mesh.uv_layers.new(name=body.data.uv_layers.active.name)
 for poly in mesh.polygons:
     for li in poly.loop_indices:

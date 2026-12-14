@@ -242,8 +242,7 @@ def pouch(src,dx,dy,w):
         if '_PART' in V: V['_PART'][j]=np.array([0.0])
         V['NORMAL'][j]=np.array([1.,0,0]); V.get('TANGENT',{j:0}).__setitem__(j,np.array([0,0,-1.,1])); JW.append(w if w is not None else JW[i]); out.append(j)
     return out
-# the roof and floor rise steeply, clear of the gums behind the lips
-rows=[pouch(U,-0.0015,0,0.0), pouch(U,-0.022,0.017,0.0), pouch(L,-0.022,-0.016,0.25), pouch(L,-0.0015,0,None)]
+rows=[pouch(U,-0.0015,0,0.0), pouch(U,-0.022,0.009,0.0), pouch(L,-0.022,-0.009,0.25), pouch(L,-0.0015,0,None)]
 first_pouch=len(tris)
 def zipper(a,b):
     i=j=0
