@@ -650,12 +650,14 @@ void MicroSvoPass::setGlbMeshes(const std::vector<GlbUpload>& meshes)
             if (g.world >= size_t(kMicroMaxWorlds) || g.verts.empty() ||
                 g.indices.empty())
                 continue;
-            face[g.world * 6 + 0] = glm::vec4(0.f, 0.f, 0.f, 1.f);
-            face[g.world * 6 + 1] = g.faceJaw;
-            face[g.world * 6 + 2] = g.faceEyeL;
-            face[g.world * 6 + 3] = g.faceEyeR;
-            face[g.world * 6 + 4] = glm::vec4(0.f);
-            face[g.world * 6 + 5] = g.faceHead;
+            face[g.world * kFaceRows + 0] = glm::vec4(0.f, 0.f, 0.f, 1.f);
+            face[g.world * kFaceRows + 1] = g.faceJaw;
+            face[g.world * kFaceRows + 2] = g.faceEyeL;
+            face[g.world * kFaceRows + 3] = g.faceEyeR;
+            face[g.world * kFaceRows + 4] = glm::vec4(0.f);
+            face[g.world * kFaceRows + 5] = g.faceHead;
+            face[g.world * kFaceRows + 6] = glm::vec4(0.f); // x = the smile
+            face[g.world * kFaceRows + 7] = glm::vec4(0.f);
         }
         vmaFlushAllocation(m_ctx->allocator(), m_faceTable.alloc, 0, VK_WHOLE_SIZE);
     }
@@ -668,12 +670,21 @@ void MicroSvoPass::setGlbVariant(size_t world, bool alt)
             g.alt = alt && g.altCount > 0;
 }
 
+void MicroSvoPass::setFaceSmile(size_t world, float smile)
+{
+    if (!m_faceTable.mapped || world >= size_t(kMicroMaxWorlds))
+        return;
+    auto* face = static_cast<glm::vec4*>(m_faceTable.mapped);
+    face[world * kFaceRows + 6].x = smile;
+    vmaFlushAllocation(m_ctx->allocator(), m_faceTable.alloc, 0, VK_WHOLE_SIZE);
+}
+
 void MicroSvoPass::setFaceAnim(size_t world, glm::vec4 anim)
 {
     if (!m_faceTable.mapped || world >= size_t(kMicroMaxWorlds))
         return;
     auto* face = static_cast<glm::vec4*>(m_faceTable.mapped);
-    face[world * 6 + 0] = anim;
+    face[world * kFaceRows + 0] = anim;
     // Whole-table flush: partial ranges need nonCoherentAtomSize alignment
     // the caller's offset does not guarantee (the world table flushes whole
     // for the same reason; 24 KB is nothing per frame).
@@ -685,7 +696,7 @@ void MicroSvoPass::setFaceWind(size_t world, glm::vec4 wind)
     if (!m_faceTable.mapped || world >= size_t(kMicroMaxWorlds))
         return;
     auto* face = static_cast<glm::vec4*>(m_faceTable.mapped);
-    face[world * 6 + 4] = wind;
+    face[world * kFaceRows + 4] = wind;
     vmaFlushAllocation(m_ctx->allocator(), m_faceTable.alloc, 0, VK_WHOLE_SIZE);
 }
 
@@ -1060,7 +1071,7 @@ bool MicroSvoPass::init(const Context& ctx)
             const VkVertexInputBindingDescription binding {
                 0, sizeof(voxel::GlbGpuVertex), VK_VERTEX_INPUT_RATE_VERTEX
             };
-            const VkVertexInputAttributeDescription attrs[8] = {
+            const VkVertexInputAttributeDescription attrs[9] = {
                 { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(voxel::GlbGpuVertex, pos) },
                 { 1, 0, VK_FORMAT_R8G8B8A8_SNORM, offsetof(voxel::GlbGpuVertex, normal) },
                 { 2, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(voxel::GlbGpuVertex, color) },
@@ -1069,11 +1080,12 @@ bool MicroSvoPass::init(const Context& ctx)
                 { 5, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(voxel::GlbGpuVertex, uv) },
                 { 6, 0, VK_FORMAT_R8G8B8A8_SNORM, offsetof(voxel::GlbGpuVertex, tangent) },
                 { 7, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(voxel::GlbGpuVertex, face) },
+                { 8, 0, VK_FORMAT_R8G8B8A8_SNORM, offsetof(voxel::GlbGpuVertex, smile) },
             };
             VkPipelineVertexInputStateCreateInfo gvi = vi;
             gvi.vertexBindingDescriptionCount = 1;
             gvi.pVertexBindingDescriptions = &binding;
-            gvi.vertexAttributeDescriptionCount = 8;
+            gvi.vertexAttributeDescriptionCount = 9;
             gvi.pVertexAttributeDescriptions = attrs;
             VkPipelineShaderStageCreateInfo gstages[2] = { stages[0], stages[1] };
             gstages[0].module = gvs;
@@ -1157,12 +1169,12 @@ bool MicroSvoPass::init(const Context& ctx)
                                nullptr };
     vkUpdateDescriptorSets(dev, 1, &wwt, 0, nullptr);
     // face table: 4 vec4 per world (anim, jaw anchor, eye anchors)
-    m_faceTable = makeBuffer(ctx, sizeof(glm::vec4) * 6 * kMicroMaxWorlds,
+    m_faceTable = makeBuffer(ctx, sizeof(glm::vec4) * kFaceRows * kMicroMaxWorlds,
                              VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                              VMA_MEMORY_USAGE_AUTO_PREFER_HOST, true);
     if (!m_faceTable.buf || !m_faceTable.mapped)
         return false;
-    memset(m_faceTable.mapped, 0, sizeof(glm::vec4) * 6 * kMicroMaxWorlds);
+    memset(m_faceTable.mapped, 0, sizeof(glm::vec4) * kFaceRows * kMicroMaxWorlds);
     VkDescriptorBufferInfo ftInfo { m_faceTable.buf, 0, VK_WHOLE_SIZE };
     VkWriteDescriptorSet wft { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 15, 0,
                                1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &ftInfo,

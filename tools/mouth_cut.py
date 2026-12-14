@@ -183,6 +183,19 @@ for t in tris:
                 t[r]=lower[i]
             else: upper.add(i)
 lowset=set(lower.values())
+# her smile parts the lips: _SMW (tools/blender_sophia_mouth.py) is how much a
+# vertex is lip; its side of the cut says which way it goes. The two edges lie on
+# the same line, so only here can they be told apart.
+RISE,DROP=0.52,-1.0
+if '_SMW' in V:
+    for i in range(len(V['_SMW'])):
+        if i in lowset: side=DROP
+        elif i in upper: side=RISE
+        else:
+            h=F(pos(i))
+            if ZA<pos(i)[2]<ZB: side=RISE if h>0 else DROP
+            else: side=min(max(h/0.0012,DROP),RISE)
+        V['_SMW'][i]=V['_SMW'][i]*side
 # 4. jaw weight per vertex (0 above the line, fades toward the corners, cheeks and neck)
 def ss(a,b,x):
     t=min(max((x-a)/(b-a),0.0),1.0); return t*t*(3-2*t)
@@ -200,7 +213,7 @@ JW=[jaww(i) for i in range(len(V['POSITION']))]
 V.pop('_JAW_in',None)
 
 # 5. mouth interior: a dark pouch hung between the two lip edges
-small=tex[::16,::16].astype(float); want=np.array([48,14,14.])
+small=tex[::16,::16].astype(float); want=np.array([26,8,8.])
 flat=np.full(small.shape[:2],1e9)
 for y in range(1,small.shape[0]-1):
     for x in range(1,small.shape[1]-1):
@@ -229,7 +242,8 @@ def pouch(src,dx,dy,w):
         if '_PART' in V: V['_PART'][j]=np.array([0.0])
         V['NORMAL'][j]=np.array([1.,0,0]); V.get('TANGENT',{j:0}).__setitem__(j,np.array([0,0,-1.,1])); JW.append(w if w is not None else JW[i]); out.append(j)
     return out
-rows=[pouch(U,-0.0015,0,0.0), pouch(U,-0.022,0.009,0.0), pouch(L,-0.022,-0.009,0.25), pouch(L,-0.0015,0,None)]
+# the roof and floor rise steeply, clear of the gums behind the lips
+rows=[pouch(U,-0.0015,0,0.0), pouch(U,-0.022,0.017,0.0), pouch(L,-0.022,-0.016,0.25), pouch(L,-0.0015,0,None)]
 first_pouch=len(tris)
 def zipper(a,b):
     i=j=0

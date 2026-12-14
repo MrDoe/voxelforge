@@ -55,6 +55,8 @@ struct GlbModel {
         float skin = 0.f; // _SKIN: how much of the vertex is skin (shaded as skin)
         float eye = 0.f;  // _EYE: 1 on an eyeball, which turns as a whole
         float hair = 0.f; // _HAIR: above 0 on a grown strand (a flat ribbon), how open it lies
+        glm::vec3 smile { 0.f }; // _SMX/_SMY/_SMZ: where it moves at a full smile (m)
+        float lip = 0.f;         // _SMW: how much it is lip, + upper / - lower (parted at a smile)
     };
     std::vector<Vertex> verts;
     std::vector<uint32_t> indices; // triangles, counter-clockwise from outside
@@ -86,8 +88,10 @@ struct GlbGpuVertex {
     glm::vec2 uv {};               // TEXCOORD_0, into the material textures
     std::array<int8_t, 4> tangent {}; // snorm xyz + handedness sign in w (zero = none)
     std::array<uint8_t, 4> face {};   // x = jaw weight (_JAW), y = skin (_SKIN), z = eyeball (_EYE)
+    std::array<int8_t, 4> smile {};   // the offset at a full smile, snorm * kGlbSmileReach
 };
-static_assert(sizeof(GlbGpuVertex) == 44);
+static_assert(sizeof(GlbGpuVertex) == 48);
+constexpr float kGlbSmileReach = 0.016f; // m; glb_mesh.vert's kSmileReach
 
 // The first material texture of the model (one texture pair per drawn world
 // is all the GLB pass binds; a model with several textured materials draws

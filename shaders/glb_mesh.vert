@@ -40,6 +40,8 @@ layout(location = 4) in vec4 aWeight; // the file's own skinning weights
 layout(location = 5) in vec2 aUV;     // TEXCOORD_0, into the material textures
 layout(location = 6) in vec4 aTangent; // xyz tangent, w = handedness sign
 layout(location = 7) in vec4 aFace;    // x = the file's jaw weight (_JAW)
+layout(location = 8) in vec4 aSmile;   // xyz = the offset at a full smile / kSmileReach
+const float kSmileReach = 0.016;       // m (voxel::kGlbSmileReach)
 
 layout(location = 0) out vec3 vWorld;
 layout(location = 1) out vec3 vNormal;
@@ -65,28 +67,36 @@ void main()
     // NOTE: the skinning branch below recomputes p from the rest position,
     // so the deformation must happen HERE, on the value fed to microRebone.
     {
-        const vec4 f0 = uFace[w * 6 + 0];
-        const vec3 jawC = uFace[w * 6 + 1].xyz;
-        const float jawR = uFace[w * 6 + 1].w;
-        const vec3 eyeL = uFace[w * 6 + 2].xyz;
-        const float eyeLR = abs(uFace[w * 6 + 2].w);
-        const vec3 eyeR = uFace[w * 6 + 3].xyz;
-        const float eyeRR = abs(uFace[w * 6 + 3].w);
+        const vec4 f0 = uFace[w * 8 + 0];
+        const vec3 jawC = uFace[w * 8 + 1].xyz;
+        const float jawR = uFace[w * 8 + 1].w;
+        const vec3 eyeL = uFace[w * 8 + 2].xyz;
+        const float eyeLR = abs(uFace[w * 8 + 2].w);
+        const vec3 eyeR = uFace[w * 8 + 3].xyz;
+        const float eyeRR = abs(uFace[w * 8 + 3].w);
         // A negative radius: eyeballs of their own behind cut lids. The ball
         // turns as a whole and the skin round it hardly follows the gaze.
-        const bool balls = uFace[w * 6 + 2].w < 0.0;
-        const vec4 windV = uFace[w * 6 + 4];
-        const vec4 headV = uFace[w * 6 + 5];
+        const bool balls = uFace[w * 8 + 2].w < 0.0;
+        const vec4 windV = uFace[w * 8 + 4];
+        const vec4 headV = uFace[w * 8 + 5];
+        // her smile, before the jaw opens: it moves lips, cheeks and lids
+        const float smile = uFace[w * 8 + 6].x;
+        if (smile > 1e-4) {
+            restPos += aSmile.xyz * (kSmileReach * smile);
+            // the lips part: the upper one rises, the lower one drops
+            restPos.y += aSmile.w * 0.0115 * smile;
+        }
+        const float jawOpen = f0.x + 0.07 * smile;
         if (eyeLR > 0.0 && eyeRR > 0.0) {
             const vec3 lat = normalize(eyeR - eyeL);
             // A negative radius: the file paints the lower jaw itself
             // (a cut mouth), else the falloff about the joint guesses it.
-            if (jawR != 0.0 && abs(f0.x) > 1e-4) {
+            if (jawR != 0.0 && abs(jawOpen) > 1e-4) {
                 const float wt =
                     jawR < 0.0 ? aFace.x
                                : 1.0 - smoothstep(jawR * 0.35, jawR, length(restPos - jawC));
                 if (wt > 0.0)
-                    restPos = mix(restPos, jawC + rotAxis(lat, f0.x) * (restPos - jawC), wt);
+                    restPos = mix(restPos, jawC + rotAxis(lat, jawOpen) * (restPos - jawC), wt);
             }
             if (abs(f0.y) > 1e-4 || abs(f0.z) > 1e-4 || f0.w < 0.999) {
                 const float follow = balls ? 0.15 : 1.0;

@@ -200,6 +200,14 @@ bool loadGlb(const std::string& path, GlbModel& out, std::string& err)
                 if (prim.attributes[a].name && std::strcmp(prim.attributes[a].name, "_EYE") == 0)
                     eyeAcc = prim.attributes[a].data;
             out.hasEyeballs = out.hasEyeballs || eyeAcc != nullptr;
+            const cgltf_accessor* smileAcc[4] = { nullptr, nullptr, nullptr, nullptr };
+            for (cgltf_size a = 0; a < prim.attributes_count; ++a) {
+                const char* name = prim.attributes[a].name;
+                static const char* const smileNames[4] = { "_SMX", "_SMY", "_SMZ", "_SMW" };
+                for (int k = 0; k < 4 && name; ++k)
+                    if (std::strcmp(name, smileNames[k]) == 0)
+                        smileAcc[k] = prim.attributes[a].data;
+            }
             out.jawPainted = out.jawPainted || jawAcc != nullptr;
             const cgltf_accessor* joints = attribute(prim, cgltf_attribute_type_joints);
             const cgltf_accessor* weights = attribute(prim, cgltf_attribute_type_weights);
@@ -262,6 +270,20 @@ bool loadGlb(const std::string& path, GlbModel& out, std::string& err)
                     float e = 0.f;
                     cgltf_accessor_read_float(eyeAcc, v, &e, 1);
                     vert.eye = e > 0.5f ? 1.f : 0.f;
+                }
+                if (smileAcc[0] && smileAcc[1] && smileAcc[2]) {
+                    // Blender's frame (z up) as the exporter turns positions,
+                    // then the node's own transform
+                    float sx = 0.f, sy = 0.f, sz = 0.f;
+                    cgltf_accessor_read_float(smileAcc[0], v, &sx, 1);
+                    cgltf_accessor_read_float(smileAcc[1], v, &sy, 1);
+                    cgltf_accessor_read_float(smileAcc[2], v, &sz, 1);
+                    vert.smile = linear * glm::vec3(sx, sz, -sy);
+                }
+                if (smileAcc[3]) {
+                    float w = 0.f;
+                    cgltf_accessor_read_float(smileAcc[3], v, &w, 1);
+                    vert.lip = std::clamp(w, -1.f, 1.f);
                 }
                 if (hairAcc) {
                     float h = 0.f;
@@ -580,6 +602,7 @@ void turn(GlbModel& m, glm::vec3 forward)
         v.pos = apply(v.pos);
         v.nrm = apply(v.nrm);
         v.tangent = glm::vec4(apply(glm::vec3(v.tangent)), v.tangent.w);
+        v.smile = apply(v.smile);
     }
     for (auto& j : m.joints)
         j.pos = apply(j.pos);
@@ -837,7 +860,10 @@ bool makeGlbActor(GlbModel model, float scale, GlbActor& out, std::string& err,
     const glm::vec3 corner = origin ? *origin : lo;
     out.origin = corner;
     for (auto& v : model.verts)
+    {
         v.pos = (v.pos - corner) * scale;
+        v.smile *= scale;
+    }
     for (auto& j : model.joints)
         j.pos = (j.pos - corner) * scale;
     model.lo = (lo - corner) * scale;
@@ -1065,6 +1091,8 @@ std::vector<GlbGpuVertex> glbGpuVertices(const GlbActor& actor, glm::vec3 offset
         if (weathered > 0.f && v.hair <= 0.f)
             weatherGlbVertex(cf, rf, v.pos.y, v.nrm, weathered);
         // never fully closed: a seam between two parts must not turn black
+        g.smile = { snorm(v.smile.x / kGlbSmileReach), snorm(v.smile.y / kGlbSmileReach),
+                    snorm(v.smile.z / kGlbSmileReach), snorm(v.lip) };
         g.normal = { snorm(v.nrm.x), snorm(v.nrm.y), snorm(v.nrm.z),
                      snorm(glm::mix(0.55f, 1.f, v.ao)) };
         g.color = unorm(std::sqrt(std::max(cf.r, 0.f))) |

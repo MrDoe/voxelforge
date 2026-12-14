@@ -248,6 +248,46 @@ void App::sophiaFace(vf::voxel::MicroBehaviour& b, float dt)
     m_microSvoPass.setGlbVariant(size_t(m_sophiaMicro), dry);
     if (size_t(m_sophiaMicro) < m_furIndexOfMicro.size() && m_furIndexOfMicro[size_t(m_sophiaMicro)] >= 0)
         m_furPass.setWorldHidden(size_t(m_furIndexOfMicro[size_t(m_sophiaMicro)]), !dry);
+    // SMILING. She smiles while what she has just said is cheerful, and, once
+    // she is fond of him, now and then for a moment when he is close and she
+    // looks at him.
+    if (m_game.active && m_game.chatLog.size() != m_sophiaChatSeen) {
+        static const char* const cheer[] = {
+            "haha", "glad", "happy", "love", "thank", "great", "wonderful", "lovely", "nice",
+            "fun", "laugh", "smile", "beautiful", "perfect", "sweet", "delight", "yay", ":)",
+            "good to", "well done", "brilliant", "amazing", "hehe", "of course!" };
+        for (size_t i = m_sophiaChatSeen; i < m_game.chatLog.size(); ++i) {
+            const auto& [who, text] = m_game.chatLog[i];
+            if (who != "Sophia")
+                continue;
+            std::string low = text;
+            for (char& c : low)
+                c = char(std::tolower(static_cast<unsigned char>(c)));
+            for (const char* w : cheer)
+                if (low.find(w) != std::string::npos) {
+                    m_sophiaSmileFor = std::max(m_sophiaSmileFor, 2.5f + float(text.size()) / 14.f);
+                    break;
+                }
+        }
+        m_sophiaChatSeen = m_game.chatLog.size();
+    }
+    m_sophiaSmileFor = std::max(0.f, m_sophiaSmileFor - dt);
+    m_sophiaGlance = std::max(0.f, m_sophiaGlance - dt);
+    m_sophiaGlanceIn -= dt;
+    const bool fond = m_game.active && (m_game.state.has("love:warm") || m_game.state.has("love:close") ||
+                                        m_game.state.has("love:inlove"));
+    if (fond && m_sophiaGlanceIn <= 0.f && glm::length(toCam) < 3.5f && std::fabs(m_gazeYaw) < 0.25f) {
+        m_sophiaGlance = 1.8f + 1.6f * nextRand();
+        m_sophiaGlanceIn = (m_game.state.has("love:inlove") ? 9.f : 18.f) + 14.f * nextRand();
+    }
+    float smileWant = m_sophiaSmileFor > 0.f ? 1.f : (m_sophiaGlance > 0.f ? 0.45f : 0.f);
+    static const char* const smileHook = getenv("VF_TEST_SOPHIA_SMILE");
+    if (smileHook)
+        smileWant = std::clamp(float(std::atof(smileHook)), 0.f, 1.f);
+    m_sophiaSmile += (smileWant - m_sophiaSmile) * std::min(1.f, dt * (smileWant > m_sophiaSmile ? 5.f : 2.5f));
+    if (smileHook)
+        m_sophiaSmile = smileWant;
+    m_microSvoPass.setFaceSmile(size_t(m_sophiaMicro), m_sophiaSmile);
     m_microSvoPass.setFaceAnim(size_t(m_sophiaMicro),
                                glm::vec4(m_jawAngle, m_gazeYaw, m_gazePitch, lid));
     // Hair wind: scenery wind direction into rest space (her behaviour

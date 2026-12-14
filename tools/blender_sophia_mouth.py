@@ -133,6 +133,93 @@ for (name, rgb), (gx, gy) in zip(colours.items(), free):
     pix[gy * CELL: (gy + 2) * CELL, gx * CELL: (gx + 2) * CELL, :3] = np.array(rgb) / 255.0
     uvs_of[name] = ((gx + 1) * CELL / W, (gy + 1) * CELL / H)
     print("patch", name, "at cell", gx, gy)
+
+# --- her teeth as the smiling picture shows them: a strip of the atlas, the
+# upper row above, the lower below (kept as micro/sophia_teeth.png, so a build
+# without the picture keeps them)
+TEETH_W, TEETH_H = 768, 256
+# where each upper tooth lies in that picture (1152 x 864), from her right
+TOOTH_X = [380, 395, 430, 465, 507, 574, 640, 682, 717, 745, 772]
+TOOTH_EDGE = [432, 440, 447, 451, 461, 461, 449, 447, 440, 435]
+TOOTH_GUM = [388, 386, 384, 389, 386, 386, 389, 384, 386, 388]
+# and each lower one: its sides, its biting edge and where the lip hides it
+LOW_X = [423, 445, 473, 503, 537, 575, 613, 647, 677, 705, 727]
+LOW_TOP = [432, 445, 458, 468, 472, 471, 472, 468, 456, 442]
+LOW_BOTTOM = [446, 464, 478, 488, 494, 495, 493, 486, 474, 458]
+
+
+def teeth_strip():
+    path = os.path.join(os.path.dirname(bpy.data.filepath), "sophia_teeth.png")
+    photo = os.environ.get("VF_SMILE_PHOTO")
+    if photo:
+        img = bpy.data.images.load(os.path.abspath(photo))
+        w, h = img.size
+        px = np.empty(w * h * 4, np.float32)
+        img.pixels.foreach_get(px)
+        bpy.data.images.remove(img)
+        px = px.reshape(h, w, 4)[::-1, :, :3]  # rows from the top
+
+        def at(x, y):
+            x = np.clip(x, 0, w - 1.001)
+            y = np.clip(y, 0, h - 1.001)
+            i, j = y.astype(int), x.astype(int)
+            di, dj = (y - i)[..., None], (x - j)[..., None]
+            return ((px[i, j] * (1 - dj) + px[i, j + 1] * dj) * (1 - di)
+                    + (px[i + 1, j] * (1 - dj) + px[i + 1, j + 1] * dj) * di)
+
+        strip = np.zeros((TEETH_H, TEETH_W, 3), np.float32)  # rows from the top
+        half = TEETH_H // 2
+        col = (np.arange(TEETH_W) + 0.5) / TEETH_W * 10.0  # which tooth, and where in it
+        t = np.minimum(col.astype(int), 9)
+        f = col - t
+        x = np.array(TOOTH_X, float)[t] * (1 - f) + np.array(TOOTH_X, float)[t + 1] * f
+        gum, edge = np.array(TOOTH_GUM, float)[t], np.array(TOOTH_EDGE, float)[t]
+        down = (np.arange(half) + 0.5) / half
+        y = gum[None, :] + down[:, None] * (edge - gum)[None, :] * 1.04
+        strip[:half] = at(x[None, :] * np.ones((half, 1)), y)
+        xl = np.array(LOW_X, float)[t] * (1 - f) + np.array(LOW_X, float)[t + 1] * f
+        top, foot = np.array(LOW_TOP, float)[t], np.array(LOW_BOTTOM, float)[t]
+        # the lower row's first line is its gum: below the lip in the picture
+        yl = foot[None, :] + down[:, None] * (top - foot)[None, :]
+        strip[half:] = at(xl[None, :] * np.ones((half, 1)), yl)
+        # the joints between the lower teeth: too fine to survive otherwise
+        strip[half:] *= (1.0 - 0.45 * np.clip(1.0 - np.minimum(f, 1.0 - f) / 0.10, 0.0, 1.0))[None, :, None]
+        out = bpy.data.images.new("teeth", TEETH_W, TEETH_H, alpha=True)
+        out.pixels.foreach_set(np.dstack([strip[::-1], np.ones((TEETH_H, TEETH_W))]).astype(np.float32).ravel())
+        out.filepath_raw, out.file_format = path, "PNG"
+        out.save()
+        bpy.data.images.remove(out)
+        print("teeth: painted from", os.path.basename(photo))
+        return strip
+    if os.path.exists(path):
+        img = bpy.data.images.load(path)
+        px = np.empty(TEETH_W * TEETH_H * 4, np.float32)
+        img.pixels.foreach_get(px)
+        bpy.data.images.remove(img)
+        return px.reshape(TEETH_H, TEETH_W, 4)[::-1, :, :3]
+    return None
+
+
+teeth_img = teeth_strip()
+teeth_uv = None
+if teeth_img is not None:
+    # the biggest copy of the strip that finds a free place in the atlas
+    for scale in (1, 2, 3, 4):
+        tw, th = TEETH_W // scale, TEETH_H // scale
+        cw, ch = -(-tw // CELL), -(-th // CELL)
+        spot = next(((gx, gy) for gy in range(grid_h - ch + 1) for gx in range(grid_w - cw + 1)
+                     if not used[gy: gy + ch, gx: gx + cw].any()), None)
+        if spot:
+            break
+    assert spot, "no free room in the atlas for her teeth"
+    gx, gy = spot
+    used[gy: gy + ch, gx: gx + cw] = True
+    small = teeth_img.reshape(th, scale, tw, scale, 3).mean(axis=(1, 3))
+    # the atlas's rows run upwards: the strip's top row goes highest
+    pix[gy * CELL: gy * CELL + th, gx * CELL: gx * CELL + tw, :3] = small[::-1]
+    pad = 0.5  # texels kept off the strip's border
+    teeth_uv = ((gx * CELL + pad) / W, (gy * CELL + pad) / H, (tw - 2 * pad) / W, (th - 2 * pad) / H)
+    print("teeth: strip at cell", gx, gy, "at 1 /", scale)
 if DRY:
     nmap = max((i for i in bpy.data.images if i.size[0] >= 1024 and "Normal" in i.name),
                key=lambda i: i.size[0], default=None)
@@ -264,6 +351,7 @@ verts, faces, uvs, jaws = [], [], [], []
 
 
 def grid(rows, cols, point, uv, weight, flip=False):
+    """`uv`: one point for every corner, or a function of (row, column) 0..1."""
     base = len(verts)
     for r in range(rows):
         for c in range(cols):
@@ -272,12 +360,15 @@ def grid(rows, cols, point, uv, weight, flip=False):
     for r in range(rows - 1):
         for c in range(cols - 1):
             a = base + r * cols + c
+            corners = [(r, c), (r, c + 1), (r + 1, c + 1), (r + 1, c)]
             quad = [a, a + 1, a + cols + 1, a + cols]
-            faces.append(quad[::-1] if flip else quad)
-            uvs.append(uv)
+            if flip:
+                quad, corners = quad[::-1], corners[::-1]
+            faces.append(quad)
+            uvs.append([uv(i / (rows - 1), j / (cols - 1)) for i, j in corners] if callable(uv) else [uv] * 4)
 
 
-HALF = 0.021
+HALF = 0.032
 front = {k: skin_front(MID_Y + k * HALF) for k in (-1.0, -0.5, 0.0, 0.5, 1.0)}
 mid_x = front[0.0]
 
@@ -285,33 +376,48 @@ mid_x = front[0.0]
 def arch(s, depth):
     """A point of the dental arch, s in -1..1, `depth` behind the lips."""
     y = MID_Y + s * HALF
-    return mid_x - depth - 0.011 * s * s, y
+    return mid_x - depth - 0.019 * s * s, y
 
 
+# widths and heights as the smiling picture shows them from the front (its
+# pixels), from her right premolar to her left (upper, lower)
+UPPER_W = [22, 31, 35, 42, 66, 66, 42, 35, 31, 22]
+LOWER_W = [22, 28, 30, 34, 38, 38, 34, 30, 28, 22]
+UPPER_H = [0.0078, 0.0090, 0.0104, 0.0107, 0.0121, 0.0121, 0.0107, 0.0104, 0.0090, 0.0078]
 for upper in (True, False):
-    z0 = LIP_Z + 0.0016 if upper else LIP_Z - 0.0085
-    z1 = LIP_Z - 0.0042 if upper else LIP_Z - 0.0028
+    z0 = LIP_Z + 0.0050 if upper else LIP_Z - 0.0150  # at the gum
     depth = 0.0075 if upper else 0.0118
     weight = 0.0 if upper else 0.29
-    teeth = 10
-    span = 1.0 if upper else 0.82  # the lower arch is narrower
-    for t in range(teeth):
-        s0 = -1.0 + 2.0 * t / teeth + 0.003
-        s1 = -1.0 + 2.0 * (t + 1) / teeth - 0.003
+    widths = UPPER_W if upper else LOWER_W
+    span = 1.0 if upper else 0.77  # the lower arch is narrower
+    edges = np.concatenate([[0.0], np.cumsum(widths)]) / sum(widths) * 2.0 - 1.0
+    for t in range(10):
+        s0, s1 = edges[t] + 0.0008, edges[t + 1] - 0.0008
+        z1 = z0 - UPPER_H[t] if upper else LIP_Z - 0.0065  # the biting edge
 
         def point(u, v, s0=s0, s1=s1, z0=z0, z1=z1, depth=depth, upper=upper, span=span):
             s = (s0 + (s1 - s0) * v) * span
-            bulge = 0.0009 * math.sin(math.pi * v)
+            bulge = 0.0010 * math.sin(math.pi * v) * (0.4 + 0.6 * u)
             x, y = arch(s, depth - bulge)
             z = z0 + (z1 - z0) * u
-            edge = (u if upper else 1.0 - u)
-            z += (0.0006 if upper else -0.0006) * edge * (abs(v - 0.5) * 2.0) ** 2
+            # rounded where the edge meets the sides
+            side = abs(v - 0.5) * 2.0
+            z -= (z1 - z0) * 0.10 * u ** 3 * side ** 3
             return Vector((x, y, z))
 
-        grid(3, 4, point, uv_tooth, weight, flip=upper)
+        def tooth_uv(u, v, t=t, upper=upper):
+            if teeth_uv is None:
+                return uv_tooth
+            u0, v0, du, dv = teeth_uv
+            across = (t + 0.04 + 0.92 * v) / 10.0
+            down = u * 0.96
+            row = (1.0 - 0.5 * down) if upper else (0.5 - 0.5 * down)
+            return (u0 + du * across, v0 + dv * row)
+
+        grid(5, 4, point, tooth_uv, weight, flip=upper)
     # gum behind and above (below) the row
-    grid(2, 9, lambda u, v, z0=z0, depth=depth, upper=upper, span=span: Vector(
-        (*arch((-1.0 + 2.0 * v) * span, depth + 0.0006 + 0.002 * u), z0 + (0.0022 if upper else -0.0022) * u)),
+    grid(2, 13, lambda u, v, z0=z0, depth=depth, upper=upper, span=span: Vector(
+        (*arch((-1.0 + 2.0 * v) * span, depth + 0.0006 + 0.002 * u), z0 + (-0.0018 + 0.0048 * u if upper else 0.0018 - 0.0048 * u))),
          uv_gum, weight, flip=not upper)
 
 
@@ -319,7 +425,7 @@ def tongue(u, v):
     s = (v - 0.5) * 2.0
     x = mid_x - 0.0115 - 0.018 * u
     y = MID_Y + s * 0.0135 * (0.55 + 0.45 * math.sin(math.pi * min(1.0, u + 0.35) * 0.5))
-    z = LIP_Z - 0.0062 + 0.0030 * (1.0 - s * s) * math.sin(math.pi * min(1.0, u + 0.25))
+    z = LIP_Z - 0.0105 + 0.0030 * (1.0 - s * s) * math.sin(math.pi * min(1.0, u + 0.25))
     return Vector((x, y, z))
 
 
@@ -331,7 +437,7 @@ mesh.update()
 layer = mesh.uv_layers.new(name=body.data.uv_layers.active.name)
 for poly in mesh.polygons:
     for li in poly.loop_indices:
-        layer.data[li].uv = uvs[poly.index]
+        layer.data[li].uv = uvs[poly.index][poly.loop_indices.index(li)]
     poly.use_smooth = True
 if body.data.materials:
     mesh.materials.append(body.data.materials[0])
@@ -360,6 +466,51 @@ np.add.at(sum_, loop_vert, is_skin.astype(float))
 np.add.at(hits, loop_vert, 1.0)
 skin = list(sum_ / np.maximum(hits, 1.0))
 print("skin:", int(sum(v > 0.5 for v in skin)), "vertices of", len(skin))
+
+# --- her SMILE (glb_mesh.vert): where each vertex goes at a full smile, and in
+# _SMW how much it is lip (mouth_cut.py gives it the side: up or down)
+SMILE_W = 0.028  # half the mouth's width
+eye_z = 0.5 * (arm.data.bones["eye_l"].head_local.z + arm.data.bones["eye_r"].head_local.z)
+
+
+def smile_of(p):
+    dy, dz = p.y - MID_Y, p.z - LIP_Z
+    ady, sgn = abs(dy), (1.0 if dy >= 0 else -1.0)
+    ahead = min(max((p.x - (mid_x - 0.045)) / 0.025, 0.0), 1.0)
+    if ahead <= 0.0:
+        return (0.0, 0.0, 0.0), 0.0
+    d = Vector()
+    # the corners: up, out and back
+    wc = math.exp(-((ady - SMILE_W) / 0.012) ** 2 - (dz / 0.011) ** 2)
+    d += Vector((-0.0036, sgn * 0.0088, 0.0036)) * wc
+    # the mouth widens and the lips draw back onto the teeth
+    near = math.exp(-(dz / 0.012) ** 2)
+    d.y += dy * 0.16 * near * max(0.0, 1.0 - ady / (SMILE_W + 0.016))
+    d.x -= 0.0010 * near * math.exp(-(dy / 0.030) ** 2)
+    # the upper lip's outer edge goes up further than its inner one
+    d.z += 0.0015 * math.exp(-((dz - 0.0075) / 0.0040) ** 2 - (dy / 0.018) ** 2)
+    # the cheeks rise and come forward
+    for cy in (0.036,):
+        wk = math.exp(-((ady - cy) / 0.016) ** 2 - ((dz - 0.030) / 0.016) ** 2)
+        d += Vector((0.0024, sgn * 0.0010, 0.0030)) * wk
+    # the lower lids rise a little: the eyes narrow
+    wl = math.exp(-((ady - 0.035) / 0.012) ** 2 - ((p.z - (eye_z - 0.011)) / 0.006) ** 2)
+    d.z += 0.0016 * wl
+    # each lip moves as one piece: full weight over its own height, then fading
+    # into the skin beyond it
+    core, fade = (0.005, 0.007) if dz > 0.0 else (0.009, 0.009)
+    lip = (math.exp(-(max(0.0, abs(dz) - core) / fade) ** 2)
+           * max(0.0, 1.0 - (ady / (SMILE_W * 1.05)) ** 2))
+    return tuple(d * ahead), lip * ahead
+
+
+smiles = [smile_of(v.co) for v in body.data.vertices]
+for k, name in enumerate(("_SMX", "_SMY", "_SMZ")):
+    a = body.data.attributes.new(name, "FLOAT", "POINT")
+    a.data.foreach_set("value", [sm[0][k] for sm in smiles])
+a = body.data.attributes.new("_SMW", "FLOAT", "POINT")
+a.data.foreach_set("value", [sm[1] for sm in smiles])
+print("smile: moves", sum(1 for sm in smiles if any(abs(c) > 1e-4 for c in sm[0])), "vertices")
 
 body_count = len(body.data.vertices)
 extra = []

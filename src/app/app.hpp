@@ -389,6 +389,11 @@ private:
     std::string m_sophiaLine;
     float m_sophiaLineT = 0.f;
     float m_jawAngle = 0.f;
+    float m_sophiaSmile = 0.f;      // how far she smiles now (0..1)
+    float m_sophiaSmileFor = 0.f;   // seconds of a full smile left (something cheered her)
+    float m_sophiaGlance = 0.f;     // seconds of a fond little smile left
+    float m_sophiaGlanceIn = 12.f;  // until she may next smile at him unasked
+    size_t m_sophiaChatSeen = 0;    // chat lines already judged
     float m_gazeYaw = 0.f, m_gazePitch = 0.f; // smoothed, fed to the face SSBO
     uint32_t m_saccadeSeed = 12345;
     float m_saccadeT = 0.f;

@@ -122,6 +122,10 @@ public:
     // Per-frame face params for one GLB world: (jaw angle, gaze yaw, gaze
     // pitch, lid). Consumed by glb_mesh.vert's rest-space deformation.
     void setFaceAnim(size_t world, glm::vec4 anim);
+    // How far she smiles (0..1): blends the model's _SMX/_SMY/_SMZ offsets in.
+    void setFaceSmile(size_t world, float smile);
+    // vec4 rows per world in the face table (glb_mesh.vert)
+    static constexpr int kFaceRows = 8;
     // Per-frame hair wind for one GLB world: (rest-space displacement
     // vector at strength 1, gate) - consumed by glb_mesh.vert.
     void setFaceWind(size_t world, glm::vec4 wind);
