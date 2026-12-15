@@ -30,6 +30,15 @@ for kind in "sophia:0" "sophia_dry:1"; do
             "$T/$name.cut.glb" "$T/$name.warp.glb" tools/sophia_face/model_landmarks.json
         mv "$T/$name.warp.glb" "$T/$name.cut.glb"
     fi
+    tripo=${VF_TRIPO-tools/sophia_face/refs/tripo_plain.glb}
+    if [ "$dry" = 1 ] && [ -f "$tripo" ]; then
+        # the Tripo model of her (no bones, no mouth, but her look): its face shape
+        # and its texture onto hers (tripo_align.json places it; meshopt-decoded GLB)
+        "${VF_FIT_PYTHON:-$HOME/.venvs/sophia-fit/bin/python}" tools/sophia_face/tripo_shape.py \
+            "$T/$name.cut.glb" "$T/$name.shape.glb" "$tripo"
+        "${VF_FIT_PYTHON:-$HOME/.venvs/sophia-fit/bin/python}" tools/sophia_face/tripo_bake.py \
+            "$T/$name.shape.glb" "$T/$name.cut.glb" "$tripo" ${VF_TRIPO_MIX:---composite}
+    fi
     if [ "$dry" = 1 ] && [ -n "$photos" ]; then
         # the dry hair's strands coloured from the studio pictures (needs torch + nvdiffrast)
         "${VF_FIT_PYTHON:-$HOME/.venvs/sophia-fit/bin/python}" tools/sophia_face/hair_photo.py \

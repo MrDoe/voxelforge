@@ -269,7 +269,29 @@ class Pictures:
             out[name] = gain
             total += c * gain * w[:, None]
             weight += w
+        self.last = {name: (c * out[name], w) for name, (c, w) in seen.items()}  # per picture, for blend()
         return total / np.maximum(weight, 1e-9)[:, None], weight, out
+
+    def blend(self, shape, radius=10):
+        """The last colour() call's pictures blended on a map of `shape` (rows,
+        cols): coarse light with wide, soft weights, fine detail with the sharp
+        ones - no seam where one picture hands over to the next (their light
+        differs more than a gain can make up)."""
+        def soft(a):
+            for axis in (0, 1):
+                c = np.cumsum(np.pad(a, [(radius + 1, radius) if k == axis else (0, 0) for k in range(a.ndim)], mode="edge"), axis)
+                a = (np.take(c, range(2 * radius + 1, c.shape[axis]), axis) - np.take(c, range(0, c.shape[axis] - 2 * radius - 1), axis)) / (2 * radius + 1)
+            return a
+        lo_c, lo_w, hi_c, hi_w = 0.0, 0.0, 0.0, 0.0
+        for c, w in self.last.values():
+            c, w = c.reshape(*shape, 3), w.reshape(shape)
+            ws = soft(w)
+            low = soft(c * w[..., None]) / np.maximum(ws, 1e-6)[..., None]  # each picture's own coarse light
+            lo_c = lo_c + low * ws[..., None]
+            lo_w = lo_w + ws
+            hi_c = hi_c + (c - low) * w[..., None]
+            hi_w = hi_w + w
+        return lo_c / np.maximum(lo_w, 1e-9)[..., None] + hi_c / np.maximum(hi_w, 1e-9)[..., None]
 
 
 def shows_skin(p):

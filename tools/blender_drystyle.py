@@ -1222,6 +1222,8 @@ class DryHair:
         tree = project.tree_of(grid.reshape(-1, 3), quads)
         rgb, weight, gains = pictures.colour(pos.reshape(-1, 3), nrm.reshape(-1, 3), tree)
         rgb, weight = rgb.reshape(rows, cols, 3), weight.reshape(rows, cols)
+        if pictures.studio:  # the studio pictures' light differs: blended in two bands
+            rgb = np.where(weight[..., None] > 1e-6, pictures.blend((rows, cols), radius=30), rgb)
         have = weight > 0.004
         have &= np.abs(a) < 1.95
         tone = np.median(rgb[weight > 0.2], 0)
