@@ -1537,7 +1537,7 @@ class DryHair:
         d = Vector((-0.3, side * 0.6, -0.7) if front else (-0.7, side * 0.5, -0.3)).normalized()
         pts = [p.copy()]
         for n in range(1, 48):
-            if p.z < 0.372 + 0.085 * min(abs(p.y) / 0.11, 1.0) ** 2 + end:
+            if p.z < 0.330 + 0.085 * min(abs(p.y) / 0.11, 1.0) ** 2 + end:  # (the turn videos: down her back)
                 break
             if over and p.z < 0.430 + end * 0.3:  # the turn videos: down over her collarbone onto her chest
                 break
@@ -1702,7 +1702,7 @@ class DryHair:
                     p.y -= 0.016 * smooth(0.700, 0.620, p.z) * smooth(0.040, 0.075, -p.y)
                 w = smooth(0.715, 0.57, p.z)
                 p.y += 0.0160 * ph[2] * math.sin(p.z * ph[1] + ph[0]) * w  # (the turn videos: clearly wavy)
-                p.x += 0.0100 * ph[2] * math.sin(p.z * ph[1] * 0.8 + 2 * ph[0]) * w
+                p.x += 0.0065 * ph[2] * math.sin(p.z * ph[1] * 0.8 + 2 * ph[0]) * w  # (deeper waves curled it up behind)
                 p += frizz * (n / (POINTS - 1)) ** 2
             wide = rng.uniform(0.0007, 0.0009) if stray else rng.uniform(0.0015, 0.0025)  # (wider: drawn solid, they must close up)
             if not stray and root.z > 0.76:  # on top of her head finer, as the pictures' parting shows

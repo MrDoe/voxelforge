@@ -219,7 +219,7 @@ def main():
                         np.where(uw[:, None] > 0, 0.72 * under / np.maximum(uw, 1)[:, None], own))
         seen += int((wsum > 0).sum())
         # the turn videos: her lengths lighter, caramel towards the tips (roots dark)
-        colr = colr + (np.array([0.47, 0.35, 0.25]) - colr) * (0.28 * ts ** 1.5)[:, None]
+        colr = colr + (np.array([0.45, 0.36, 0.27]) - colr) * (0.28 * ts ** 1.5)[:, None]
         sx, sy = (k % per_row) * 2, (k // per_row) * L
         where.append(Q)
         colours.append(colr)
