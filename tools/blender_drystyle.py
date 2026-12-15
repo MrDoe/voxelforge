@@ -562,9 +562,11 @@ class DryHair:
             for _ in range(6):  # where this column crosses the neckline
                 a_ = t * self._reach(edge)
                 edge = 0.5 * edge + 0.5 * self.neckline(math.sin(a_) * self._torso_radius(a_, edge))
-            edge = min(edge, TOP - 0.02)
+            strap = edge >= TOP - 0.02  # out here the front of her shirt is a strap: cloth right up to the top
+            edge = TOP - 0.0005 if strap else edge
             column = [(TOP + (edge - TOP) * k / SKIN_ROWS, 0.0) for k in range(SKIN_ROWS + 1)]
-            column += [(edge - 0.0012, 0.0036), (edge - 0.0095, 0.0036)]  # the hem
+            bump = 0.0024 if strap else 0.0036
+            column += [(edge - 0.0012, bump), (edge - 0.0095, bump)]  # the hem
             below = edge - 0.0108
             column += [(below + (LOW - below) * k / (CLOTH_ROWS - 2), 0.0024) for k in range(CLOTH_ROWS - 1)]
             for i, (z, raised) in enumerate(column):
@@ -910,8 +912,11 @@ class DryHair:
         hem = under & ~(self._yoke_cloth(at + np.array((0.0, 0.0, 0.005)))
                         & self._yoke_cloth(at + np.array((0.0, 0.004, 0.0)))
                         & self._yoke_cloth(at - np.array((0.0, 0.004, 0.0))))
-        out = np.where(under[..., None], cloth, skin)
-        out = np.where(hem[..., None], self.cloth * 0.72, out)
+        if len(self.torso_skin) == TORSO_SKIN_ONLY:
+            out = np.where(under[..., None], cloth, skin)
+            out = np.where(hem[..., None], self.cloth * 0.72, out)
+        else:  # the pictures already show her straps and the edges of her shirt
+            out = skin
         pix[y0: y0 + side, x0: x0 + side, :3] = np.clip(out, 0, 1)
         if normal_pix is not None:
             k_ = normal_pix.shape[0] / H
@@ -1270,7 +1275,9 @@ class DryHair:
         for axis in (0, 1):
             for _ in range(2):
                 sure = sum(np.roll(sure, k, axis) for k in range(-8, 9)) / 17
-        yoke = yoke * sure[..., None] + tone * (1 - sure[..., None])
+        under = self._yoke_cloth(sheet).reshape(YMAP[0], YMAP[1], 1)  # where no picture saw her: her shirt or her skin
+        flat = np.where(under, np.asarray(self.cloth, float), tone)
+        yoke = yoke * sure[..., None] + flat * (1 - sure[..., None])
 
         out = np.zeros((rows + EAR + TORSO[0] + YMAP[0], cols, 3))
         out[rows + EAR: rows + EAR + TORSO[0]] = torso
@@ -1412,7 +1419,7 @@ class DryHair:
         for n, r in enumerate(row):
             if r <= SKINNED:
                 continue
-            if r < SKINNED + 3:  # the hem: a darker, stitched binding
+            if r < SKINNED + 3 and tor == TORSO_SKIN_ONLY:  # the hem: a darker, stitched binding
                 stitch = 1.0 + 0.35 * ((np.arange(w) // 3) % 2) * (abs(r - SKINNED - 1.5) < 0.25)
                 block[n] = self.cloth * 0.72 * stitch[:, None]
             elif tor == TORSO_SKIN_ONLY:
