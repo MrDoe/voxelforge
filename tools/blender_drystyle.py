@@ -1665,7 +1665,10 @@ class DryHair:
         waves, locks = {}, {}
         for root in roots:
             key = (round(root.x / 0.040), round(root.y / 0.034), round(root.z / 0.040))
-            ph = waves.setdefault(key, (rng.uniform(-0.9, 0.9) + root.y * 30.0, rng.uniform(55, 68), rng.uniform(0.7, 1.3)))
+            # neighbouring locks wave together (the 8779 video: broad S-waves through
+            # whole sections), the phase drifting slowly round her head
+            ph = waves.setdefault(key, (rng.uniform(-0.35, 0.35) + root.y * 12.0 + root.x * 9.0,
+                                        rng.uniform(56, 62), rng.uniform(0.85, 1.15)))
             stray = rng.random() < 0.012  # (the turn video's hair is smooth: few strays)
             front = root.x > 0.025 and abs(root.y) < 0.05 and rng.random() < 0.35  # framing her face, over the temples
             depth = rng.random()
@@ -1702,7 +1705,8 @@ class DryHair:
                     p.y -= 0.016 * smooth(0.700, 0.620, p.z) * smooth(0.040, 0.075, -p.y)
                 w = smooth(0.660, 0.520, p.z)  # (smooth by her face, waves in the lengths)
                 p.y += 0.0160 * ph[2] * math.sin(p.z * ph[1] + ph[0]) * w  # (the turn videos: clearly wavy)
-                p.x += 0.0065 * ph[2] * math.sin(p.z * ph[1] * 0.8 + 2 * ph[0]) * w  # (deeper waves curled it up behind)
+                behind_ = smooth(-0.03, -0.07, p.x)  # behind her the waves show in depth (profile)
+                p.x += (0.0065 + 0.0060 * behind_) * ph[2] * math.sin(p.z * ph[1] * 0.8 + 2 * ph[0]) * w
                 p += frizz * (n / (POINTS - 1)) ** 2
             wide = rng.uniform(0.0007, 0.0009) if stray else rng.uniform(0.0015, 0.0025)  # (wider: drawn solid, they must close up)
             if not stray and root.z > 0.76:  # on top of her head finer, as the pictures' parting shows
