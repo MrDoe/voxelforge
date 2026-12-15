@@ -1531,7 +1531,7 @@ class DryHair:
         side = 1.0 if root.y >= 0 else -1.0
         step = 0.016
         beside_at = rng.uniform(-0.050, -0.012) if root.x > -0.035 and not front else None
-        over = root.x > -0.045 and abs(root.y) > 0.030 and rng.random() < 0.18  # over her shoulder (the 8779 turn video: most of it falls behind)
+        over = root.x > -0.045 and abs(root.y) > 0.030 and rng.random() < 0.06  # over her shoulder (the 8779 turn video: nearly all of it falls behind; strands lying on the shoulder read as scribbles)
         end = rng.uniform(-0.045, 0.035)  # how much short of, or past, the V
         p = self._on_head(root, lift * 0.3)
         d = Vector((-0.3, side * 0.6, -0.7) if front else (-0.7, side * 0.5, -0.3)).normalized()
