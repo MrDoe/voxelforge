@@ -161,7 +161,7 @@ void App::drawGameHud()
             if (glm::dot(at - m_camera.pos, m_camera.forward()) < 0.2f)
                 continue; // behind the view
             const glm::vec2 px = projectScreen(at + glm::vec3(0.f, 0.18f, 0.f), m_camera,
-                                               tanHalfFov60(), screenSize);
+                                               viewTanHalfFov(), screenSize);
             if (px.x < 0.f || px.y < 0.f || px.x > screen.x || px.y > screen.y)
                 continue;
             const float r = (7.f + 2.f * std::sin(g.time * 4.0f)) * u;
@@ -1252,6 +1252,7 @@ void App::drawGameOptions()
                     if (std::find(vs.begin(), vs.end(), g.settings.ttsVoice) == vs.end())
                         g.settings.ttsVoice = p.voice;
                     vf::game::saveSettings(g.settingsFile, g.settings);
+                    gameChatPreloadTts(); // load the new provider right away
                     g.audio.play("click");
                 }
             }

@@ -388,7 +388,7 @@ void App::advancePrevCam()
     m_prevCam.right = m_camera.right();
     m_prevCam.up = m_camera.up();
     m_prevCam.fwd = m_camera.forward();
-    m_prevCam.tanHalfFov = tanHalfFov60();
+    m_prevCam.tanHalfFov = viewTanHalfFov();
     // The swapchain aspect is the projection the G-buffer was rendered with
     // (both recorders build push.a from it), so a reprojection must use the
     // same one - a stale or offscreen-derived aspect mis-scales horizontal

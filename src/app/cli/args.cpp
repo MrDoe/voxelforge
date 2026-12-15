@@ -106,12 +106,40 @@ Args parseArgs(int argc, char** argv)
             a.animWorld = true;
         } else if (s == "--anim-lights" && i + 1 < argc) {
             a.animLights = argv[++i];
+        } else if (s == "--anim-ref" && i + 1 < argc) {
+            a.animRef = argv[++i];
+        } else if (s == "--anim-ref-cam" && i + 1 < argc) {
+            a.animRefCam = argv[++i];
+        } else if (s == "--anim-ref-cams" && i + 1 < argc) {
+            a.animRefCams = argv[++i];
+        } else if (s == "--anim-ref-mode" && i + 1 < argc) {
+            a.animRefMode = argv[++i];
+        } else if (s == "--anim-ref-alpha" && i + 1 < argc) {
+            a.animRefAlpha = float(atof(argv[++i]));
+        } else if (s == "--anim-ref-wipe" && i + 1 < argc) {
+            a.animRefWipe = float(atof(argv[++i]));
+        } else if (s == "--anim-ref-mix" && i + 1 < argc) {
+            a.animRefMix = float(atof(argv[++i]));
+        } else if (s == "--anim-ref-gain" && i + 1 < argc) {
+            a.animRefGain = float(atof(argv[++i]));
+        } else if (s == "--anim-ref-scale" && i + 1 < argc) {
+            a.animRefScale = float(atof(argv[++i]));
+        } else if (s == "--anim-ref-off" && i + 2 < argc) {
+            a.animRefOffset = { float(atof(argv[i + 1])), float(atof(argv[i + 2])) };
+            a.animRefOffSet = true;
+            i += 2;
+        } else if (s == "--anim-ref-out" && i + 1 < argc) {
+            a.animRefOut = argv[++i];
         } else if ((s=="--llm-url" || s=="--ollama-url") && i+1<argc) a.llmUrl = argv[++i];
         else if ((s=="--llm-model" || s=="--ollama-model") && i+1<argc) a.llmModel = argv[++i];
         else if (s == "--scenery" && i + 1 < argc) a.scenery = argv[++i];
         else if (s == "--game") a.game = true;
         else if (s == "--new-game") a.game = a.newGame = true;
     }
+    // --anim-ref-out is a PNG capture target: it acts as --shot when no other
+    // shot was named (headless, three warm-up frames, exits after writing).
+    if (a.shot.empty() && !a.animRefOut.empty())
+        a.shot = a.animRefOut;
     if (const char* e = getenv("VF_LLM_URL")) a.llmUrl = e;
     if (const char* e = getenv("VF_LLM_MODEL")) a.llmModel = e;
     return a;

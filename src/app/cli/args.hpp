@@ -30,6 +30,20 @@ struct Args {
     float animClipTime = -1.f;   // pinned clip time (-1 = live)
     bool animWorld = false;  // open studio over the live hamlet
     std::string animLights;  // studio lamps file (default: next to the layer)
+    // Studio reference compare (--anim-ref*): a photograph to compare the
+    // target against, its fit camera preset, and how it is composed.
+    std::string animRef;        // the reference picture (png/jpg)
+    std::string animRefCam;     // fit camera preset name (front/left/right/short)
+    std::string animRefCams;    // camera fit JSON (default tools/sophia_face/fit.json)
+    std::string animRefMode;    // off | overlay | diff | wipe
+    float animRefAlpha = -1.f;  // overlay opacity (-1 = leave)
+    float animRefWipe = -1.f;   // wipe split fraction
+    float animRefMix = -1.f;    // photo projected onto the mesh (0..1)
+    float animRefGain = -1.f;   // difference gain
+    float animRefScale = -1.f;  // close-up crop scale (picture -> frame pixels)
+    glm::vec2 animRefOffset { 0.f }; // close-up crop offset in frame pixels
+    bool animRefOffSet = false;
+    std::string animRefOut;     // PNG output (implies a headless shot)
     std::string shot;    // dump one frame to PPM and exit
     std::vector<ShotSpec> shots; // --shotlist: one load, N cameras
     float camx=0,camy=0,camz=0,tx=0,ty=0,tz=0;

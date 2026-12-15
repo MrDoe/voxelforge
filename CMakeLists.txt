@@ -270,7 +270,7 @@ add_custom_target(vf_heightmap DEPENDS ${VF_HEIGHTMAP_PNG} ${VF_WORLD_LAYERS})
 add_library(vf_rhi STATIC src/rhi/context.cpp src/rhi/resources.cpp src/rhi/swapchain.cpp)
 target_link_libraries(vf_rhi PUBLIC vf_platform vf_vma spdlog::spdlog)
 
-add_library(vf_render STATIC src/render/svo_pass.cpp src/render/post_pass.cpp src/render/splat_pass.cpp
+add_library(vf_render STATIC src/render/svo_pass.cpp src/render/post_pass.cpp src/render/studio_ref_pass.cpp src/render/splat_pass.cpp
     src/render/micro_svo_pass.cpp
     src/render/fur_pass.cpp
     src/render/ssr_pass.cpp src/render/ssao_pass.cpp
@@ -289,6 +289,7 @@ file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 
 set(VF_SHADER_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/svo_raymarch.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/post.comp
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/studio_ref.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/exposure.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/oit_composite.comp
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/splat.vert
@@ -349,6 +350,7 @@ add_executable(voxelforge
     src/app/world/micro_fur.cpp src/app/world/micro_behaviours.cpp
     src/app/world/micro_studio.cpp
     src/app/world/studio_lamps.cpp
+    src/app/world/studio_reference.cpp
     src/app/world/lamps.cpp
     src/app/world/ui_settings.cpp
     src/app/textures/texture_bindings.cpp

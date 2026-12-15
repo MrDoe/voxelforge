@@ -62,10 +62,15 @@ void App::applyResolutionScale()
     if (m_game.active && forcedResolutionScale() <= 0.0f &&
         ++m_autoResFrames >= 120) {
         m_autoResFrames = 0;
-        if (m_avgMs > 19.0f && m_autoResScale > 0.55f)
+        if (m_avgMs > 19.0f && m_autoResScale > 0.55f) {
             m_autoResScale = std::max(0.55f, m_autoResScale * 0.92f);
-        else if (m_avgMs < 9.0f && m_autoResScale < 1.0f)
+            spdlog::info("game: auto resolution down to {:.3f} (frame avg {:.2f} ms)",
+                         m_autoResScale, m_avgMs);
+        } else if (m_avgMs < 9.0f && m_autoResScale < 1.0f) {
             m_autoResScale = std::min(1.0f, m_autoResScale * 1.03f);
+            spdlog::info("game: auto resolution up to {:.3f} (frame avg {:.2f} ms)",
+                         m_autoResScale, m_avgMs);
+        }
     }
     const VkExtent2D want = offscreenExtent();
     const VkExtent2D have { m_offscreen.extent.width, m_offscreen.extent.height };
@@ -226,6 +231,8 @@ bool App::createOffscreen(uint32_t w, uint32_t h)
     // OIT targets + their descriptors are bound by ensureOitTargets() only
     // when 3DGS is actually used (or on resize of an active 3DGS session).
     m_postPass.updateDescriptors(m_hdr.view, m_gpos.view, m_offscreen.view);
+    if (m_studioRefPass.valid())
+        m_studioRefPass.setOutputImage(m_offscreen.view);
     // The meter holds a view of m_hdr, so it must be rebound whenever that
     // image is recreated — otherwise it keeps metering a freed image.
     if (m_expoPass.exposureBuffer())
@@ -507,6 +514,8 @@ bool App::initVulkan()
     showLoading("Preparing the graphics", 0.42f);
     if (!step(m_postPass.init(m_ctx), "post pass"))
         return false;
+    if (!step(m_studioRefPass.init(m_ctx), "studio reference pass"))
+        return false;
     if (!step(m_splatPass.init(m_ctx), "splat pass"))
         return false;
     // Coverage-aware transparent edges, opt-in: one extra full geometry pass
@@ -777,7 +786,9 @@ void App::destroy()
     m_relightPass.destroy();
     m_svoPass.destroy();
     m_splatPass.destroy();
+    studioRefDestroy();
     m_postPass.destroy();
+    m_studioRefPass.destroy();
     m_expoPass.destroy();
     m_oitPass.destroy();
     m_microSvoPass.destroy();

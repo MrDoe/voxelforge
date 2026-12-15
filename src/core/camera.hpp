@@ -11,6 +11,10 @@ public:
     glm::vec3 pos { 0.0f, 1.4f, 7.0f };
     float yaw = -glm::half_pi<float>(); // yaw 0 => +X, -90deg => -Z
     float pitch = -0.12f;
+    // Roll about the view axis, radians. right()/up() turn with it; the
+    // default 0 leaves every existing projection unchanged. The studio's
+    // reference view sets it from the fitted reference camera.
+    float roll = 0.0f;
     float speed = 4.0f;
 
     void update(const class Window& win, float dt);

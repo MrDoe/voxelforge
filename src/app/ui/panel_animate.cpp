@@ -145,13 +145,149 @@ void App::drawPanelAnimate()
         static const glm::vec3 kFrom[] = { { 1.f, 0.12f, 0.f },   { 0.f, 0.15f, 1.f },
                                            { 0.f, 0.15f, -1.f },  { 0.02f, 1.f, 0.02f },
                                            { 1.f, 0.35f, 0.8f } };
-        if (const int hit = segmented("view", kViews, 5, -1); hit >= 0)
+        if (const int hit = segmented("view", kViews, 5, -1); hit >= 0) {
+            // a free view leaves the reference view and its compare mode
+            m_studio.ref.view = false;
+            m_studio.ref.mode = 0;
             studioLookFrom(kFrom[hit]);
+        }
         ImGui::Checkbox("Floor", &m_studio.showFloor);
         ImGui::SameLine();
         ImGui::Checkbox("Skeleton", &m_studio.showSkeleton);
         hintLine("The floor's squares are 25 cm. A hoof that is down must stay on its square.");
         groupEnd();
+    }
+
+    // ---- the reference picture ---------------------------------------------
+    {
+        StudioRef& ref = m_studio.ref;
+        const char* badge = ref.width > 0
+                                ? (ref.mode == 1 ? "overlay" : ref.mode == 2 ? "diff"
+                                   : ref.mode == 3 ? "wipe" : "loaded")
+                                : nullptr;
+        if (groupHeader("anim.ref", "Reference", ref.width > 0 || !ref.image.empty(),
+                        badge)) {
+            static char imgBuf[512] = "";
+            static char camsBuf[512] = "";
+            static char outBuf[512] = "";
+            if (imgBuf[0] == '\0' && !ref.image.empty())
+                std::snprintf(imgBuf, sizeof(imgBuf), "%s", ref.image.c_str());
+            if (camsBuf[0] == '\0' && !ref.camsFile.empty())
+                std::snprintf(camsBuf, sizeof(camsBuf), "%s", ref.camsFile.c_str());
+            if (outBuf[0] == '\0' && !ref.outPath.empty())
+                std::snprintf(outBuf, sizeof(outBuf), "%s", ref.outPath.c_str());
+
+            controlRow("Picture", [&] {
+                ImGui::SetNextItemWidth(-1.f);
+                ImGui::InputText("##refImg", imgBuf, sizeof(imgBuf));
+            });
+            if (actionButton("Load picture", false, ImVec2(-1.f, 0.f))) {
+                ref.image = imgBuf;
+                ref.loadRequested = true; // read + upload between frames
+            }
+            if (ref.width > 0)
+                keyValue("Loaded", "%dx%d", ref.width, ref.height);
+
+            controlRow("Cameras JSON", [&] {
+                ImGui::SetNextItemWidth(-1.f);
+                ImGui::InputText("##refCams", camsBuf, sizeof(camsBuf));
+            });
+            if (actionButton("Read cameras", false, ImVec2(-1.f, 0.f)))
+                studioRefLoadCams(camsBuf);
+            if (!ref.camNames.empty()) {
+                const int now = (ref.camIndex >= 0 && size_t(ref.camIndex) < ref.camNames.size())
+                                    ? ref.camIndex
+                                    : -1;
+                controlRow("Camera", [&] {
+                    ImGui::SetNextItemWidth(-1.f);
+                    if (ImGui::BeginCombo("##refCam",
+                                          now >= 0 ? ref.camNames[size_t(now)].c_str()
+                                                   : "(none)")) {
+                        for (size_t i = 0; i < ref.camNames.size(); ++i)
+                            if (ImGui::Selectable(ref.camNames[i].c_str(),
+                                                  int(i) == now))
+                                studioRefApplyCamera(int(i));
+                        ImGui::EndCombo();
+                    }
+                });
+            }
+
+            static const char* kRefModes[] = { "Off", "Overlay", "Diff", "Wipe" };
+            if (const int hit = segmented("refMode", kRefModes, 4, ref.mode); hit >= 0) {
+                ref.mode = hit;
+                if (hit != 0 && ref.camIndex >= 0 &&
+                    size_t(ref.camIndex) < ref.cams.size())
+                    studioRefApplyCamera(ref.camIndex); // also sets the view
+            }
+            if (ref.mode == 1)
+                controlRow("Opacity", [&] {
+                    ImGui::SetNextItemWidth(-1.f);
+                    ImGui::SliderFloat("##refAlpha", &ref.alpha, 0.f, 1.f, "%.2f");
+                });
+            else if (ref.mode == 2)
+                controlRow("Diff gain", [&] {
+                    ImGui::SetNextItemWidth(-1.f);
+                    ImGui::SliderFloat("##refGain", &ref.diffGain, 0.2f, 4.f, "%.2f");
+                });
+            else if (ref.mode == 3)
+                controlRow("Wipe", [&] {
+                    ImGui::SetNextItemWidth(-1.f);
+                    ImGui::SliderFloat("##refWipe", &ref.wipe, 0.f, 1.f, "%.2f");
+                });
+
+            controlRow("Photo on mesh", [&] {
+                ImGui::SetNextItemWidth(-1.f);
+                ImGui::SliderFloat("##refMix", &ref.mix, 0.f, 1.f, "%.2f");
+            });
+            hintLine("Projects the picture onto the rest surface of the mesh "
+                     "(albedo mix); the compare modes lock the view to the "
+                     "fitted camera.");
+            controlRow("Crop scale", [&] {
+                ImGui::SetNextItemWidth(-1.f);
+                ImGui::DragFloat("##refScale", &ref.cropScale, 0.001f, 0.05f, 8.f,
+                                 "%.4f");
+            });
+            controlRow("Crop offset", [&] {
+                ImGui::SetNextItemWidth(-1.f);
+                ImGui::DragFloat2("##refOff", &ref.cropOffset.x, 0.5f, -4096.f, 4096.f,
+                                  "%.2f");
+            });
+            hintLine("A close-up cut out of the 864x1152 frame: frame pixel = "
+                     "picture pixel * scale + offset.");
+
+            controlRow("Save to", [&] {
+                ImGui::SetNextItemWidth(-1.f);
+                ImGui::InputText("##refOut", outBuf, sizeof(outBuf));
+            });
+            if (actionButton("Save PNG", false, ImVec2(-1.f, 0.f))) {
+                ref.outPath = outBuf;
+                ref.saveRequested = true; // readback between frames
+            }
+            hintLine("Headless: --anim-ref BILD --anim-ref-cam front "
+                     "--anim-ref-mode diff --anim-ref-out out.png");
+
+            ImGui::Separator();
+            ImGui::Checkbox("Control points", &ref.showPoints);
+            if (ref.showPoints) {
+                const size_t total = ref.points.size() + ref.outline.size();
+                keyValue("Handles", "%zu fit, %zu outline", ref.points.size(),
+                         ref.outline.size());
+                if (total == 0)
+                    hintLine("No control points loaded: pick a fit.json and a camera.");
+                else
+                    hintLine("Drag a handle in the viewport. Save writes fit.json "
+                             "\"points\" and views.json outline; the Blender build "
+                             "(project.Warp) bends the head onto them.");
+                if (actionButton("Save points", false, ImVec2(-1.f, 0.f)))
+                    studioRefSavePoints();
+                if (actionButton("Reload points", false, ImVec2(-1.f, 0.f))) {
+                    studioRefLoadCams(ref.camsFile);
+                    if (ref.camIndex >= 0)
+                        studioRefLoadOutline();
+                }
+            }
+            groupEnd();
+        }
     }
 
     // ---- the lamps ----------------------------------------------------------

@@ -122,7 +122,7 @@ vf::voxel::PickHit App::pickAtWindowPos(double mx, double my)
     const ImVec2 pickDisplay = pickIo.DisplaySize;
     if (pickDisplay.x > 0.f && pickDisplay.y > 0.f)
         fb = glm::ivec2(int(pickDisplay.x), int(pickDisplay.y));
-    const float tanHalf = tanHalfFov60();
+    const float tanHalf = viewTanHalfFov();
     const float aspect = float(fb.x) / float(fb.y);
     const glm::vec3 rd =
         vf::voxel::screenRayDir(mx, my, fb.x, fb.y, tanHalf, aspect,

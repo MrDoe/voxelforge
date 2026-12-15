@@ -43,7 +43,7 @@ int App::frameRenderFlags() const
 int App::recordInteractiveFrame(FrameSync& fr, const FrameInputs& fx)
 {
     const Args& args = m_args;
-    const float tanHalfFov = tanHalfFov60();
+    const float tanHalfFov = viewTanHalfFov();
     // Only reached on an interactive frame, but the TAA guard below still reads
     // the flag, so bind it rather than silently dropping the condition.
     const bool headlessRun = fx.headlessRun;

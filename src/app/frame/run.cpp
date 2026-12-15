@@ -259,6 +259,7 @@ int App::run(const Args& args)
     // wins over persisted intent (same precedence the sun block follows).
     applyUiSettingsFromManifest(false);
     setupCameraAndShots();
+    studioRefStartup(); // --anim-ref*: picture, camera preset, compare mode
     // Seed the previous-frame camera before the first frame renders: the
     // unseeded value is a camera at the world origin, which makes the first
     // frame's reprojection (and, with TAA off, every motion-blur frame) read
@@ -282,6 +283,12 @@ int App::run(const Args& args)
         dt = std::clamp(dt, 1e-5f, 0.1f);
         m_lastFrameMs = dt * 1000.0f;
         m_avgMs += (m_lastFrameMs - m_avgMs) * 0.05;
+        // VF_TRACE_SLOW: name the stalls that trip the game's auto-resolution
+        // downstep (>19 ms) so a slow first seconds is a number, not a mystery.
+        static const bool traceSlow = std::getenv("VF_TRACE_SLOW") != nullptr;
+        if (traceSlow && m_lastFrameMs > 25.0f)
+            spdlog::info("slow frame {}: {:.1f} ms (avg {:.2f})", m_frameIdx,
+                         m_lastFrameMs, m_avgMs);
         m_minMs = std::min(m_minMs, m_lastFrameMs);
         m_maxMs = std::max(m_maxMs, m_lastFrameMs);
         // The animation clock only advances interactively - a headless shot
@@ -303,6 +310,7 @@ int App::run(const Args& args)
             rebuildGrassCards(); // the grass switch changed
         runPreInputTestHooks();
         pollWorldAndTextures(dt);
+        studioRefTick(); // pending reference picture load / PNG save (safe point)
         // The micro objects' autonomous behaviours (a walking animal). The
         // transform is pushed to the micro pass, so it costs one matrix and
         // a vector per object per frame.
@@ -342,7 +350,10 @@ int App::run(const Args& args)
         // object's movement and apply the delta to the camera, so the user
         // can still orbit freely while the animation stays in frame.
         // The object is the studio's TARGET, not micro world 0.
-        if (m_studio.active && m_shots.empty()) {
+        // (Not while the reference view holds the camera on the reference
+        // camera: studioApplyRefCamera below sets it every frame.)
+        if (m_studio.active && m_shots.empty() &&
+            !(m_studio.ref.view && m_studioRefHasCam)) {
             auto* oc = studioOccluder();
             auto* tb = studioBehaviour();
             if (oc) {
@@ -407,6 +418,14 @@ int App::run(const Args& args)
             }();
             if (spinDeg != 0.f)
                 m_camera.yaw += glm::radians(spinDeg);
+        }
+        // The studio's reference view: lock the camera to the fitted
+        // reference camera (lens + roll) on the target's current transform,
+        // and push the projection/mix into the mesh pass.
+        if (m_studio.active) {
+            if (m_studio.ref.view && m_studioRefHasCam)
+                studioApplyRefCamera();
+            studioRefPush();
         }
         FrameSync& fr = waitFrameSlot();
         // VF_HUD_SHOT needs the interactive path (it draws the UI); in an

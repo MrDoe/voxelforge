@@ -44,6 +44,7 @@
 #include "render/environment_pass.hpp"
 #include "render/motion_blur_pass.hpp"
 #include "render/post_pass.hpp"
+#include "render/studio_ref_pass.hpp"
 #include "render/splat_pass.hpp"
 #include "render/relight_pass.hpp"
 #include "voxel/sun_sweep.hpp"
@@ -409,6 +410,19 @@ private:
     // Owned clip storage (parallel-ish; indexed by micro world). Pointer-stable
     // via unique_ptr so MicroBehaviour::clip can point into it.
     std::vector<std::vector<std::unique_ptr<vf::voxel::MicroClip>>> m_microClips;
+    // Per micro world: the load transform inverted (REST world position ->
+    // the model source file's own Z-up frame, where reference cameras are
+    // authored). Identity for a traced voxel layer. Parallel to
+    // m_microOccluders.
+    std::vector<glm::mat4> m_microSourceFromRest;
+    // The studio's REFERENCE picture GPU state (world/studio_reference.cpp).
+    vf::Image3D m_studioRefImg {};
+    // The selected fit camera in the source frame [az, el, roll, dist, tx,
+    // ty, tz, f]; the reference camera's lens override (vertical tan half
+    // FOV); whether a fitted camera is selected.
+    std::array<float, 8> m_studioRefCam { 0, 0, 0, 1.2f, 0, 0, 0.67f, 2200.f };
+    float m_studioRefTanHalf = 0.f;
+    bool m_studioRefHasCam = false;
 
 
     // THE STUDIO'S TARGET, resolved. Every studio site (the panel, the
@@ -431,6 +445,39 @@ private:
     std::vector<std::unique_ptr<vf::voxel::MicroClip>>* studioClips();
     // The occluder of the target (nullptr when there is no target).
     vf::voxel::MicroOccluder* studioOccluder();
+
+    // ---- the studio's REFERENCE picture (world/studio_reference.cpp) ----
+    // Vertical tan(half FOV) of the view: the reference lens while the studio
+    // looks along a fitted reference camera, else the engine's 60 degrees.
+    float viewTanHalfFov() const;
+    // Read the camera fit JSON (fit.json format) into m_studio.ref.camNames.
+    void studioRefLoadCams(const std::string& path);
+    // Decode a picture onto the GPU (studioRefImg + the mesh/compare passes).
+    bool studioRefLoad(const std::string& path);
+    void studioRefDestroy();
+    // Select a fit camera, build its REST-world camera + projection rows.
+    void studioRefApplyCamera(int index);
+    // The selected reference camera on the CURRENT target transform, or the
+    // view is free (view off). Called each frame before rendering.
+    void studioApplyRefCamera();
+    // Push the projection rows / picture view to the passes (cheap; only on
+    // change, called from the frame loop between frames).
+    void studioRefPush();
+    // Between-frames work: pending picture load, cams file, save requests.
+    void studioRefTick();
+    // Headless/startup setup from the parsed CLI (--anim-ref*).
+    void studioRefStartup();
+    // Write the current studio frame (m_offscreen) as PNG to ref.outPath.
+    bool studioRefSavePng();
+    // Compose the reference over the finished studio frame (record path;
+    // a no-op unless the compare mode and a fitted camera are active).
+    void studioRefCompareDispatch(VkCommandBuffer cmd);
+    // Control points: (re)read fit.json "points" and views.json outline for
+    // the selected camera, draw + drag them in the reference view, and write
+    // the edited values back (Save button only; never automatic).
+    void studioRefLoadOutline();
+    bool studioRefSavePoints();
+    void studioRefDrawPoints();
 
     // The selected bone's gizmo in WORLD space, or false when there is
     // nothing to manipulate. Its rings are the projections of the bone's own
@@ -802,6 +849,8 @@ private:
     bool sunShadowsMove() const;
     void relightShadows(VkCommandBuffer cmd, const vf::RaymarchPush& push);
     vf::PostPass m_postPass;
+    // Studio-only reference compare pass (post -> overlay/diff/wipe).
+    vf::StudioRefPass m_studioRefPass;
     // photorealism passes
     vf::SSRPass m_ssrPass;
     vf::SSAOPass m_ssaoPass;

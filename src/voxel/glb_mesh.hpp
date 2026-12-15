@@ -106,6 +106,12 @@ struct GlbActor {
     MicroRig rig;                 // empty for a model without joints
     std::vector<int> boneOfJoint; // per model joint, the rig bone it moves with
     glm::vec3 origin { 0.f };     // the file's point that became the origin
+    // The quarter turn that took the raw file coordinates to the turned frame
+    // (file -> turned, before the origin shift and the scale). With `origin`
+    // and the load scale it inverts the load transform, so a reference
+    // projection authored in the file's own frame (fit.json) can be evaluated
+    // on the REST vertices (studio_reference.cpp).
+    glm::mat3 fileTurn { 1.f };
 };
 
 // Read the joints as an animal's skeleton BY WHERE THEY ARE, not by what they

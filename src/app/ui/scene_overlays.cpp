@@ -29,7 +29,7 @@ void App::drawSceneOverlays()
             const vf::Camera& cam = m_camera;
             const glm::ivec2 fb((int)ImGui::GetIO().DisplaySize.x,
                                 (int)ImGui::GetIO().DisplaySize.y);
-            const float tanHalf = tanHalfFov60();
+            const float tanHalf = viewTanHalfFov();
             const ImU32 col = ImGui::GetColorU32(ImVec4(0.3f, 0.9f, 0.4f, 0.85f));
             const ImU32 jointCol = ImGui::GetColorU32(ImVec4(0.9f, 0.9f, 0.3f, 0.95f));
             for (size_t i = 0; i < b->rig.bones.size(); ++i) {
@@ -223,6 +223,7 @@ void App::drawSceneOverlays()
                         ImGui::GetColorU32(kAccent), m_selectedLayer.c_str());
     }
 
+    studioRefDrawPoints();
     drawHotkeyBar();
 }
 

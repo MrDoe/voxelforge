@@ -50,6 +50,9 @@ layout(location = 3) out float vAo;
 layout(location = 4) out vec2 vUV;
 layout(location = 5) out vec4 vTangent;
 layout(location = 6) out float vSkin;
+// Homogeneous coordinates of the studio's reference picture, from the REST
+// vertex (see the block at the top of main()).
+layout(location = 7) out vec3 vRefH;
 
 // micro_mesh.vert's near clip distance: both write one depth attachment
 const float kMeshNear = 0.02;
@@ -59,6 +62,15 @@ void main()
     const int w = int(pc.b.z + 0.5);
     vec3 restPos = aPos;
     mat3 eyeTurn = mat3(1.0);
+    // Reference projection in REST space: the photographs are aligned with
+    // the bind pose, so the picture's homogeneous coordinates come from aPos
+    // (the untouched rest vertex) - pose, freeze and world placement do not
+    // change where the picture lands on the surface.
+    {
+        const vec4 ap = vec4(aPos, 1.0);
+        vRefH = vec3(dot(wt.uWorlds[w].refRow0, ap), dot(wt.uWorlds[w].refRow1, ap),
+                     dot(wt.uWorlds[w].refRow2, ap));
+    }
     // Face deformation in rest space: her file weights no verts to the jaw
     // or eye joints (every facial vert rides the head bone), so the jaw
     // hinge and eyeballs are posed here about their joint centres with

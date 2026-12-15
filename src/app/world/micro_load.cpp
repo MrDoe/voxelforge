@@ -137,6 +137,7 @@ void App::loadMicroObjects()
     }
 
     std::vector<glm::vec3> occluderOffsets;
+    std::vector<glm::mat4> sourceFromRest;
     std::vector<std::string> occluderFiles;
     std::vector<std::string> behaviourFiles;
     std::vector<std::string> commandFiles;
@@ -185,6 +186,11 @@ void App::loadMicroObjects()
         std::vector<glm::vec4> verts;
         std::shared_ptr<vf::voxel::GlbActor> glb; // a glTF model, not voxels
         std::shared_ptr<vf::voxel::GlbActor> dry; // and its second look, if any
+        // The load transform inverted: REST world position -> the source
+        // file's own frame (Z up, metres), where reference cameras and
+        // silhouettes are authored (tools/sophia_face/fit.json). Identity for
+        // a traced voxel layer.
+        glm::mat4 sourceFromRest { 1.f };
     };
     std::vector<vf::MicroSvoPass::GlbUpload> pendingGlb;
     std::vector<Prepared> prepared;
@@ -260,6 +266,20 @@ void App::loadMicroObjects()
             p.world.voxel = 0.015f; // the ground contact's slack, nothing else
             p.world.worldMin = offset;
             p.world.worldMax = offset + size;
+            // INVERSE LOAD TRANSFORM: rest = offset + (fileTurn * raw - origin)
+            // * grow, and the source frame is the raw glTF turned back to Z up
+            // (source = (raw.x, -raw.z, raw.y)). So
+            //   source = Gt * fileTurn^T * ((rest - offset)/grow + origin).
+            {
+                const glm::mat3 Gt(glm::vec3(1.f, 0.f, 0.f), glm::vec3(0.f, 0.f, 1.f),
+                                   glm::vec3(0.f, -1.f, 0.f));
+                const glm::mat3 R = Gt * glm::transpose(actor->fileTurn);
+                glm::mat4 M(1.f);
+                for (int c = 0; c < 3; ++c)
+                    M[c] = glm::vec4(R[c] * (1.f / grow), 0.f);
+                M[3] = glm::vec4(R * (actor->origin - offset / grow), 1.f);
+                p.sourceFromRest = M;
+            }
             p.glb = std::move(actor);
             p.offset = offset;
             p.scale = grow;
@@ -589,6 +609,7 @@ void App::loadMicroObjects()
         // cannot touch the object.
         m_microFields.push_back(field);
         occluderOffsets.push_back(offset);
+        sourceFromRest.push_back(p.sourceFromRest);
         occluderFiles.push_back(l.file);
         behaviourFiles.push_back(l.behaviour);
         commandFiles.push_back(l.command);
@@ -924,6 +945,7 @@ void App::loadMicroObjects()
             (i >= meshes.size() || !meshes[i].active))
             worlds[i].rig = {};
     }
+    m_microSourceFromRest = std::move(sourceFromRest);
     m_microSvoPass.setMicroWorlds(worlds);
     m_microSvoPass.setGlbMeshes(pendingGlb);
     // Static objects lit from what is baked per vertex; nothing writes their

@@ -93,6 +93,15 @@ public:
     // All meshes at once, as (world index, corners): the shared buffer is built and
     // uploaded one time, not once per mesh.
     void setMeshes(const std::vector<std::pair<size_t, std::vector<glm::vec4>>>& meshes);
+    // The studio's reference projection for one world (studio_reference.cpp):
+    // three rows of the map from the REST vertex position (aPos) to homogeneous
+    // picture pixel coordinates, plus info = (mix, rest-world camera xyz). A
+    // mix of 0 disables the projection (the mesh shader leaves the albedo).
+    void setReferenceProjection(size_t worldIndex, const glm::vec4 rows[3],
+                                const glm::vec4& info);
+    // The studio's reference picture, sampled by the mesh projection (set 2).
+    // VK_NULL_HANDLE = the 1x1 black dummy.
+    void setReferenceTexture(VkImageView view);
     // All mesh corners in one buffer, for the relight pass; the count of
     // uploads tells it when they were rewritten.
     VkBuffer meshVertexBuffer() const { return m_meshVertsBuf.buf; }
@@ -177,6 +186,7 @@ private:
     bool uploadGlbTexture(const voxel::GlbTexture& tex, bool srgb, Image3D& out);
     VkDescriptorSet makeGlbTexSet(VkImageView albedo, VkImageView normal);
     VkDescriptorSet glbDummyTexSet();
+    void writeGlbRefSet();
     void clearGlbTextures();
     void bindMicroBuffers();
     bool ensureMeshDepth(uint32_t slot, uint32_t w, uint32_t h);
@@ -228,6 +238,14 @@ private:
     VkSampler m_glbSampler = VK_NULL_HANDLE;
     Image3D m_glbDummyAlbedo {}, m_glbDummyNormal {};
     VkDescriptorSet m_glbDummySet = VK_NULL_HANDLE;
+    // Set 2 of the shaded GLB pipeline: the studio's reference picture for
+    // the reference projection (studio_reference.cpp), one global set (the
+    // studio compares one picture at a time). Empty until the studio loads one.
+    VkDescriptorSetLayout m_glbRefLayout = VK_NULL_HANDLE;
+    VkDescriptorPool m_glbRefPool = VK_NULL_HANDLE;
+    VkDescriptorSet m_glbRefSet = VK_NULL_HANDLE;
+    Image3D m_glbRefDummy {};
+    VkImageView m_glbRefView = VK_NULL_HANDLE;
     struct GlbTexRes {
         Image3D albedo, normal; // owned images; a null img means the dummy view
         VkDescriptorSet set = VK_NULL_HANDLE;

@@ -123,6 +123,9 @@ void App::recordStudioFrame(VkCommandBuffer cmd, const vf::RaymarchPush& push)
     m_postPass.record(cmd, push, uint32_t(m_frameIdx % kMaxFramesInFlight),
                       m_skyHdrGain,
                       { studioFloorY(), m_studio.showFloor ? 1.f : 0.f });
+    // the reference photograph's compare modes (overlay / diff / wipe) over
+    // the finished LDR frame; a no-op unless the mode and a camera are active
+    studioRefCompareDispatch(cmd);
     profMark(2);
 }
 

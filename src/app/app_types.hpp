@@ -110,6 +110,54 @@ struct StudioLamp {
     glm::vec3 color { 1.f };
 };
 
+// The studio's REFERENCE picture (app/world/studio_reference.cpp): a
+// photograph to compare the target model against and to project onto its
+// mesh. Cameras come from a fit JSON in the form tools/sophia_face/fit.py
+// writes:
+//   {"cameras": {"front": [az, el, roll, dist, tx, ty, tz, f], ...}}
+// az/el/roll in radians, distance in metres, target (tx, ty, tz) in metres and
+// focal f in pixels, all in the model's SOURCE frame (x ahead, y left, z up;
+// the glTF file stores (x, z, -y)) and for a 864 x 1152 frame.
+struct StudioRef {
+    std::string image;     // the picture (png / jpg)
+    std::string camsFile;  // the camera fit JSON
+    std::vector<std::string> camNames; // presets found in camsFile
+    std::vector<std::array<float, 8>> cams; // [az, el, roll, dist, tx, ty, tz, f]
+    int camIndex = -1;     // the selected preset (-1 = none)
+    // How the picture is compared over the render: 0 off, 1 overlay,
+    // 2 difference (|render - photo| * diffGain), 3 wipe.
+    int mode = 0;
+    float alpha = 0.5f;    // overlay opacity
+    float wipe = 0.5f;     // wipe split, fraction of the view width
+    float diffGain = 1.6f;
+    // The picture projected onto the mesh (albedo mix: 0 off, 1 the photo)
+    float mix = 0.f;
+    // A close-up cut out of the 864 x 1152 frame: frame pixel =
+    // picture pixel * cropScale + cropOffset (the photos/dry offsets).
+    float cropScale = 1.f;
+    glm::vec2 cropOffset { 0.f };
+    // The view camera is the reference camera (locked, with its own lens)
+    bool view = false;
+    // The PNG the Save button writes (also --anim-ref-out)
+    std::string outPath;
+    bool saveRequested = false; // interactive save pending (consumed safely)
+    bool loadRequested = false; // the picture changed: (re)read it
+    int width = 0, height = 0;  // loaded picture size (0 = none)
+    // ---- control points (the model-fit pipeline's deform handles) --------
+    // Shown in the reference view and dragged with the mouse. Written back to
+    // tools/sophia_face/fit.json "points" and views.json "<view>.outline" ONLY
+    // by the Save button; project.Warp bends the head onto them at the next
+    // Blender build (the files belong to the fitting pipeline).
+    bool showPoints = false;
+    std::vector<std::string> pointNames; // fit.json "points" keys
+    std::vector<glm::vec3> points;       // fit.json "points" (targets, source frame)
+    std::vector<glm::vec3> outline;      // views.json outline of the view: (x, y, side)
+    int dragKind = 0;                    // 0 none, 1 fit point, 2 outline point
+    int dragIndex = -1;
+    glm::vec2 dragStartMouse { 0.f };    // offscreen pixels
+    glm::vec3 dragStartValue { 0.f };    // the point at drag start
+};
+
 struct StudioState {
     bool active = false;
     bool overWorld = false;
@@ -188,6 +236,8 @@ struct StudioState {
     std::string lampsFile;     // read at the start, written by "Save lights"
     bool lampsSun = false;     // that file places the sun too
     float sunElev = 0.f, sunAzim = 0.f;
+    // ---- the REFERENCE picture --------------------------------------
+    StudioRef ref;
 };
 
 // The glTF actors that wear a coat, by micro field index: their cards grow

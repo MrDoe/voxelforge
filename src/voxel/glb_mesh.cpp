@@ -586,6 +586,23 @@ Chains findChains(const GlbModel& m)
     return c;
 }
 
+glm::mat3 turnMatrix(glm::vec3 forward)
+{
+    // the quarter turn about Y that takes `forward` to +Z, as a matrix
+    auto apply = [&](glm::vec3 v) {
+        if (forward.z < -0.5f)
+            return glm::vec3(-v.x, v.y, -v.z);
+        if (forward.x > 0.5f)
+            return glm::vec3(-v.z, v.y, v.x);
+        if (forward.x < -0.5f)
+            return glm::vec3(v.z, v.y, -v.x);
+        return v;
+    };
+    return glm::mat3(apply(glm::vec3(1.f, 0.f, 0.f)),
+                     apply(glm::vec3(0.f, 1.f, 0.f)),
+                     apply(glm::vec3(0.f, 0.f, 1.f)));
+}
+
 void turn(GlbModel& m, glm::vec3 forward)
 {
     // the quarter turn about Y that takes `forward` to +Z
@@ -848,6 +865,7 @@ bool makeGlbActor(GlbModel model, float scale, GlbActor& out, std::string& err,
 {
     out = GlbActor {};
     const Chains chains = model.joints.empty() ? Chains {} : findChains(model);
+    out.fileTurn = turnMatrix(chains.forward);
     turn(model, chains.forward);
 
     glm::vec3 lo(std::numeric_limits<float>::max()), hi(-std::numeric_limits<float>::max());

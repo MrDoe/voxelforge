@@ -106,8 +106,15 @@ struct alignas(16) MicroWorldRow {
     // bone index above it, including the parents the shader composes, would
     // name the wrong bone.
     MicroBoneRow bone[vf::voxel::kMicroMaxInfluences];
+    // Studio reference projection (studio_reference.cpp): the rest position
+    // (aPos) -> homogeneous picture pixel rows and info = (mix, camera xyz).
+    // Mirrors the tail of MicroWorld in shaders/micro_rig.glsl.
+    float refRow0[4];
+    float refRow1[4];
+    float refRow2[4];
+    float refInfo[4];
 };
-static_assert(sizeof(MicroWorldRow) == 3312, "std140 slot size");
+static_assert(sizeof(MicroWorldRow) == 3312 + 64, "std140 slot size");
 
 } // namespace
 
@@ -404,6 +411,11 @@ bool MicroSvoPass::setMicroWorlds(const std::vector<voxel::MicroWorld>& worlds)
         // The behaviour's transform starts as the identity, inactive.
         row.arot0[0] = row.arot1[1] = row.arot2[2] = 1.0f;
         row.anim[3] = 0.0f;
+        // The reference projection starts off (mix 0) with an identity map.
+        row.refRow0[0] = 1.f; row.refRow0[1] = row.refRow0[2] = row.refRow0[3] = 0.f;
+        row.refRow1[1] = 1.f; row.refRow1[0] = row.refRow1[2] = row.refRow1[3] = 0.f;
+        row.refRow2[2] = 1.f; row.refRow2[0] = row.refRow2[1] = row.refRow2[3] = 0.f;
+        row.refInfo[0] = row.refInfo[1] = row.refInfo[2] = row.refInfo[3] = 0.f;
 
         const uint32_t nodeOff = uint32_t(payload.size());
         const uint32_t handleOff = uint32_t(handles.size());
@@ -459,6 +471,48 @@ bool MicroSvoPass::setMicroWorlds(const std::vector<voxel::MicroWorld>& worlds)
                  rows.size(), totalBricks, grid.size(),
                  double(gpuBytes()) / 1024.0);
     return true;
+}
+
+void MicroSvoPass::setReferenceProjection(size_t worldIndex, const glm::vec4 rows[3],
+                                          const glm::vec4& info)
+{
+    if (!m_worldTable.mapped || worldIndex >= size_t(m_worldCount))
+        return;
+    auto* rowsW = reinterpret_cast<MicroWorldRow*>(m_worldTable.mapped);
+    MicroWorldRow& row = rowsW[worldIndex];
+    for (int i = 0; i < 4; ++i) {
+        row.refRow0[i] = rows[0][i];
+        row.refRow1[i] = rows[1][i];
+        row.refRow2[i] = rows[2][i];
+        row.refInfo[i] = info[i];
+    }
+    vmaFlushAllocation(m_ctx->allocator(), m_worldTable.alloc, 0, VK_WHOLE_SIZE);
+}
+
+void MicroSvoPass::writeGlbRefSet()
+{
+    if (!m_ctx || !m_glbRefSet || !m_glbSampler)
+        return;
+    const VkImageView view = m_glbRefView ? m_glbRefView : m_glbRefDummy.view;
+    if (!view)
+        return;
+    VkDescriptorImageInfo ri { m_glbSampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+    VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_glbRefSet, 0,
+                             0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &ri, nullptr,
+                             nullptr };
+    vkUpdateDescriptorSets(m_ctx->device(), 1, &w, 0, nullptr);
+}
+
+void MicroSvoPass::setReferenceTexture(VkImageView view)
+{
+    if (!m_ctx)
+        return;
+    if (view == m_glbRefView)
+        return;
+    // The set may be read by an in-flight frame.
+    vkDeviceWaitIdle(m_ctx->device());
+    m_glbRefView = view;
+    writeGlbRefSet();
 }
 
 void MicroSvoPass::setWorldPreview(size_t worldIndex, glm::vec3 offset, bool active)
@@ -858,9 +912,17 @@ bool MicroSvoPass::init(const Context& ctx)
         tli.pBindings = tb;
         if (vkCreateDescriptorSetLayout(dev, &tli, nullptr, &m_glbTexLayout) != VK_SUCCESS)
             return false;
-        VkDescriptorSetLayout layouts[2] = { m_setLayout, m_glbTexLayout };
+        // set 2: the studio's reference picture (one combined image sampler)
+        VkDescriptorSetLayoutBinding rb { 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
+                                          VK_SHADER_STAGE_FRAGMENT_BIT, nullptr };
+        VkDescriptorSetLayoutCreateInfo rli { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
+        rli.bindingCount = 1;
+        rli.pBindings = &rb;
+        if (vkCreateDescriptorSetLayout(dev, &rli, nullptr, &m_glbRefLayout) != VK_SUCCESS)
+            return false;
+        VkDescriptorSetLayout layouts[3] = { m_setLayout, m_glbTexLayout, m_glbRefLayout };
         VkPipelineLayoutCreateInfo tpli { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
-        tpli.setLayoutCount = 2;
+        tpli.setLayoutCount = 3;
         tpli.pSetLayouts = layouts;
         tpli.pushConstantRangeCount = 1;
         tpli.pPushConstantRanges = &pc;
@@ -1230,6 +1292,26 @@ bool MicroSvoPass::init(const Context& ctx)
             !uploadGlbTexture(flat, false, m_glbDummyNormal))
             return false;
         glbDummyTexSet();
+        // set 2: the studio reference picture's set + its 1x1 black dummy
+        voxel::GlbTexture black;
+        black.width = black.height = 1;
+        black.rgba = { 0, 0, 0, 255 };
+        if (!uploadGlbTexture(black, false, m_glbRefDummy))
+            return false;
+        VkDescriptorPoolSize rps { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1 };
+        VkDescriptorPoolCreateInfo rpi { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
+        rpi.maxSets = 1;
+        rpi.poolSizeCount = 1;
+        rpi.pPoolSizes = &rps;
+        if (vkCreateDescriptorPool(dev, &rpi, nullptr, &m_glbRefPool) != VK_SUCCESS)
+            return false;
+        VkDescriptorSetAllocateInfo rai { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+        rai.descriptorPool = m_glbRefPool;
+        rai.descriptorSetCount = 1;
+        rai.pSetLayouts = &m_glbRefLayout;
+        if (vkAllocateDescriptorSets(dev, &rai, &m_glbRefSet) != VK_SUCCESS)
+            return false;
+        writeGlbRefSet();
     }
     return true;
 }
@@ -1788,6 +1870,9 @@ void MicroSvoPass::record(VkCommandBuffer cmd, const RaymarchPush& push,
                         g.texSet != VK_NULL_HANDLE ? g.texSet : m_glbDummySet;
                     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout,
                                             1, 1, &texSet, 0, nullptr);
+                    if (m_glbRefSet)
+                        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout,
+                                                2, 1, &m_glbRefSet, 0, nullptr);
                 }
                 RaymarchPush mp = push;
                 mp.b.z = float(g.world);
@@ -1876,15 +1961,20 @@ void MicroSvoPass::destroy()
     if (m_ctx) {
         destroyImage3D(*m_ctx, m_glbDummyAlbedo);
         destroyImage3D(*m_ctx, m_glbDummyNormal);
+        destroyImage3D(*m_ctx, m_glbRefDummy);
     }
     if (m_glbSampler)
         vkDestroySampler(dev, m_glbSampler, nullptr);
     if (m_glbTexPool)
         vkDestroyDescriptorPool(dev, m_glbTexPool, nullptr);
+    if (m_glbRefPool)
+        vkDestroyDescriptorPool(dev, m_glbRefPool, nullptr);
     if (m_glbLayout)
         vkDestroyPipelineLayout(dev, m_glbLayout, nullptr);
     if (m_glbTexLayout)
         vkDestroyDescriptorSetLayout(dev, m_glbTexLayout, nullptr);
+    if (m_glbRefLayout)
+        vkDestroyDescriptorSetLayout(dev, m_glbRefLayout, nullptr);
     if (m_irrSampler)
         vkDestroySampler(dev, m_irrSampler, nullptr);
     if (m_pipeline)
@@ -1915,6 +2005,10 @@ void MicroSvoPass::destroy()
     m_glbLayout = VK_NULL_HANDLE;
     m_glbTexLayout = VK_NULL_HANDLE;
     m_glbDummySet = VK_NULL_HANDLE;
+    m_glbRefLayout = VK_NULL_HANDLE;
+    m_glbRefPool = VK_NULL_HANDLE;
+    m_glbRefSet = VK_NULL_HANDLE;
+    m_glbRefView = VK_NULL_HANDLE;
     if (m_layout)
         vkDestroyPipelineLayout(dev, m_layout, nullptr);
     if (m_setLayout)

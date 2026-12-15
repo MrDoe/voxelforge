@@ -6,15 +6,18 @@
 #include "app/app.hpp"
 
 #include "app/frame/frame.hpp"
+#include "app/frame/png_io.hpp"
 #include "app/rhi/present_probe.hpp"
 #include "app/ui/gizmo_math.hpp"
 #include "app/ui/ui_primitives.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
@@ -150,7 +153,7 @@ void App::waitPreviousSubmit()
 int App::recordHeadlessFrame(FrameSync& fr)
 {
     const Args& args = m_args;
-    const float tanHalfFov = tanHalfFov60();
+    const float tanHalfFov = viewTanHalfFov();
     const bool shotMode = !m_shots.empty();
         // Automated mode: zero window-system interaction.
         vkResetFences(m_ctx.device(), 1, &fr.inFlight);
@@ -462,14 +465,41 @@ int App::recordHeadlessFrame(FrameSync& fr)
             vf::readbackImage2D(m_ctx, m_offscreen.img, m_offscreen.extent.width,
                                 m_offscreen.extent.height, px);
             const std::string& out = m_shots[m_shotIdx].path;
-            FILE* fp = fopen(out.c_str(), "wb");
-            if (fp) {
-                fprintf(fp, "P6\n%u %u\n255\n", m_offscreen.extent.width,
-                        m_offscreen.extent.height);
-                for (size_t i = 0; i < px.size(); i += 4)
-                    fwrite(&px[i], 3, 1, fp);
-                fclose(fp);
-                spdlog::info("shot written: {}", out);
+            bool wantPng = out.size() >= 4;
+            if (wantPng) {
+                std::string ext = out.substr(out.size() - 4);
+                for (char& ch : ext)
+                    ch = char(std::tolower((unsigned char)ch));
+                wantPng = ext == ".png";
+            }
+            if (wantPng) {
+                std::vector<uint8_t> rgb(size_t(m_offscreen.extent.width) *
+                                         m_offscreen.extent.height * 3);
+                for (size_t i = 0, n = size_t(m_offscreen.extent.width) *
+                                       m_offscreen.extent.height;
+                     i < n; ++i) {
+                    rgb[i * 3 + 0] = px[i * 4 + 0];
+                    rgb[i * 3 + 1] = px[i * 4 + 1];
+                    rgb[i * 3 + 2] = px[i * 4 + 2];
+                }
+                const std::vector<uint8_t> png = png::encodeRgb(
+                    rgb.data(), m_offscreen.extent.width, m_offscreen.extent.height);
+                std::ofstream f(out, std::ios::binary);
+                if (f) {
+                    f.write(reinterpret_cast<const char*>(png.data()),
+                            std::streamsize(png.size()));
+                    spdlog::info("shot written (png): {}", out);
+                }
+            } else {
+                FILE* fp = fopen(out.c_str(), "wb");
+                if (fp) {
+                    fprintf(fp, "P6\n%u %u\n255\n", m_offscreen.extent.width,
+                            m_offscreen.extent.height);
+                    for (size_t i = 0; i < px.size(); i += 4)
+                        fwrite(&px[i], 3, 1, fp);
+                    fclose(fp);
+                    spdlog::info("shot written: {}", out);
+                }
             }
             // ---- guidance-lane capture (VF_GBUFFER_DUMP=<path-prefix>) ------
             // The reason the lanes exist is that a machine should be able to

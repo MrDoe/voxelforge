@@ -108,7 +108,7 @@ void App::runPreInputTestHooks()
                     const int i1 = (axis + 1) % 3;
                     const int i2 = (axis + 2) % 3;
                     const glm::ivec2 fb = viewportLogical();
-                    const float tanHalf = tanHalfFov60();
+                    const float tanHalf = viewTanHalfFov();
                     const float th = glm::radians(deg);
                     const glm::vec2 m0 = projectScreen(
                         giz.centre + giz.radius * giz.axis[i1], m_camera,

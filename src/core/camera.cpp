@@ -13,12 +13,22 @@ glm::vec3 Camera::forward() const
 
 glm::vec3 Camera::right() const
 {
-    return glm::normalize(glm::cross(forward(), glm::vec3(0, 1, 0)));
+    const glm::vec3 f = forward();
+    const glm::vec3 r = glm::normalize(glm::cross(f, glm::vec3(0, 1, 0)));
+    if (roll == 0.0f)
+        return r;
+    const glm::vec3 u = glm::cross(r, f);
+    return r * std::cos(roll) + u * std::sin(roll);
 }
 
 glm::vec3 Camera::up() const
 {
-    return glm::cross(right(), forward());
+    const glm::vec3 f = forward();
+    const glm::vec3 r = glm::normalize(glm::cross(f, glm::vec3(0, 1, 0)));
+    const glm::vec3 u = glm::cross(r, f);
+    if (roll == 0.0f)
+        return u;
+    return u * std::cos(roll) - r * std::sin(roll);
 }
 
 void Camera::applyLook(float& yaw, float& pitch, float dxPx, float dyPx)

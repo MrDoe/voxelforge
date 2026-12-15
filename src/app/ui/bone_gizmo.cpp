@@ -161,7 +161,7 @@ bool App::studioBoneGizmo(BoneGizmo& out)
     out.radius = glm::clamp(boneLen * 0.55f, 0.02f, 0.60f);
 
     const glm::ivec2 fb = viewportLogical();
-    const float tanHalf = tanHalfFov60();
+    const float tanHalf = viewTanHalfFov();
     out.centrePx = projectScreen(a, cam, tanHalf, fb);
     const glm::vec2 edge =
         projectScreen(a + out.radius * out.axis[1], cam, tanHalf, fb);
@@ -175,7 +175,7 @@ glm::vec2 App::studioRingPoint(const BoneGizmo& g, int axis, float t)
     const int i2 = (axis + 2) % 3;
     const glm::vec3 p = g.centre + g.radius *
         (std::cos(t) * g.axis[i1] + std::sin(t) * g.axis[i2]);
-    return projectScreen(p, m_camera, tanHalfFov60(), viewportLogical());
+    return projectScreen(p, m_camera, viewTanHalfFov(), viewportLogical());
 }
 
 int App::studioBoneRingAt(const BoneGizmo& g, glm::vec2 p, float slop)
@@ -408,7 +408,7 @@ void App::studioApplyBoneTranslate(glm::vec2 mouse)
     if (depth <= 0.01f)
         return;
     const glm::ivec2 fb = viewportLogical();
-    const float wpp = 2.f * depth * tanHalfFov60() /
+    const float wpp = 2.f * depth * viewTanHalfFov() /
                       float(std::max(1, fb.y));
     const glm::vec3 delta = m_camera.right() * (d.x * wpp) -
                             m_camera.up() * (d.y * wpp);
@@ -443,7 +443,7 @@ bool App::studioBeginBoneDrag(int boneIndex, int axis, const BoneGizmo& g,
         return false;
     float angle = 0.f;
     const glm::ivec2 fb = viewportLogical();
-    const float tanHalf = tanHalfFov60();
+    const float tanHalf = viewTanHalfFov();
     const int i1 = (axis + 1) % 3;
     const int i2 = (axis + 2) % 3;
     if (!planeAngle(mouse, g.centre, g.axis[axis], g.axis[i1], g.axis[i2],
@@ -493,7 +493,7 @@ void App::studioApplyBoneDrag(glm::vec2 mouse)
         return;
     }
     const glm::ivec2 fb = viewportLogical();
-    const float tanHalf = tanHalfFov60();
+    const float tanHalf = viewTanHalfFov();
     float angle = 0.f;
     if (!planeAngle(mouse, m_studio.gizmoCentre, m_studio.gizmoPlaneN,
                     m_studio.gizmoPlaneU, m_studio.gizmoPlaneV, m_camera,

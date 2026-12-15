@@ -21,6 +21,8 @@ layout(set = 0, binding = 41, rgba16f) uniform readonly highp image2D uSceneGPos
 // bind a 1x1 white / flat-normal dummy, so the multiplies below are identity.
 layout(set = 1, binding = 0) uniform sampler2D uAlbedo;
 layout(set = 1, binding = 1) uniform sampler2D uNormal;
+// The studio's reference picture (set 2; the 1x1 black dummy when none).
+layout(set = 2, binding = 0) uniform sampler2D uRef;
 
 layout(location = 0) in vec3 vWorld;
 layout(location = 1) in vec3 vNormal;
@@ -29,6 +31,7 @@ layout(location = 3) in float vAo;
 layout(location = 4) in vec2 vUV;
 layout(location = 5) in vec4 vTangent; // xyz tangent, w = handedness sign
 layout(location = 6) in float vSkin;    // 0..1: skin, shaded as skin
+layout(location = 7) in vec3 vRefH;     // homogeneous reference picture coords
 
 void main()
 {
@@ -57,6 +60,26 @@ void main()
 
     vec3 n = normalize(vNormal);
     vec3 albedo = vColor.rgb * vColor.rgb * texture(uAlbedo, vUV).rgb;
+    // The studio's reference picture projected onto the rest surface: mix 0
+    // leaves the albedo untouched. Faded where the surface turns away from
+    // the reference camera, so the back of the head does not carry the face.
+    {
+        const vec4 refInfo = wt.uWorlds[w].refInfo;
+        if (refInfo.x > 1e-4 && abs(vRefH.z) > 1e-5) {
+            const vec2 ruv = vRefH.xy / vRefH.z;
+            if (all(greaterThanEqual(ruv, vec2(0.0))) && all(lessThanEqual(ruv, vec2(1.0)))) {
+                vec3 c = texture(uRef, ruv).rgb;
+                // display-referred sRGB -> the linear albedo the lighting wants
+                c = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)),
+                        step(vec3(0.04045), c));
+                const float facing =
+                    dot(normalize(vNormal), normalize(refInfo.yzw - p));
+                const float wMix =
+                    clamp(refInfo.x, 0.0, 1.0) * smoothstep(-0.05, 0.20, facing);
+                albedo = mix(albedo, c, wMix);
+            }
+        }
+    }
     // Tangent-space normal detail through the file's own vertex tangents
     // (interpolated, hence stable at every distance). Both derivative-frame
     // forms tried before this (height-gradient, then cotangent) built the

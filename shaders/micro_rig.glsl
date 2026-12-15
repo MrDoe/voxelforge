@@ -83,6 +83,14 @@ struct MicroWorld {
     // rewrites only their rotations.
     vec4 bones;
     MicroBone bone[32]; // = MICRO_MAX_INFLUENCES
+    // The studio's REFERENCE PROJECTION (studio_reference.cpp): the three rows
+    // of the map from the REST vertex (aPos) to homogeneous picture pixels,
+    // and info = (mix, rest-world camera xyz). mix 0 = off. Mirrors the tail
+    // of MicroWorldRow in micro_svo_pass.cpp.
+    vec4 refRow0;
+    vec4 refRow1;
+    vec4 refRow2;
+    vec4 refInfo;
 };
 layout(std140, set = 0, binding = 7) readonly buffer WorldTable {
     MicroWorld uWorlds[256]; // = MAX_MICRO_WORLDS = kMicroMaxWorlds

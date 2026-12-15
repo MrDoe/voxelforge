@@ -23,7 +23,7 @@ namespace app {
 // would put the two halves of one interaction in two files.
 void App::updateBrushPreview()
 {
-    const float tanHalfFov = tanHalfFov60();
+    const float tanHalfFov = viewTanHalfFov();
     // The preview follows the live pick when the pointer is in the scene, and
     // otherwise falls back to the last scene pick (m_latchedHover) so resizing
     // the brush from the sidebar does not make the preview blink out. The

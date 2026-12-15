@@ -233,6 +233,46 @@ pose it.
   colour) and an even light from everywhere. *Save lights* writes
   `micro/<name>.lights`, read at the next start; `--anim-lights FILE` names
   another one. A `sun ELEV AZIM` line there places the sun (`--sun` wins).
+- **Reference picture:** the **Reference** group compares the model and its
+  textures with a photograph (`--anim-ref IMAGE`, any PNG/JPG) using the camera
+  fit JSON of the fitting pipeline (`--anim-ref-cams FILE`; the default is
+  `tools/sophia_face/fit.json` when present):
+  `{"cameras": {"front": [az, el, roll, dist, tx, ty, tz, f], ...}}` in the
+  model's source frame (x ahead, y left, z up, metres; the glTF stores
+  (x, z, -y)), focal `f` in pixels for an 864 x 1152 frame. Picking a camera
+  (`--anim-ref-cam front|left|right|short`) sets the studio view to that
+  camera with its own vertical field of view and roll (the engine's 60-degree
+  lens is overridden while the reference view is active) and locks it on the
+  target's current placement and behaviour transform; the model is projected
+  from its REST vertices, so pose and placement cannot move the comparison.
+  - **Compare modes** (`--anim-ref-mode overlay|diff|wipe`): `overlay` blends
+    the picture over the render at `--anim-ref-alpha`; `diff` shows
+    `|render - picture| * gain` (`--anim-ref-gain`); `wipe` shows the render
+    left of `--anim-ref-wipe` and the picture right of it. The comparison is a
+    compute dispatch over the finished LDR studio frame (`StudioRefPass`,
+    `shaders/studio_ref.comp`) and is pixel-exact when the render has the
+    picture's aspect (e.g. `--width 864 --height 1152`): picture pixel i lands
+    on render pixel i.
+  - **Photo on mesh** (`--anim-ref-mix 0..1`): projects the picture onto the
+    rest surface from the fitted camera (`glb_mesh.vert/.frag`, the projection
+    rows ride the micro world table); the mix replaces the albedo by 1.
+  - **Close-up crop** (`--anim-ref-scale S`, `--anim-ref-off X Y`): a picture
+    cut out of the 864 x 1152 frame maps frame pixel = picture pixel * S +
+    offset (the dry/wet close-ups).
+  - **Control points:** with **Control points** on, the `fit.json` `"points"`
+    (3D targets in the source frame) and the selected view's
+    `views.json` `"outline"` (frame pixels) are drawn in the reference view;
+    drag a handle to move one. **Save points** writes the edited numbers back
+    to those files (nothing is written automatically; the Blender build's
+    `project.Warp` bends the head onto them). Only unchanged numbers are kept
+    byte-for-byte; other keys and views are left untouched.
+  - **Save:** `--anim-ref-out FILE.png` (a headless shot; `--shot` accepts
+    `.png` as well) or the panel's **Save PNG** button (reads the finished
+    studio frame between frames).
+  - Headless hooks: `VF_TEST_REF_DRAG="kind:index:dx:dy"` simulates a
+    control-point drag in frame pixels (kind 1 fit point, 2 outline),
+    `VF_TEST_REF_SAVE=1` saves after startup, `VF_TEST_REF_POINTS=1` shows the
+    handles. Point `--anim-ref-cams` at a scratch copy when testing Save.
 
 Bones form a chain: each bone's rotation is relative to its parent. The studio
 only ever writes local rotations. `sampleTrackEuler` in `micro_clip.cpp` is
