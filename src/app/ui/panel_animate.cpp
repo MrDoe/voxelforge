@@ -254,6 +254,12 @@ void App::drawPanelAnimate()
             });
             hintLine("A close-up cut out of the 864x1152 frame: frame pixel = "
                      "picture pixel * scale + offset.");
+            controlRow("Region", [&] {
+                ImGui::SetNextItemWidth(-1.f);
+                ImGui::DragFloat4("##refRegion", &ref.region.x, 1.f, 0.f, 4096.f, "%.0f");
+            });
+            hintLine("Compare only inside this part of the picture (x0 y0 x1 y1, "
+                     "picture pixels; all zero = the whole picture).");
 
             controlRow("Save to", [&] {
                 ImGui::SetNextItemWidth(-1.f);

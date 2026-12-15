@@ -136,6 +136,11 @@ struct StudioRef {
     // picture pixel * cropScale + cropOffset (the photos/dry offsets).
     float cropScale = 1.f;
     glm::vec2 cropOffset { 0.f };
+    // Compare only inside this part of the picture (picture pixels
+    // x0,y0,x1,y1): a target picture pasted into a wider frame (the studio
+    // targets sit in the 864x1152 frame at 96,101) shows the overlay only over
+    // its own crop. All zero = the whole picture.
+    glm::vec4 region { 0.f };
     // The view camera is the reference camera (locked, with its own lens)
     bool view = false;
     // The PNG the Save button writes (also --anim-ref-out)

@@ -42,7 +42,11 @@ left of the split, picture right). The picture maps to the render by
 `picture = screen * sc + ofs` where `sc = 2 f tanHalfY / (H * cropScale)`:
 at the picture's aspect (864x1152) the mapping is exactly 1:1, and a close-up
 crop (`cropScale`, `cropOffset`) maps through the full frame. Pixels outside
-the picture keep the render. It is dispatched only when a mode and a fitted
+the picture keep the render. `region` (picture pixels x0,y0,x1,y1, zero = all)
+restricts the compare to that sub-rect: the studio targets are pasted into the
+864x1152 frame at 96,101 (672x950), so the overlay/diff/wipe only covers the
+crop there (pixels outside stay the render; control-point handles outside are
+hidden and not draggable). It is dispatched only when a mode and a fitted
 camera are active.
 
 ## Photo on the mesh
@@ -74,8 +78,10 @@ written automatically.
 `--anim-ref IMAGE`, `--anim-ref-cams FILE` (default
 `tools/sophia_face/fit.json`), `--anim-ref-cam NAME|none`, `--anim-ref-mode
 off|overlay|diff|wipe`, `--anim-ref-alpha/-wipe/-mix/-gain/-scale`,
-`--anim-ref-off X Y`, `--anim-ref-out FILE.png` (acts as `--shot`; `--shot`
+`--anim-ref-off X Y`, `--anim-ref-region X0 Y0 X1 Y1` (picture pixels),
+`--anim-ref-out FILE.png` (acts as `--shot`; `--shot`
 also accepts `.png`). Headless hooks: `VF_TEST_REF_DRAG="kind:index:dx:dy"`,
 `VF_TEST_REF_SAVE=1`, `VF_TEST_REF_POINTS=1`. Panel: sidebar **Reference**
 group (picture, cameras JSON, camera combo, compare modes, opacity/wipe/gain,
-photo-on-mesh mix, crop scale/offset, Save PNG, Control points + Save/Reload).
+photo-on-mesh mix, crop scale/offset, region, Save PNG, Control points +
+Save/Reload).

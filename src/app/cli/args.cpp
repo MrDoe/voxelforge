@@ -128,6 +128,11 @@ Args parseArgs(int argc, char** argv)
             a.animRefOffset = { float(atof(argv[i + 1])), float(atof(argv[i + 2])) };
             a.animRefOffSet = true;
             i += 2;
+        } else if (s == "--anim-ref-region" && i + 4 < argc) {
+            a.animRefRegion = { float(atof(argv[i + 1])), float(atof(argv[i + 2])),
+                                float(atof(argv[i + 3])), float(atof(argv[i + 4])) };
+            a.animRefRegionSet = true;
+            i += 4;
         } else if (s == "--anim-ref-out" && i + 1 < argc) {
             a.animRefOut = argv[++i];
         } else if ((s=="--llm-url" || s=="--ollama-url") && i+1<argc) a.llmUrl = argv[++i];

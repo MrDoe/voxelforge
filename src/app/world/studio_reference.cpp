@@ -358,10 +358,20 @@ struct RefBasis {
     float tanHalf = 0.25f;
 };
 
+// A picture that is the WHOLE 864 x 1152 frame (no close-up crop) may still be
+// a pixel narrower or wider than the frame (the dress photo is 863 px): treat
+// it as the full frame, so its own pixel grid is stretched onto the frame
+// instead of being cut off at the right edge by one column.
+bool isFullFrame(const StudioRef& ref)
+{
+    return ref.cropScale == 1.f && ref.cropOffset.x == 0.f && ref.cropOffset.y == 0.f;
+}
+
 // A fit camera -> the REST-world camera and the rest-vertex -> homogeneous
 // picture pixel map. `S` maps a REST world point to the model's source frame.
 RefBasis computeRefBasis(const std::array<float, 8>& c, const glm::mat4& S,
-                         float cropScale, glm::vec2 cropOffset, int picW, int picH)
+                         float cropScale, glm::vec2 cropOffset, int picW, int picH,
+                         bool fullFrame)
 {
     RefBasis out;
     FitBasis fb;
@@ -381,14 +391,16 @@ RefBasis computeRefBasis(const std::array<float, 8>& c, const glm::mat4& S,
     out.tanHalf = 0.5f * kRefFrameH / f;
     // rest -> homogeneous picture pixels: (numU, numV, den), u = numU/den.
     // In source coordinates: den = (p - posS).fwdS,
-    // numU = (0.5*W - offX)*den + f*(p - posS).rS (scaled by 1/(cropScale*wPic)).
+    // numU = cu*den + f*(p - posS).rS. A full-frame picture is expressed in
+    // its own normalized uv (cu = 0.5, ku = f/864) so a picture that is one
+    // pixel off the frame still spans it exactly; a close-up maps its crop.
     const float wPic = float(picW > 0 ? picW : int(kRefFrameW));
     const float hPic = float(picH > 0 ? picH : int(kRefFrameH));
     const float s = std::max(cropScale, 1e-3f);
-    const float ku = f / (s * wPic);
-    const float kv = f / (s * hPic);
-    const float cu = (0.5f * kRefFrameW - cropOffset.x) / (s * wPic);
-    const float cv = (0.5f * kRefFrameH - cropOffset.y) / (s * hPic);
+    const float ku = fullFrame ? f / kRefFrameW : f / (s * wPic);
+    const float kv = fullFrame ? f / kRefFrameH : f / (s * hPic);
+    const float cu = fullFrame ? 0.5f : (0.5f * kRefFrameW - cropOffset.x) / (s * wPic);
+    const float cv = fullFrame ? 0.5f : (0.5f * kRefFrameH - cropOffset.y) / (s * hPic);
     const glm::vec3 uLin = cu * fwdS + ku * rS;
     const glm::vec3 vLin = cv * fwdS - kv * uS;
     const glm::vec3 dLin = fwdS;
@@ -665,7 +677,7 @@ void App::studioRefPush()
                             : glm::mat4(1.f);
     const StudioRef& ref = m_studio.ref;
     const RefBasis rb = computeRefBasis(m_studioRefCam, S, ref.cropScale, ref.cropOffset,
-                                        ref.width, ref.height);
+                                        ref.width, ref.height, isFullFrame(ref));
     if (!rb.ok)
         return;
     const glm::vec4 info(glm::clamp(ref.mix, 0.f, 1.f), rb.posR);
@@ -684,7 +696,7 @@ void App::studioApplyRefCamera()
                             : glm::mat4(1.f);
     const StudioRef& ref = m_studio.ref;
     const RefBasis rb = computeRefBasis(m_studioRefCam, S, ref.cropScale, ref.cropOffset,
-                                        ref.width, ref.height);
+                                        ref.width, ref.height, isFullFrame(ref));
     if (!rb.ok)
         return;
     m_studioRefTanHalf = rb.tanHalf;
@@ -758,6 +770,7 @@ void App::studioRefStartup()
     if (a.animRefGain >= 0.f) ref.diffGain = a.animRefGain;
     if (a.animRefScale >= 0.f) ref.cropScale = a.animRefScale;
     if (a.animRefOffSet) ref.cropOffset = a.animRefOffset;
+    if (a.animRefRegionSet) ref.region = a.animRefRegion;
     if (!a.animRefMode.empty()) {
         const std::string& m = a.animRefMode;
         if (m == "off") ref.mode = 0;
@@ -900,14 +913,25 @@ void App::studioRefCompareDispatch(VkCommandBuffer cmd)
     // pixels, and the crop scale maps the frame onto the loaded picture.
     const float tanHalfY = viewTanHalfFov();
     const float fct = m_studioRefCam[7];
-    const float s = std::max(ref.cropScale, 1e-3f);
-    const float sc = 2.f * fct * tanHalfY / (float(H) * s);
-    const glm::vec2 scale(sc, sc);
-    const glm::vec2 offset((0.5f * kRefFrameW - ref.cropOffset.x) / s - sc * 0.5f * float(W),
+    glm::vec2 scale(1.f), offset(0.f);
+    if (isFullFrame(ref) && ref.width > 0 && ref.height > 0) {
+        // the whole frame, stretched onto the picture's own pixel grid
+        const float scF = 2.f * fct * tanHalfY / float(H); // frame px per screen px
+        const glm::vec2 stretch(float(ref.width) / kRefFrameW,
+                                float(ref.height) / kRefFrameH);
+        scale = glm::vec2(scF) * stretch;
+        offset = glm::vec2(0.5f * kRefFrameW - scF * 0.5f * float(W),
+                           0.5f * kRefFrameH - scF * 0.5f * float(H)) * stretch;
+    } else {
+        const float s = std::max(ref.cropScale, 1e-3f);
+        const float sc = 2.f * fct * tanHalfY / (float(H) * s);
+        scale = glm::vec2(sc, sc);
+        offset = glm::vec2((0.5f * kRefFrameW - ref.cropOffset.x) / s - sc * 0.5f * float(W),
                            (0.5f * kRefFrameH - ref.cropOffset.y) / s - sc * 0.5f * float(H));
+    }
     m_studioRefPass.record(cmd, W, H, ref.mode, ref.diffGain, scale, offset,
                            glm::vec2(float(ref.width), float(ref.height)), ref.wipe,
-                           ref.alpha);
+                           ref.alpha, ref.region);
 }
 
 bool App::studioRefSavePoints()
@@ -1028,12 +1052,33 @@ void App::studioRefDrawPoints()
     const float tanHalfY = viewTanHalfFov();
     const float fct = m_studioRefCam[7];
     const float cs = std::max(ref.cropScale, 1e-3f);
-    const float sc = 2.f * fct * tanHalfY / (Ho * cs);
-    const glm::vec2 ofs((0.5f * kRefFrameW - ref.cropOffset.x) / cs - sc * 0.5f * Wo,
-                        (0.5f * kRefFrameH - ref.cropOffset.y) / cs - sc * 0.5f * Ho);
-    const auto offFromPic = [&](const glm::vec2& pic) { return (pic - ofs) / sc; };
+    const bool fullFrame = isFullFrame(ref) && ref.width > 0 && ref.height > 0;
+    const float scF = 2.f * fct * tanHalfY / Ho; // frame px per offscreen px
+    glm::vec2 sc2(1.f), ofs(0.f), stretch(1.f);
+    if (fullFrame) {
+        stretch = glm::vec2(float(ref.width) / kRefFrameW,
+                            float(ref.height) / kRefFrameH);
+        sc2 = glm::vec2(scF) * stretch;
+        ofs = glm::vec2(0.5f * kRefFrameW - scF * 0.5f * Wo,
+                        0.5f * kRefFrameH - scF * 0.5f * Ho) * stretch;
+    } else {
+        sc2 = glm::vec2(scF / cs);
+        ofs = glm::vec2((0.5f * kRefFrameW - ref.cropOffset.x) / cs - sc2.x * 0.5f * Wo,
+                        (0.5f * kRefFrameH - ref.cropOffset.y) / cs - sc2.y * 0.5f * Ho);
+    }
+    const auto offFromPic = [&](const glm::vec2& pic) {
+        return glm::vec2((pic.x - ofs.x) / sc2.x, (pic.y - ofs.y) / sc2.y);
+    };
     const auto picFromFrame = [&](glm::vec2 fr) {
-        return (fr - ref.cropOffset) / cs;
+        return fullFrame ? fr * stretch : (fr - ref.cropOffset) / cs;
+    };
+    const float framePerScreen = fullFrame ? scF : scF / cs;
+    // the region the compare covers (picture pixels; 0 = all): handles outside
+    // it are invisible in the overlay, so they are neither shown nor dragged
+    const auto inRegion = [&](const glm::vec2& pic) {
+        return !(ref.region.z > 0.f && ref.region.w > 0.f) ||
+               (pic.x >= ref.region.x && pic.y >= ref.region.y &&
+                pic.x < ref.region.z && pic.y < ref.region.w);
     };
     FitBasis fb;
     if (!fitCameraBasis(m_studioRefCam, fb))
@@ -1049,8 +1094,8 @@ void App::studioRefDrawPoints()
         return true;
     };
     const glm::vec2 mouseOff(io.MousePos.x / dpi.x, io.MousePos.y / dpi.y);
-    const glm::vec2 mousePic = mouseOff * sc + ofs;
-    const float tolPic = 12.f * sc / std::max(dpi.x, 1e-3f);
+    const glm::vec2 mousePic(mouseOff.x * sc2.x + ofs.x, mouseOff.y * sc2.y + ofs.y);
+    const float tolPic = 12.f * sc2.x / std::max(dpi.x, 1e-3f);
     int bestKind = 0, bestIdx = -1;
     float bestD = tolPic;
     const bool canInteract = !io.WantCaptureMouse && !io.WantTextInput && !m_editActive &&
@@ -1059,7 +1104,7 @@ void App::studioRefDrawPoints()
     if (canInteract) {
         for (size_t i = 0; i < ref.points.size(); ++i) {
             glm::vec2 pic;
-            if (!fitPointPic(ref.points[i], pic))
+            if (!fitPointPic(ref.points[i], pic) || !inRegion(pic))
                 continue;
             const float d = glm::length(pic - mousePic);
             if (d < bestD) {
@@ -1070,6 +1115,8 @@ void App::studioRefDrawPoints()
         }
         for (size_t i = 0; i < ref.outline.size(); ++i) {
             const glm::vec2 pic = picFromFrame({ ref.outline[i].x, ref.outline[i].y });
+            if (!inRegion(pic))
+                continue;
             const float d = glm::length(pic - mousePic);
             if (d < bestD) {
                 bestD = d;
@@ -1087,7 +1134,7 @@ void App::studioRefDrawPoints()
     }
     if (ref.dragKind && ImGui::IsMouseDown(0)) {
         const glm::vec2 dm = mouseOff - ref.dragStartMouse; // offscreen px
-        const glm::vec2 df = dm * (sc * cs);                // frame px
+        const glm::vec2 df = dm * framePerScreen;           // frame px
         if (ref.dragKind == 2 && ref.dragIndex >= 0 &&
             size_t(ref.dragIndex) < ref.outline.size()) {
             ref.outline[size_t(ref.dragIndex)].x = ref.dragStartValue.x + df.x;
@@ -1114,7 +1161,7 @@ void App::studioRefDrawPoints()
     };
     for (size_t i = 0; i < ref.points.size(); ++i) {
         glm::vec2 pic;
-        if (!fitPointPic(ref.points[i], pic))
+        if (!fitPointPic(ref.points[i], pic) || !inRegion(pic))
             continue;
         const glm::vec2 l = toLogical(offFromPic(pic));
         if (l.x < -30.f || l.y < -30.f || l.x > io.DisplaySize.x + 30.f ||
@@ -1132,6 +1179,8 @@ void App::studioRefDrawPoints()
     }
     for (size_t i = 0; i < ref.outline.size(); ++i) {
         const glm::vec2 pic = picFromFrame({ ref.outline[i].x, ref.outline[i].y });
+        if (!inRegion(pic))
+            continue;
         const glm::vec2 l = toLogical(offFromPic(pic));
         if (l.x < -30.f || l.y < -30.f || l.x > io.DisplaySize.x + 30.f ||
             l.y > io.DisplaySize.y + 30.f)

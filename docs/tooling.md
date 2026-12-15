@@ -259,6 +259,13 @@ pose it.
   - **Close-up crop** (`--anim-ref-scale S`, `--anim-ref-off X Y`): a picture
     cut out of the 864 x 1152 frame maps frame pixel = picture pixel * S +
     offset (the dry/wet close-ups).
+  - **Region** (`--anim-ref-region X0 Y0 X1 Y1`, picture pixels): compare
+    only inside that part of the picture. A target picture pasted into a
+    wider frame (the studio targets sit in the 864 x 1152 frame at 96,101,
+    672 x 950) shows the overlay/diff/wipe only over its own crop; pixels
+    outside keep the render and control-point handles outside are hidden.
+    All zero = the whole picture. Panel: the Reference group's **Region**
+    field.
   - **Control points:** with **Control points** on, the `fit.json` `"points"`
     (3D targets in the source frame) and the selected view's
     `views.json` `"outline"` (frame pixels) are drawn in the reference view;

@@ -13,6 +13,7 @@ layout(push_constant) uniform PC {
     vec4 extentMode; // x = extent w, y = extent h, z = mode (1 overlay, 2 diff, 3 wipe), w = gain
     vec4 map;        // xy = picture = screen * xy + zw ; zw = offset
     vec4 params;     // x = wipe (fraction of width), y = alpha, z = picture w, w = picture h
+    vec4 region;     // only this part of the picture (xy = x0,y0, zw = x1,y1, picture px; 0 = all)
 } pc;
 
 void main()
@@ -25,6 +26,9 @@ void main()
     const vec2 uv = pic / vec2(pc.params.z, pc.params.w);
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0))))
         return;
+    if (pc.region.z > 0.0 && pc.region.w > 0.0 &&
+        (pic.x < pc.region.x || pic.y < pc.region.y || pic.x >= pc.region.z || pic.y >= pc.region.w))
+        return; // a target picture pasted into a wider frame: only its own crop
     const vec4 base = imageLoad(uOut, ip);
     const vec3 photo = texture(uRef, uv).rgb;
     const int mode = int(pc.extentMode.z + 0.5);

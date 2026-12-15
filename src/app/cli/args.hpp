@@ -43,6 +43,8 @@ struct Args {
     float animRefScale = -1.f;  // close-up crop scale (picture -> frame pixels)
     glm::vec2 animRefOffset { 0.f }; // close-up crop offset in frame pixels
     bool animRefOffSet = false;
+    glm::vec4 animRefRegion { 0.f }; // compare only inside this picture sub-rect
+    bool animRefRegionSet = false;
     std::string animRefOut;     // PNG output (implies a headless shot)
     std::string shot;    // dump one frame to PPM and exit
     std::vector<ShotSpec> shots; // --shotlist: one load, N cameras

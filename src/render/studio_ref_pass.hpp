@@ -27,10 +27,12 @@ public:
 
     // mode: 1 overlay, 2 difference, 3 wipe. `scale`/`offset`: picture pixel
     // = screen pixel * scale + offset; picSize in pixels; wipe as a fraction
-    // of the view width; alpha for the overlay; gain for the difference.
+    // of the view width; alpha for the overlay; gain for the difference;
+    // `region` (picture pixels x0,y0,x1,y1; all zero = the whole picture) is
+    // the only part of the picture the pass draws.
     void record(VkCommandBuffer cmd, uint32_t extentW, uint32_t extentH, int mode,
                 float gain, glm::vec2 scale, glm::vec2 offset, glm::vec2 picSize,
-                float wipe, float alpha) const;
+                float wipe, float alpha, glm::vec4 region) const;
 
 private:
     const Context* m_ctx = nullptr;

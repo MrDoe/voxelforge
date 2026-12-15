@@ -38,7 +38,7 @@ bool StudioRefPass::init(const Context& ctx)
     if (vkCreateDescriptorSetLayout(dev, &li, nullptr, &m_setLayout) != VK_SUCCESS)
         return false;
 
-    VkPushConstantRange pcr { VK_SHADER_STAGE_COMPUTE_BIT, 0, 3 * sizeof(glm::vec4) };
+    VkPushConstantRange pcr { VK_SHADER_STAGE_COMPUTE_BIT, 0, 4 * sizeof(glm::vec4) };
     VkPipelineLayoutCreateInfo pli { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
     pli.setLayoutCount = 1;
     pli.pSetLayouts = &m_setLayout;
@@ -142,7 +142,8 @@ void StudioRefPass::setReferenceImage(VkImageView view)
 
 void StudioRefPass::record(VkCommandBuffer cmd, uint32_t extentW, uint32_t extentH,
                            int mode, float gain, glm::vec2 scale, glm::vec2 offset,
-                           glm::vec2 picSize, float wipe, float alpha) const
+                           glm::vec2 picSize, float wipe, float alpha,
+                           glm::vec4 region) const
 {
     if (m_pipeline == VK_NULL_HANDLE || !m_set || !m_outView)
         return;
@@ -150,10 +151,12 @@ void StudioRefPass::record(VkCommandBuffer cmd, uint32_t extentW, uint32_t exten
         glm::vec4 extentMode;
         glm::vec4 map;
         glm::vec4 params;
+        glm::vec4 region;
     } pc;
     pc.extentMode = glm::vec4(float(extentW), float(extentH), float(mode), gain);
     pc.map = glm::vec4(scale, offset);
     pc.params = glm::vec4(wipe, alpha, picSize);
+    pc.region = region;
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_layout, 0, 1, &m_set, 0,
                             nullptr);
