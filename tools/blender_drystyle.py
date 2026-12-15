@@ -32,6 +32,12 @@ CENTRE = Vector((0.004, 0.0, 0.728))       # of her skull
 RADII = (0.120, 0.094, 0.118)               # (her brow reaches further: FRONT)
 FRONT = 0.148               # x (front/back), y, z
 PLAIN = 0.74                                # of the block: brown; the rest caramel tips
+# What the strands' colours are multiplied by, in linear light: the engine's
+# tone curve (AgX) reddens and darkens colours this dark more than the camera
+# of the reference pictures did. Measured: rendered from the pictures' own
+# cameras under micro/sophia.lights, the hair then has their colour (median
+# where both show hair: green/red 0.70, blue/red 0.40).
+HAIR_GAIN = np.array([1.72, 2.52, 3.33])
 PATCHES = ((4, 8), (2, 6), (2, 4), (1, 4), (1, 2))  # cells of the atlas, wide x tall
 STRANDS = 8200
 POINTS = 22
@@ -150,6 +156,13 @@ class DryHair:
         """With `keep_hair` only her head is made anew (the face the pictures show)
         and the scan's wet locks stay, bent along with it; the rest is left."""
         self.keep_hair = keep_hair
+        self._envelope(body, 0.95)
+        self.W0 = pix.shape[1]
+        self._made(body, pix)
+
+    def _envelope(self, body, least):
+        """How far her head reaches from CENTRE, direction by direction (radius):
+        the outermost surface, kept within `least`..1.03 of the ellipsoid."""
         tree = BVHTree.FromObject(body, bpy.context.evaluated_depsgraph_get())
         table = np.zeros((self.TH, self.PH))
         for i in range(self.TH):
@@ -165,12 +178,15 @@ class DryHair:
                     far = (hit[0] - CENTRE).length
                     start = hit[0] + d * 1e-4
                 e = _ellipsoid(d)
-                table[i, j] = min(max(far, e * 0.95), e * 1.03)
+                table[i, j] = min(max(far, e * least), e * 1.03)
         for _ in range(3):  # even out ears and single locks
             table = (table * 2 + np.roll(table, 1, 1) + np.roll(table, -1, 1)
                      + np.vstack([table[:1], table[:-1]]) + np.vstack([table[1:], table[-1:]])) / 6
         self.table = table
-        self.W0 = pix.shape[1]
+
+    def _made(self, body, pix):
+        """Measure her, take off what goes and make her head anew."""
+        keep_hair = self.keep_hair
         names = [g.name for g in body.vertex_groups]
         self.worn = [(v.co.copy(), [(names[g.group], g.weight) for g in v.groups if g.weight > 0])
                      for v in body.data.vertices]  # for weighting what is made anew
@@ -1353,7 +1369,10 @@ class DryHair:
         mix = np.clip((along - 0.30) / 0.55, 0.0, 1.0)
         tone[:, plain:] = tone[:, plain:] * (1 - mix) + caramel * mix
         grain = rng.uniform(0.93, 1.07, (h // 8 + 1, w, 1)).repeat(8, 0)[:h]
-        pix[y0: y0 + h, x0: x0 + w, :3] = np.clip(tone * ramp[None, :, None] * grain, 0, 1)
+        block = np.clip(tone * ramp[None, :, None] * grain, 0, 1)
+        # (as the cards read it: voxel/fur_cards.cpp decodes with a power of 2.2)
+        block = (block ** 2.2 * HAIR_GAIN) ** (1 / 2.2)
+        pix[y0: y0 + h, x0: x0 + w, :3] = np.clip(block, 0, 1)
         flat(x0, y0, w, h)
         self.uv = (x0 / W, y0 / H, w / W, h / H)
         print("dry: hair colours at cell", (gx, gy), "cells", (pw, ph))
@@ -1377,7 +1396,7 @@ class DryHair:
     def _path(self, root, lift, front, rng):
         side = 1.0 if root.y >= 0 else -1.0
         step = 0.016
-        beside_at = rng.uniform(-0.082, -0.044) if root.x > -0.035 and not front else None
+        beside_at = rng.uniform(-0.050, -0.012) if root.x > -0.035 and not front else None
         over = root.x > -0.045 and abs(root.y) > 0.030 and rng.random() < 0.30  # over her shoulder
         end = rng.uniform(-0.045, 0.035)  # how much short of, or past, the V
         p = self._on_head(root, lift * 0.3)
@@ -1385,6 +1404,8 @@ class DryHair:
         pts = [p.copy()]
         for n in range(1, 48):
             if p.z < 0.372 + 0.085 * min(abs(p.y) / 0.11, 1.0) ** 2 + end:
+                break
+            if over and p.z < 0.565 + end * 0.3:  # the pictures: on her shoulder, no further
                 break
             if p.z > 0.755:
                 if front:
@@ -1402,6 +1423,8 @@ class DryHair:
             d += Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))) * 0.035
             p = p + d.normalized() * step
             here = lift * smooth(0.0, 0.10, n * step)
+            # the back of her crown stands fuller from the root on
+            here += 0.012 * smooth(-0.02, -0.09, p.x) * smooth(0.70, 0.80, p.z) * smooth(0.0, 0.03, n * step)
             if p.z > 0.668:  # hug the skull, never sink into it
                 q = self._on_head(p, here)
                 if p.z > 0.745 or (p - CENTRE).length < (q - CENTRE).length:
@@ -1417,7 +1440,7 @@ class DryHair:
                     p.y = side * (0.080 - (0.080 - abs(p.y)) * 0.4)
             if p.z < 0.775 and abs(p.y) > 0.060 and not front:  # behind the ear
                 behind_ear = float(np.interp(p.z, (0.58, 0.66, 0.70, 0.745, 0.775, 0.800),
-                                             (-0.045, -0.060, -0.058, -0.048, -0.012, 0.070)))
+                                             (-0.025, -0.035, -0.040, -0.044, -0.012, 0.070)))
                 if p.x > behind_ear:
                     p.x = behind_ear + (p.x - behind_ear) * 0.10
             if over and p.z < 0.600:  # forward and down, lying on collarbone and strap
@@ -1429,9 +1452,9 @@ class DryHair:
                 p.y = side * max(abs(p.y), 0.070)
             if p.z < 0.668 and not (over and p.z < 0.600):  # behind her neck and shoulders
                 behind = float(np.interp(p.z, self.zs, self.back)) - 0.006 - lift
-                beside = smooth(0.058, 0.082, abs(p.y)) * smooth(0.545, 0.600, p.z)
+                beside = smooth(0.045, 0.065, abs(p.y)) * smooth(0.545, 0.600, p.z)
                 limit = behind + (0.055 if front else 0.035) * (abs(p.y) / 0.10) ** 2
-                limit = limit * (1.0 - beside) + (-0.046) * beside
+                limit = limit * (1.0 - beside) + (-0.028) * beside  # right behind the ear
                 w = smooth(0.668, 0.585, p.z)
                 if p.x > limit:
                     p.x -= (p.x - limit) * w
@@ -1447,6 +1470,9 @@ class DryHair:
         return [Vector((xyz[0][i], xyz[1][i], xyz[2][i])) for i in range(POINTS)]
 
     def build(self, body):
+        # the strands lie on her new head, not on the scan's wet cap the
+        # envelope was first measured round (that stood 6 mm proud on top)
+        self._envelope(body, 0.70)
         rng = random.Random(11)
         u0, v0, du, dv = self.uv
         verts, faces, uvs, normals, opened = [], [], [], [], []
@@ -1498,7 +1524,10 @@ class DryHair:
             stray = rng.random() < 0.03
             front = root.x > 0.025 and abs(root.y) < 0.05 and rng.random() < 0.0
             depth = rng.random()
-            lift = (depth ** 1.2 * 0.017 + 0.0015) * (1.0 - 0.6 * smooth(0.02, 0.09, root.x))
+            # flat on top, fuller behind and at the sides (the pictures: 1 cm
+            # more volume behind, the hair widening toward her shoulders)
+            reach = 0.0085 + 0.016 * smooth(-0.01, -0.08, root.x) + 0.010 * smooth(0.035, 0.075, abs(root.y))
+            lift = (depth ** 1.2 * reach + 0.0015) * (1.0 - 0.6 * smooth(0.02, 0.09, root.x))
             pts = self._path(root, lift, front, rng)
             # strands growing together run together: each lock has a leader
             small = (round(root.x / 0.022), round(root.y / 0.019), round(root.z / 0.022), front)
@@ -1511,6 +1540,10 @@ class DryHair:
                     pts[n] = pts[n].lerp(leader[n] + (pts[n] - leader[n]) * 0.20, draw)
             frizz = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 0.5))) * (0.010 if stray else 0.0012)
             for n, p in enumerate(pts):  # a loose wave below the ears, lock by lock
+                # falling, it spreads toward her shoulders (seen from before)
+                # (only what lies behind: what falls by her ear stays close to her neck)
+                p.y += (math.copysign(0.025, p.y) * smooth(0.70, 0.58, p.z) * smooth(0.03, 0.07, abs(p.y))
+                        * smooth(-0.025, -0.055, p.x))
                 w = smooth(0.715, 0.57, p.z)
                 p.y += 0.0145 * ph[2] * math.sin(p.z * ph[1] + ph[0]) * w
                 p.x += 0.0090 * ph[2] * math.sin(p.z * ph[1] * 0.8 + 2 * ph[0]) * w
