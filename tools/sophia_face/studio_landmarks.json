@@ -1,0 +1,217 @@
+{
+ "_about": "Studio target pictures: named landmarks in pixels of the 864x1152 frame (refs/sfront3.jpg, sleft.jpg, sright.jpg), confirmed by Christoph 2026-12-15. \"*\": read by hand; \"geschätzt\": under hair.",
+ "sfront": {
+  "Nasenwurzel": [
+   433.0,
+   562.4
+  ],
+  "Nasenspitze": [
+   431.7,
+   619.1
+  ],
+  "Subnasale": [
+   432.4,
+   626.6
+  ],
+  "Kinnunterseite": [
+   432.9,
+   714.6
+  ],
+  "Iris R": [
+   385.2,
+   547.4
+  ],
+  "Iris L": [
+   484.5,
+   548.6
+  ],
+  "Augenwinkel aussen R": [
+   366.6,
+   548.4
+  ],
+  "Augenwinkel innen R": [
+   408.0,
+   554.6
+  ],
+  "Augenwinkel innen L": [
+   459.9,
+   555.2
+  ],
+  "Augenwinkel aussen L": [
+   502.7,
+   549.6
+  ],
+  "Mundwinkel R": [
+   393.8,
+   652.0
+  ],
+  "Mundwinkel L": [
+   471.9,
+   653.6
+  ],
+  "Lippenlinie": [
+   432.4,
+   657.6
+  ],
+  "Glabella": [
+   433.1,
+   535.9
+  ],
+  "Kieferwinkel R (geschätzt)": [
+   356.8,
+   657.9
+  ],
+  "Kieferwinkel L (geschätzt)": [
+   509.4,
+   657.9
+  ],
+  "Haaransatz": [
+   434.0,
+   438.0
+  ],
+  "Scheitel (Schädel, geschätzt)": [
+   434.0,
+   370.0
+  ],
+  "Braue innen R": [
+   413.3,
+   536.2
+  ],
+  "Braue innen L": [
+   453.6,
+   535.6
+  ],
+  "Braue Mitte R": [
+   369.6,
+   515.9
+  ],
+  "Braue Mitte L": [
+   499.1,
+   515.8
+  ]
+ },
+ "sleft": {
+  "Nasenspitze": [
+   255.0,
+   512.0
+  ],
+  "Nasenwurzel": [
+   284.0,
+   449.0
+  ],
+  "Glabella": [
+   277.0,
+   436.0
+  ],
+  "Subnasale": [
+   278.0,
+   539.0
+  ],
+  "Lippenlinie": [
+   283.0,
+   565.0
+  ],
+  "Unterlippe": [
+   280.0,
+   572.0
+  ],
+  "Kinnvorderseite": [
+   288.0,
+   600.0
+  ],
+  "Kinnunterseite": [
+   317.0,
+   627.0
+  ],
+  "Scheitel (Schädel, geschätzt)": [
+   430.0,
+   294.0
+  ],
+  "Haaransatz": [
+   287.0,
+   378.0
+  ],
+  "Ohr oben": [
+   463,
+   460
+  ],
+  "Tragus": [
+   443,
+   503
+  ],
+  "Ohrläppchen": [
+   447,
+   541
+  ],
+  "Iris": [
+   327,
+   470
+  ],
+  "Kieferwinkel (geschätzt)": [
+   436,
+   574
+  ]
+ },
+ "sright": {
+  "Nasenspitze": [
+   611.0,
+   519.0
+  ],
+  "Nasenwurzel": [
+   580.0,
+   461.0
+  ],
+  "Glabella": [
+   588.0,
+   437.0
+  ],
+  "Subnasale": [
+   587.0,
+   539.0
+  ],
+  "Lippenlinie": [
+   583.0,
+   565.0
+  ],
+  "Unterlippe": [
+   585.0,
+   570.0
+  ],
+  "Kinnvorderseite": [
+   576.0,
+   595.0
+  ],
+  "Kinnunterseite": [
+   551.0,
+   627.0
+  ],
+  "Scheitel (Schädel, geschätzt)": [
+   419.1,
+   295.0
+  ],
+  "Haaransatz": [
+   577.0,
+   377.0
+  ],
+  "Ohr oben": [
+   396,
+   461
+  ],
+  "Tragus": [
+   425,
+   503
+  ],
+  "Ohrläppchen": [
+   409,
+   542
+  ],
+  "Iris": [
+   541,
+   470
+  ],
+  "Kieferwinkel (geschätzt)": [
+   424,
+   574
+  ]
+ }
+}

@@ -19,6 +19,15 @@ for kind in "sophia:0" "sophia_dry:1"; do
     VF_DRY=$dry VF_HEAD=1 VF_FACE_PHOTOS=$photos PATH=/usr/bin:/bin blender -b "$M/sophia.blend" --python-exit-code 1 \
         --python tools/blender_sophia_mouth.py -- "$T/$name.rigged.glb"
     python3 tools/mouth_cut.py "$T/$name.rigged.glb" "$T/$name.cut.glb"
+    if [ "$dry" = 1 ] && [ -f tools/sophia_face/model_landmarks.json ]; then
+        # her head bent so its landmarks meet the studio pictures' (tools/sophia_face/
+        # studio_landmarks.json); model_landmarks.json: the same points read off this
+        # build's renders before the bend - read them anew if the head's build changes
+        # (the wet model shares her head's shape, but its locks hide the ears: not yet)
+        "${VF_FIT_PYTHON:-$HOME/.venvs/sophia-fit/bin/python}" tools/sophia_face/studio_warp.py \
+            "$T/$name.cut.glb" "$T/$name.warp.glb" tools/sophia_face/model_landmarks.json
+        mv "$T/$name.warp.glb" "$T/$name.cut.glb"
+    fi
     if [ "$dry" = 1 ] && [ -n "$photos" ]; then
         # the dry hair's strands coloured from the studio pictures (needs torch + nvdiffrast)
         "${VF_FIT_PYTHON:-$HOME/.venvs/sophia-fit/bin/python}" tools/sophia_face/hair_photo.py \
