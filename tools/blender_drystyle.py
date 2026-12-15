@@ -1531,7 +1531,7 @@ class DryHair:
         side = 1.0 if root.y >= 0 else -1.0
         step = 0.016
         beside_at = rng.uniform(-0.050, -0.012) if root.x > -0.035 and not front else None
-        over = root.x > -0.045 and abs(root.y) > 0.030 and rng.random() < 0.30  # over her shoulder
+        over = root.x > -0.045 and abs(root.y) > 0.030 and rng.random() < 0.45  # over her shoulder (the turn videos: much of it in front)
         end = rng.uniform(-0.045, 0.035)  # how much short of, or past, the V
         p = self._on_head(root, lift * 0.3)
         d = Vector((-0.3, side * 0.6, -0.7) if front else (-0.7, side * 0.5, -0.3)).normalized()
@@ -1539,7 +1539,7 @@ class DryHair:
         for n in range(1, 48):
             if p.z < 0.372 + 0.085 * min(abs(p.y) / 0.11, 1.0) ** 2 + end:
                 break
-            if over and p.z < 0.565 + end * 0.3:  # the pictures: on her shoulder, no further
+            if over and p.z < 0.430 + end * 0.3:  # the turn videos: down over her collarbone onto her chest
                 break
             if p.z > 0.755:
                 if front:
@@ -1585,6 +1585,13 @@ class DryHair:
                 reach = smooth(0.600, 0.520, p.z)
                 p.x += (float(np.interp(p.z, (0.40, 0.47, 0.54, 0.60), (0.040, 0.032, -0.010, -0.050))) - p.x) * 0.55 * reach
                 p.y = side * min(max(abs(p.y), 0.076), 0.118)
+                if p.z < 0.540:  # lying on her chest, never in it
+                    a_ = math.atan2(p.y, p.x - AXIS_X)
+                    out = self._torso_radius(a_, p.z) + 0.007
+                    r_ = math.hypot(p.x - AXIS_X, p.y)
+                    if r_ < out:
+                        p.x = AXIS_X + (p.x - AXIS_X) * out / max(r_, 1e-6)
+                        p.y = p.y * out / max(r_, 1e-6)
             if beside_at is not None and 0.560 < p.z < 0.700 and abs(p.y) > 0.050:
                 p.x += (beside_at - p.x) * 0.45
                 p.y = side * max(abs(p.y), 0.070)
@@ -1694,8 +1701,8 @@ class DryHair:
                 if p.y < -0.040:
                     p.y -= 0.016 * smooth(0.700, 0.620, p.z) * smooth(0.040, 0.075, -p.y)
                 w = smooth(0.715, 0.57, p.z)
-                p.y += 0.0100 * ph[2] * math.sin(p.z * ph[1] + ph[0]) * w
-                p.x += 0.0065 * ph[2] * math.sin(p.z * ph[1] * 0.8 + 2 * ph[0]) * w
+                p.y += 0.0160 * ph[2] * math.sin(p.z * ph[1] + ph[0]) * w  # (the turn videos: clearly wavy)
+                p.x += 0.0100 * ph[2] * math.sin(p.z * ph[1] * 0.8 + 2 * ph[0]) * w
                 p += frizz * (n / (POINTS - 1)) ** 2
             wide = rng.uniform(0.0007, 0.0009) if stray else rng.uniform(0.0015, 0.0025)  # (wider: drawn solid, they must close up)
             if not stray and root.z > 0.76:  # on top of her head finer, as the pictures' parting shows
