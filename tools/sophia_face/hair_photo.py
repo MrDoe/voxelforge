@@ -130,7 +130,9 @@ def free_block(uv, tri, W, H, need, cell=64):
 
 def main():
     src, dst, photos = sys.argv[1:4]
-    views = sys.argv[4].split(",") if len(sys.argv) > 4 else ["sfront", "sleft", "sright"]
+    # PICTURE[:CAMERA]: sfront3 is the front picture with softer shadows, seen
+    # through the same camera as sfront
+    views = sys.argv[4].split(",") if len(sys.argv) > 4 else ["sfront3:sfront", "sleft", "sright"]
     j, binc = glb_parts(open(src, "rb").read())
     prim = j["meshes"][0]["primitives"][0]
     _, G = accessor(j, binc, prim["attributes"]["POSITION"])
@@ -158,13 +160,21 @@ def main():
     P = torch.tensor(B, dtype=torch.float32, device="cuda")
     T = torch.tensor(tri.astype(np.int32), device="cuda")
     depth, pics, cams = {}, {}, {}
+    names = {}
+    for spec in views:
+        v, _, cam = spec.partition(":")
+        names[v] = cam or v
+    for v in list(names):  # without the soft-light front picture, the plain one
+        if not os.path.exists(os.path.join(photos, v + ".jpg")) and os.path.exists(os.path.join(photos, names[v] + ".jpg")):
+            names[names[v]] = names.pop(v)
+    views = list(names)
     for v in views:
-        c = clip_of(FIT["cameras"][v], P)[None].contiguous()
+        c = clip_of(FIT["cameras"][names[v]], P)[None].contiguous()
         rast, _ = dr.rasterize(ctx, c, T, (1152, 864))
         z, _ = dr.interpolate(c[..., 3:4].contiguous(), rast, T)
         depth[v] = torch.where(rast[..., 3:4] > 0, z, torch.full_like(z, 1e9))[0, ..., 0].flip(0).cpu().numpy()
         pics[v] = np.asarray(Image.open(os.path.join(photos, v + ".jpg")).convert("RGB"), np.float32) / 255
-        cams[v] = fit.camera(FIT["cameras"][v])
+        cams[v] = fit.camera(FIT["cameras"][names[v]])
 
     order = np.argsort(inv, kind="stable")
     starts = np.concatenate([[0], np.cumsum(counts)])
@@ -201,8 +211,11 @@ def main():
             wsum += w
             under += col * inside[:, None]
             uw += inside
+        # unseen and not even covered in a picture: the dark brown of her roots
+        # in the pictures (the strands' old colour block is no guide any more)
+        own = np.array([0.19, 0.15, 0.115])
         colr = np.where(wsum[:, None] > 0, acc / np.maximum(wsum, 1e-9)[:, None],
-                        0.72 * under / np.maximum(uw, 1)[:, None])
+                        np.where(uw[:, None] > 0, 0.72 * under / np.maximum(uw, 1)[:, None], own))
         seen += int((wsum > 0).sum())
         sx, sy = (k % per_row) * 2, (k // per_row) * L
         strip[sy:sy + L, sx:sx + 2] = colr[:, None, :]

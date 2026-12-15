@@ -1570,7 +1570,7 @@ class DryHair:
                     p.x = limit + (p.x - limit) * 0.12
                 if front and abs(p.y) < 0.080:
                     p.y = side * (0.080 - (0.080 - abs(p.y)) * 0.4)
-            if p.z < 0.775 and abs(p.y) > 0.060 and not front:  # behind the ear
+            if p.z < 0.775 and abs(p.y) > 0.060:  # behind the ear (the framing strands too: her ears show in profile)
                 behind_ear = float(np.interp(p.z, (0.58, 0.66, 0.70, 0.745, 0.775, 0.800),
                                              (-0.030, -0.040, -0.045, -0.049, -0.017, 0.070)))
                 if p.x > behind_ear:
@@ -1654,7 +1654,7 @@ class DryHair:
             key = (round(root.x / 0.040), round(root.y / 0.034), round(root.z / 0.040))
             ph = waves.setdefault(key, (rng.uniform(-0.9, 0.9) + root.y * 30.0, rng.uniform(55, 68), rng.uniform(0.7, 1.3)))
             stray = rng.random() < 0.03
-            front = root.x > 0.025 and abs(root.y) < 0.05 and rng.random() < 0.0
+            front = root.x > 0.025 and abs(root.y) < 0.05 and rng.random() < 0.35  # framing her face, over the temples
             depth = rng.random()
             # flat on top, fuller behind and at the sides (the pictures: 1 cm
             # more volume behind, the hair widening toward her shoulders)
@@ -1715,7 +1715,7 @@ class DryHair:
                      ((col, va), (col + du * 0.008, va), (col + du * 0.008, vb), (col, vb)))
 
         # fine short hairs along the edge, so it does not end like a cap
-        for _ in range(900):
+        for _ in range(2400):
             ph = rng.uniform(-2.3, 2.3)
             th = hairline(ph, 0.0) - rng.uniform(-0.015, 0.05)
             d = Vector((math.sin(th) * math.cos(ph), math.sin(th) * math.sin(ph), math.cos(th)))
@@ -1723,11 +1723,12 @@ class DryHair:
             side = 1.0 if root.y >= 0 else -1.0
             way = Vector((-0.75, side * 0.45, -0.25 + 0.6 * smooth(0.04, 0.09, root.x))).normalized()
             way += Vector((rng.gauss(0, 0.25), rng.gauss(0, 0.25), rng.gauss(0, 0.25)))
-            step = rng.uniform(0.004, 0.009)
+            step = rng.uniform(0.005, 0.011)
             col = u0 + du * PLAIN * rng.uniform(0.25, 0.60)
             pts, p = [root.copy()], root.copy()
             for n in range(1, 5):
-                p = self._on_head(p + way.normalized() * step, -0.004 + 0.0022 * n / 4)
+                # (on the skin, not under it: below it they never showed)
+                p = self._on_head(p + way.normalized() * step, 0.0004 + 0.0016 * n / 4)
                 pts.append(p)
             base = len(verts)
             for n, p in enumerate(pts):
@@ -1735,7 +1736,7 @@ class DryHair:
                 tangent = (pts[min(n + 1, 4)] - pts[max(n - 1, 0)]).normalized()
                 across = tangent.cross(out_)
                 across = across.normalized() if across.length > 1e-6 else Vector((0, 1, 0))
-                half = across * 0.00030 * (1.0 - 0.8 * n / 4)
+                half = across * 0.00045 * (1.0 - 0.8 * n / 4)
                 verts.extend((p - half, p + half))
                 normals.extend((out_, out_))
                 opened.extend((0.6, 0.6))
