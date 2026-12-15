@@ -200,11 +200,14 @@ class Pictures:
     shoulders in sight) colours neck and shoulders; the others her head."""
 
     NECK = (0.600, 0.575)  # from here down the short-hair picture takes over
+    # the studio pictures (672 x 950, in the middle of the 864 x 1152 frame): her
+    # neck, chest, shoulders and tank top; where they exist they replace `short`
+    BODY = ("sfront", "sleft", "sright")
 
     def __init__(self, folder, load):
         """`load(path)` gives an image as rows-from-the-top floats, h x w x 3."""
         self.views = []
-        for name in ("front", "left", "right", "short"):
+        for name in ("front", "left", "right", "short") + self.BODY:
             path = os.path.join(folder, name + ".jpg")
             if name not in FIT["cameras"] or name not in VIEWS or not os.path.exists(path):
                 continue
@@ -215,6 +218,8 @@ class Pictures:
             else:
                 mask = soft_mask(view["skin"])
             self.views.append((name, cam, load(path), mask, fit.camera(cam)[0]))
+        if any(v[0] in self.BODY for v in self.views):
+            self.views = [v for v in self.views if v[0] != "short"]
 
     def colour(self, pos, nrm, tree, gains=None):
         """Per point: its colour, how well it was seen (0 = not at all)."""
@@ -230,7 +235,7 @@ class Pictures:
             if name == "front":  # the middle of her face only it sees squarely
                 w *= 1.0 + 8.0 * np.clip((0.030 - np.abs(pos[:, 1])) / 0.015, 0.0, 1.0)
             low = np.clip((self.NECK[0] - pos[:, 2]) / (self.NECK[0] - self.NECK[1]), 0.0, 1.0)
-            w *= 6.0 * low if name == "short" else 1.0 - 0.9 * low
+            w *= 6.0 * low if name == "short" or name in self.BODY else 1.0 - 0.9 * low
             for k in np.nonzero(w > 1e-4)[0]:  # hidden behind the nose or cheek?
                 if tree.ray_cast(Vector(pos[k] + nrm[k] * 0.004), Vector(to[k]), 0.4)[0] is not None:
                     w[k] = 0.0

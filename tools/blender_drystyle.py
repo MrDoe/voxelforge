@@ -51,7 +51,8 @@ HEAD_BACK = (0.080, 0.082, 0.086, 0.090, 0.095, 0.100, 0.102, 0.092, 0.074, 0.05
 RINGS, ROUND = 104, 128                     # faces of the head, down and round
 TILE = 8                                    # faces to a side of one texture tile
 MAP = (768, 1024)                           # rows, columns of its colour map
-TORSO = (384, 1024)                         # rows, columns (as MAP) of the neck and chest skin in it
+TORSO = (640, 1024)                         # rows, columns (as MAP) of the neck, chest and tank top in it
+TORSO_SKIN_ONLY = 384                       # (the first layout: skin rows only; sophia_wet_face.png keeps it)
 YMAP = (256, 1024)                          # rows, columns of the skin of neck behind and shoulders
 SPAN = 1.85                                 # radians each side of straight ahead
 NAPE = 2.65                                 # and round to the back of her neck
@@ -60,6 +61,8 @@ TOP, LOW = 0.545, 0.262                     # of the new front of her torso
 COLS, SKIN_ROWS, CLOTH_ROWS = 128, 28, 44   # of its grid; two more rows make the hem
 NECK_ROWS = 40                              # above them, from the jaw down
 YOKE_FROM = 1.05                            # radians from straight ahead: behind this, the yoke
+YOKE_SINK = -0.006                          # how far inside her shoulder the yoke ends
+YOKE_SMOOTH = 14                            # passes smoothing the yoke's outer edge
 YOKE_COLS, YOKE_ROWS = 176, 30              # columns round her back; rows from neck to shoulder
 # where the yoke ends, by angle: ahead/behind, out to the side, height
 YOKE_EDGE = ((1.05, 0.050, 0.112, 0.460), (1.40, 0.022, 0.146, 0.476), (1.70, -0.004, 0.183, 0.492),
@@ -489,6 +492,38 @@ class DryHair:
         rgb[full] = (up * grain)[full]
         print("dry: repainted", int(full.sum()), "texels of her straps from what lies round them")
 
+    def _paint_cloth(self, pix):
+        """The scan's tank top left at her sides and back: its dark, torn texture
+        (backpack webbing, dirt) becomes the same clean cloth as the new front."""
+        tris = getattr(self, "cloth_uv", None)
+        if not tris:
+            return
+        H, W = pix.shape[:2]
+        full = np.zeros((H, W), bool)
+        for tri in tris:
+            T = np.array(tri) % 1.0 * (W, H)
+            for k in range(1, len(T) - 1):
+                a, b, c = T[0], T[k], T[k + 1]
+                lo = np.maximum(np.floor(np.minimum(np.minimum(a, b), c)).astype(int) - 1, 0)
+                hi = np.minimum(np.ceil(np.maximum(np.maximum(a, b), c)).astype(int) + 2, (W, H))
+                if (hi - lo).max() > 300:
+                    continue
+                gx, gy = np.meshgrid(np.arange(lo[0], hi[0]) + 0.5, np.arange(lo[1], hi[1]) + 0.5)
+                d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+                if abs(d) < 1e-9:
+                    continue
+                l0 = ((b[1] - c[1]) * (gx - c[0]) + (c[0] - b[0]) * (gy - c[1])) / d
+                l1 = ((c[1] - a[1]) * (gx - c[0]) + (a[0] - c[0]) * (gy - c[1])) / d
+                full[lo[1]:hi[1], lo[0]:hi[0]] |= (l0 >= 0) & (l1 >= 0) & (l0 + l1 <= 1)
+        rgb = pix[:, :, :3]
+        skin = (rgb[..., 0] > 0.42) & (rgb[..., 0] - rgb[..., 2] > 0.12)
+        sel = full & ~skin
+        rng = np.random.default_rng(21)
+        weave = rng.uniform(0.95, 1.05, (H // 2 + 1, W // 2 + 1, 1)).repeat(2, 0).repeat(2, 1)[:H, :W]
+        fold = 1.0 + 0.10 * np.sin(np.arange(W)[None, :] / 37.0 + np.arange(H)[:, None] / 53.0)[..., None]
+        rgb[sel] = np.clip(np.asarray(self.cloth) * weave * fold, 0, 1)[sel]
+        print("dry: repainted", int(sel.sum()), "texels of the scan's tank top at sides and back")
+
     def _torso_radius(self, a, z):
         angle, height = self.torso_at
         j = np.interp(a, angle, np.arange(len(angle)))
@@ -569,7 +604,7 @@ class DryHair:
     @staticmethod
     def neckline(y):
         """The scoop of her shirt, from the reference picture."""
-        return 0.425 + 0.11 * (min(abs(y), 0.09) / 0.085) ** 2.2
+        return 0.4155 + 0.142 * (min(abs(y), 0.10) / 0.10) ** 5  # (read off the studio picture: a wide, round U)
 
     def _object(self, body, name, verts, faces, uvs):
         me = bpy.data.meshes.new(name)
@@ -663,6 +698,20 @@ class DryHair:
         angle = np.linspace(YOKE_FROM, 2 * math.pi - YOKE_FROM, YOKE_COLS)
         P = np.zeros((NECK_ROWS + YOKE_ROWS + 1, YOKE_COLS, 3))
         edge = np.array(YOKE_EDGE)
+        # where it ends, column by column; the scan's rags below made this
+        # edge a saw, so it is smoothed along the columns before it is used
+        ends = np.zeros((YOKE_COLS, 3))
+        for j, round_ in enumerate(angle):
+            a = round_ if round_ <= math.pi else round_ - 2 * math.pi
+            x, y, z = (float(np.interp(abs(a), edge[:, 0], edge[:, k])) for k in (1, 2, 3))
+            y = math.copysign(y, a)
+            hit = tree.ray_cast(Vector((x, y, z + 0.05)), Vector((0.0, 0.0, -1.0)), 0.07)
+            if hit[0] is not None and abs(hit[0].z - z) < 0.050 and abs(a) < 2.6:
+                z = hit[0].z - YOKE_SINK  # end inside her own shoulder, out of sight
+            ends[j] = (x, y, z)
+        for _ in range(YOKE_SMOOTH):
+            pad = np.pad(ends, ((1, 1), (0, 0)), mode="edge")
+            ends = 0.25 * pad[:-2] + 0.5 * ends + 0.25 * pad[2:]
         for j, round_ in enumerate(angle):
             a = round_ if round_ <= math.pi else round_ - 2 * math.pi
             jaw = np.array([np.interp(a, turn, ring[:, k], period=2 * math.pi) for k in range(3)])
@@ -677,12 +726,7 @@ class DryHair:
                            z + 0.005 * (1.0 - smooth(0.0, 0.12, q)))
             nx, ny = self._neck(a, TOP)
             root = self.warp(np.array([(nx, ny, TOP)]))[0]
-            x, y, z = (float(np.interp(abs(a), edge[:, 0], edge[:, k])) for k in (1, 2, 3))
-            y = math.copysign(y, a)
-            hit = tree.ray_cast(Vector((x, y, z + 0.05)), Vector((0.0, 0.0, -1.0)), 0.07)
-            if hit[0] is not None and abs(hit[0].z - z) < 0.022 and abs(a) < 2.6:
-                z = min(z, hit[0].z - 0.003)  # end just inside her own shoulder
-            end = np.array((x, y, z))
+            end = ends[j]
             bend = 0.5 * (root + end)
             bend[2] = root[2] - 0.006 - 0.028 * smooth(2.4, math.pi, abs(a))  # the slope of a trapezius
             for k in range(YOKE_ROWS + 1):
@@ -794,6 +838,13 @@ class DryHair:
             if len(isle) < 700 and mid.x < -0.075 and 0.33 < mid.z < 0.62 and abs(mid.y) < 0.19:
                 shards.extend(isle)
         bmesh.ops.delete(bm, geom=shards, context="VERTS")
+        # what is left of the scan's tank top at her sides and back: its UV triangles
+        layer = bm.loops.layers.uv.active
+        self.cloth_uv = []
+        for f in bm.faces:
+            c = f.calc_center_median()
+            if LOW - 0.08 < c.z < 0.60 and abs(c.y) < 0.135 and c.x < 0.075:
+                self.cloth_uv.append([tuple(loop[layer].uv) for loop in f.loops])
         bm.to_mesh(body.data)
         bm.free()
         print("dry: yoke in place of", len(gone), "faces; took off", len(shards), "vertices of shards")
@@ -804,10 +855,10 @@ class DryHair:
         shoulders close to the neck; behind, a low round neckline and armholes
         cut in towards the straps (as the back and top pictures show)."""
         x, y, z = p[..., 0], np.abs(p[..., 1]), p[..., 2]
-        band = (y > 0.064) & (y < 0.094)
+        band = (y > 0.090) & (y < 0.121)
         back = x < -0.055
-        scoop = back & (y <= 0.094) & (z < 0.430 + 10.0 * y ** 2)
-        side = back & (y > 0.094) & (z < 0.432 - 2.0 * (y - 0.094))
+        scoop = back & (y <= 0.090) & (z < 0.430 + 10.0 * y ** 2)
+        side = back & (y > 0.090) & (z < 0.432 - 2.0 * (y - 0.090))
         return band | scoop | side
 
     def _yoke_object(self, body):
@@ -1176,7 +1227,7 @@ class DryHair:
 
         P = self._torso_grid()
         tr, tc = len(P), COLS
-        fr = np.linspace(0, SKINNED, TORSO[0])
+        fr = np.linspace(0, tr - 1, TORSO[0])
         fc = np.linspace(0, tc - 1, TORSO[1])
         r0 = np.minimum(fr.astype(int), tr - 2)
         c0 = np.minimum(fc.astype(int), tc - 2)
@@ -1195,7 +1246,10 @@ class DryHair:
         for axis in (0, 1):
             for _ in range(2):
                 sure = sum(np.roll(sure, k, axis) for k in range(-8, 9)) / 17
-        torso = torso * sure[..., None] + tone * (1 - sure[..., None])
+        # where no picture saw her: skin tone down to the neckline, the cloth's colour below
+        cloth_row = (fr > SKINNED + 2.5)[:, None, None]
+        flat = np.where(cloth_row, np.asarray(self.cloth, float), tone)
+        torso = torso * sure[..., None] + flat * (1 - sure[..., None])
 
         Y = self.yoke
         yr, yc = Y.shape[:2]
@@ -1225,6 +1279,16 @@ class DryHair:
         out[rows: rows + EAR, :EAR], out[rows: rows + EAR, EAR: 2 * EAR] = ears
         out[rows: rows + EAR, 2 * EAR:] = tone
         out = np.clip(out, 0, 1)
+        keep = os.environ.get("VF_KEEP_HEAD")  # a face png whose head and ears stay as they are
+        if keep:
+            old = bpy.data.images.load(keep)
+            buf = np.empty(old.size[0] * old.size[1] * 4, np.float32)
+            old.pixels.foreach_get(buf)
+            buf = buf.reshape(old.size[1], old.size[0], 4)[::-1, :, :3]
+            bpy.data.images.remove(old)
+            assert buf.shape[1] == cols
+            out[: rows + EAR] = buf[: rows + EAR]
+            print("dry: head and ears kept from", keep)
         img = bpy.data.images.new("face", cols, len(out), alpha=True)
         img.pixels.foreach_set(np.dstack([out[::-1], np.ones(out.shape[:2])]).astype(np.float32).ravel())
         img.filepath_raw, img.file_format = self._face_path(), "PNG"
@@ -1239,14 +1303,15 @@ class DryHair:
         if os.environ.get("VF_FACE_PHOTOS"):
             self._face_map()
         img = bpy.data.images.load(path)
-        tall = rows + EAR + TORSO[0] + YMAP[0]
-        assert tuple(img.size) == (cols, tall), FACE + " has another size"
+        tall = img.size[1]
+        tor = tall - rows - EAR - YMAP[0]  # rows of its torso map (see TORSO_SKIN_ONLY)
+        assert img.size[0] == cols and tor in (TORSO[0], TORSO_SKIN_ONLY), FACE + " has another size"
         px = np.empty(cols * tall * 4, np.float32)
         img.pixels.foreach_get(px)
         bpy.data.images.remove(img)
         px = px.reshape(tall, cols, 4)[::-1, :, :3]
-        self.torso_skin = px[rows + EAR: rows + EAR + TORSO[0]]
-        self.yoke_skin = px[rows + EAR + TORSO[0]:]
+        self.torso_skin = px[rows + EAR: rows + EAR + tor]
+        self.yoke_skin = px[rows + EAR + tor:]
         full = px[:rows]
         self.tone = np.median(px[rows: rows + EAR, 2 * EAR:].reshape(-1, 3), 0)
 
@@ -1328,6 +1393,7 @@ class DryHair:
             return
         self._paint_unstrapped(pix)
         self._paint_head(pix, normal_pix, cell)  # first: the torso takes its tone
+        self._paint_cloth(pix)
 
         # her torso front: rows of skin, the hem and cloth, webbing beside them
         gx, gy, pw, ph = free(((8, 8), (6, 6), (4, 4), (3, 3), (2, 2)))
@@ -1336,7 +1402,11 @@ class DryHair:
         rows = SKINNED + 1 + 2 + CLOTH_ROWS - 1
         row = np.clip((np.arange(h) / h - 0.01) / 0.98, 0.0, 1.0) * (rows - 1)
         col = np.clip((np.arange(w) / w - 0.01) / 0.98, 0.0, 1.0) * (COLS - 1)
-        sr = np.clip(row / SKINNED, 0.0, 1.0) * (TORSO[0] - 1)
+        tor = len(self.torso_skin)
+        if tor == TORSO_SKIN_ONLY:
+            sr = np.clip(row / SKINNED, 0.0, 1.0) * (tor - 1)
+        else:  # the map runs on through the hem and the cloth
+            sr = row / (rows - 1) * (tor - 1)
         sc = col / (COLS - 1) * (TORSO[1] - 1)
         block = np.array(self.torso_skin[np.rint(sr).astype(int)][:, np.rint(sc).astype(int)], float)
         for n, r in enumerate(row):
@@ -1345,11 +1415,13 @@ class DryHair:
             if r < SKINNED + 3:  # the hem: a darker, stitched binding
                 stitch = 1.0 + 0.35 * ((np.arange(w) // 3) % 2) * (abs(r - SKINNED - 1.5) < 0.25)
                 block[n] = self.cloth * 0.72 * stitch[:, None]
-            else:
+            elif tor == TORSO_SKIN_ONLY:
                 block[n] = self.cloth
         skinned = row <= SKINNED
         mottle = rng.uniform(0.955, 1.045, (h // 4 + 1, w // 4 + 1, 1)).repeat(4, 0).repeat(4, 1)[:h, :w]
         knit = rng.uniform(0.80, 1.18, (h // 2 + 1, w // 2 + 1, 1)).repeat(2, 0).repeat(2, 1)[:h, :w]
+        if tor != TORSO_SKIN_ONLY:  # the cloth comes from the pictures: only a faint weave on it
+            knit = rng.uniform(0.96, 1.04, (h // 2 + 1, w // 2 + 1, 1)).repeat(2, 0).repeat(2, 1)[:h, :w]
         block *= np.where(skinned[:, None, None], mottle * rng.uniform(0.975, 1.025, (h, w, 1)), knit)
         pix[y0: y0 + h, x0: x0 + w, :3] = np.clip(block, 0, 1)
         flat(x0, y0, w, h)
@@ -1357,6 +1429,10 @@ class DryHair:
         print("dry: torso colours at cell", (gx, gy), "cells", (pw, ph))
 
         self._paint_yoke(pix, normal_pix, used, cell)
+        if os.environ.get("VF_DIAG_PIECES"):  # DIAG: torso magenta, yoke cyan
+            pix[y0: y0 + h, x0: x0 + w, :3] = (1.0, 0.0, 1.0)
+            yx, yy, yw, yh = self.yoke_uv
+            pix[int(yy * H): int((yy + yh) * H), int(yx * W): int((yx + yw) * W), :3] = (0.0, 1.0, 1.0)
 
         gx, gy, pw, ph = free(PATCHES)
         x0, y0, w, h = gx * cell, gy * cell, pw * cell, ph * cell
