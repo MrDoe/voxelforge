@@ -207,8 +207,14 @@ class Pictures:
     def __init__(self, folder, load):
         """`load(path)` gives an image as rows-from-the-top floats, h x w x 3."""
         self.views = []
-        for name in ("front", "left", "right", "short") + self.BODY:
+        # VF_STUDIO_FACE: the studio pictures colour her face too (the head is bent
+        # onto their landmarks, studio_warp.py); the first photos are left out
+        self.studio = bool(os.environ.get("VF_STUDIO_FACE"))
+        names = self.BODY if self.studio else ("front", "left", "right", "short") + self.BODY
+        for name in names:
             path = os.path.join(folder, name + ".jpg")
+            if self.studio and name == "sfront" and os.path.exists(os.path.join(folder, "sfront3.jpg")):
+                path = os.path.join(folder, "sfront3.jpg")  # the same camera, softer light
             if name not in FIT["cameras"] or name not in VIEWS or not os.path.exists(path):
                 continue
             cam = FIT["cameras"][name]
@@ -217,6 +223,9 @@ class Pictures:
                 mask = soften((load(os.path.join(HERE, view["mask"]))[..., 0] > 0.5).astype(float), 3)
             else:
                 mask = soft_mask(view["skin"])
+            head = os.path.join(HERE, name + "_headmask.png")
+            if self.studio and os.path.exists(head):  # her face as well as her body
+                mask = np.maximum(mask, soften((load(head)[..., 0] > 0.5).astype(float), 3))
             self.views.append((name, cam, load(path), mask, fit.camera(cam)[0]))
         if any(v[0] in self.BODY for v in self.views):
             self.views = [v for v in self.views if v[0] != "short"]
@@ -232,10 +241,15 @@ class Pictures:
             to /= np.linalg.norm(to, axis=1)[:, None]
             facing = np.clip(((nrm * to).sum(1) - 0.15) / 0.85, 0.0, 1.0)
             w = sample(mask, at) * facing ** 4
-            if name == "front":  # the middle of her face only it sees squarely
+            if name == ("sfront" if self.studio else "front"):  # the middle of her face only it sees squarely
                 w *= 1.0 + 8.0 * np.clip((0.030 - np.abs(pos[:, 1])) / 0.015, 0.0, 1.0)
             low = np.clip((self.NECK[0] - pos[:, 2]) / (self.NECK[0] - self.NECK[1]), 0.0, 1.0)
-            w *= 6.0 * low if name == "short" or name in self.BODY else 1.0 - 0.9 * low
+            if self.studio:
+                w *= 1.0 + 5.0 * low
+                if name != "sfront":  # the profiles see the middle of her face too flatly: ghosts of brows and lids
+                    w *= np.clip((np.abs(pos[:, 1]) - 0.045) / 0.030, 0.0, 1.0) * (pos[:, 2] < 0.80) + (pos[:, 0] < -0.01)
+            else:
+                w *= 6.0 * low if name == "short" or name in self.BODY else 1.0 - 0.9 * low
             for k in np.nonzero(w > 1e-4)[0]:  # hidden behind the nose or cheek?
                 if tree.ray_cast(Vector(pos[k] + nrm[k] * 0.004), Vector(to[k]), 0.4)[0] is not None:
                     w[k] = 0.0
@@ -243,13 +257,14 @@ class Pictures:
                 w = w * 0.0
             seen[name] = (sample(img, at), w)
         out = {}
-        front, wf = seen["front"]
+        ref = "sfront" if self.studio else "front"
+        front, wf = seen[ref]
         for name, (c, w) in seen.items():
             both = (w > 0.05) & (wf > 0.05)
             gain = np.ones(3)
             if gains is not None:
                 gain = gains.get(name, gain)
-            elif name != "front" and both.sum() > 500:  # the light differs a little
+            elif name != ref and both.sum() > 500:  # the light differs a little
                 gain = np.clip(np.median(front[both], 0) / np.maximum(np.median(c[both], 0), 0.02), 0.92, 1.10)
             out[name] = gain
             total += c * gain * w[:, None]

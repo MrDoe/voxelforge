@@ -182,6 +182,7 @@ def main():
     have = np.zeros((SZ, SZ), bool)
     seen = 0
     ts = (np.arange(L) + 0.5) / L
+    where, colours, slots = [], [], []
     for k in range(len(ids)):
         vs = hv[order[starts[k]:starts[k + 1]]]
         key = np.round(UV[vs, 1], 5)  # the old strip ran down the strand: its v orders it
@@ -218,12 +219,34 @@ def main():
                         np.where(uw[:, None] > 0, 0.72 * under / np.maximum(uw, 1)[:, None], own))
         seen += int((wsum > 0).sum())
         sx, sy = (k % per_row) * 2, (k // per_row) * L
-        strip[sy:sy + L, sx:sx + 2] = colr[:, None, :]
-        have[sy:sy + L, sx:sx + 2] = True
+        where.append(Q)
+        colours.append(colr)
+        slots.append((sx, sy))
         along = np.interp(key, pts, t)
         UV[vs, 0] = (X0 + sx + 1.0) / W
         UV[vs, 1] = (Y0 + sy + 0.5 + along * (L - 1)) / H
     print(f"hair_photo: {100.0 * seen / (len(ids) * L):.0f}% of the strands' texels seen by a picture")
+    # neighbouring strands share their light: each texel half its own colour, half
+    # the mean of the strands within ~6 mm (one strand bright beside a dark one
+    # showed as blocks, the pictures' hair is finer than her strands)
+    Qa, Ca = np.concatenate(where), np.concatenate(colours)
+    cell = 0.004
+    ijk = np.floor((Qa - Qa.min(0)) / cell).astype(int) + 1
+    dims = ijk.max(0) + 2
+    lin = np.ravel_multi_index(ijk.T, dims)
+    sums = np.zeros((np.prod(dims), 3))
+    cnt = np.zeros(np.prod(dims))
+    np.add.at(sums, lin, Ca)
+    np.add.at(cnt, lin, 1)
+    sums, cnt = sums.reshape(*dims, 3), cnt.reshape(dims)
+    for axis in range(3):  # a 3-cell box, three times over
+        sums = sums + np.roll(sums, 1, axis) + np.roll(sums, -1, axis)
+        cnt = cnt + np.roll(cnt, 1, axis) + np.roll(cnt, -1, axis)
+    near = sums.reshape(-1, 3)[lin] / np.maximum(cnt.reshape(-1)[lin], 1)[:, None]
+    Ca = 0.45 * Ca + 0.55 * near
+    for k, (sx, sy) in enumerate(slots):
+        strip[sy:sy + L, sx:sx + 2] = Ca[k * L:(k + 1) * L, None, :]
+        have[sy:sy + L, sx:sx + 2] = True
     tex[Y0:Y0 + SZ, X0:X0 + SZ][have] = strip[have]
     binc[uvo:uvo + UV.nbytes] = UV.astype("<f4").tobytes()
     write_glb(dst, j, binc, img, Image.fromarray((np.clip(tex, 0, 1) * 255 + 0.5).astype(np.uint8)), mime)

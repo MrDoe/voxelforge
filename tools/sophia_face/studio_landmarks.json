@@ -88,6 +88,26 @@
   "Braue Mitte L": [
    499.1,
    515.8
+  ],
+  "Nasenfluegel R": [
+   403.3,
+   610.5
+  ],
+  "Nasenfluegel L": [
+   462.6,
+   611.4
+  ],
+  "Nasenloch aussen R": [
+   405.6,
+   616.5
+  ],
+  "Nasenloch aussen L": [
+   459.6,
+   617.3
+  ],
+  "Columella": [
+   431.6,
+   623.4
   ]
  },
  "sleft": {

@@ -1525,6 +1525,7 @@ class DryHair:
         return CENTRE + d * (self.radius(d) + lift)
 
     def _path(self, root, lift, front, rng):
+        parted = smooth(0.035, 0.008, abs(root.y)) * smooth(0.74, 0.79, root.z) * smooth(-0.06, 0.0, root.x)
         side = 1.0 if root.y >= 0 else -1.0
         step = 0.016
         beside_at = rng.uniform(-0.050, -0.012) if root.x > -0.035 and not front else None
@@ -1557,6 +1558,9 @@ class DryHair:
             # the back of her crown stands fuller from the root on
             here += 0.012 * smooth(-0.02, -0.09, p.x) * smooth(0.70, 0.80, p.z) * smooth(0.0, 0.03, n * step)
             here += 0.008 * smooth(0.74, 0.82, p.z)  # the pictures: a rounder crown than a flat cap
+            # by the parting the strands rise off the scalp and fall away to the side
+            # in a round arc (not flat in a V): up to 7 mm over the first 10 cm
+            here += 0.007 * parted * math.sin(math.pi * min(n * step / 0.10, 1.0))
             if p.z > 0.668:  # hug the skull, never sink into it
                 q = self._on_head(p, here)
                 if p.z > 0.745 or (p - CENTRE).length < (q - CENTRE).length:
@@ -1692,6 +1696,8 @@ class DryHair:
                 p.x += 0.0065 * ph[2] * math.sin(p.z * ph[1] * 0.8 + 2 * ph[0]) * w
                 p += frizz * (n / (POINTS - 1)) ** 2
             wide = rng.uniform(0.0007, 0.0009) if stray else rng.uniform(0.0015, 0.0025)  # (wider: drawn solid, they must close up)
+            if not stray and root.z > 0.76:  # on top of her head finer, as the pictures' parting shows
+                wide *= 0.65
             # how light: the lock's own tone, darker the deeper it lies
             level = min(max(0.52 + tone + 0.70 * (depth - 0.5) + rng.gauss(0, 0.15), 0.02), 0.97)
             col = u0 + du * (PLAIN + (1 - PLAIN) * level * 0.96 if caramel else PLAIN * level * 0.97)

@@ -16,7 +16,9 @@ for kind in "sophia:0" "sophia_dry:1"; do
     dry=${kind#*:}
     case "${1:-both}:$dry" in wet:1 | dry:0) continue ;; esac
     if [ "$dry" = 0 ]; then photos=${VF_WET_FACE_PHOTOS:-}; else photos=${VF_FACE_PHOTOS:-}; fi
-    VF_DRY=$dry VF_HEAD=1 VF_FACE_PHOTOS=$photos PATH=/usr/bin:/bin blender -b "$M/sophia.blend" --python-exit-code 1 \
+    # the dry model's face is coloured from the studio pictures (project.Pictures)
+    studio=; [ "$dry" = 1 ] && studio=1
+    VF_STUDIO_FACE=${VF_STUDIO_FACE-$studio} VF_DRY=$dry VF_HEAD=1 VF_FACE_PHOTOS=$photos PATH=/usr/bin:/bin blender -b "$M/sophia.blend" --python-exit-code 1 \
         --python tools/blender_sophia_mouth.py -- "$T/$name.rigged.glb"
     python3 tools/mouth_cut.py "$T/$name.rigged.glb" "$T/$name.cut.glb"
     if [ "$dry" = 1 ] && [ -f tools/sophia_face/model_landmarks.json ]; then
