@@ -187,5 +187,36 @@ releases LOOPING clips at the freeze application site (the beach sit
 otherwise poses every frozen gait identically — measured identical
 frames; after the fix, gait phases differ by 8–10k px in her bbox).
 
+## Follower hardening (2026-12-15): pure pursuit, keep-last-good-path, reactive avoidance
+
+Measured on the obstacle course (`tests/game/sophia_course.script`,
+trace-analysed 3 s displacement windows): the remaining stalls were
+follower/search interactions, not search failures.
+- **Pure pursuit**: heading aims at a carrot on the path polyline
+  (lookahead 0.55 + 0.35·speed, clamped 0.7–1.35 m) instead of chasing
+  the next turn point — corner overshoot into the searched-around
+  obstacles (and the swing back across the segment) is gone; heading-vs-
+  velocity lag median 0.2° stays.
+- **Keep-last-good-path**: a re-search (goal moved / stuck) only replaces
+  the current way if its back point scores better on the height-aware
+  metric (or the old way is exhausted/empty). A worse/empty re-search
+  previously overwrote a working route and handed her to the obstacle
+  response mid-segment (doorway stalls/jitter). Step index is preserved
+  when the old way is kept.
+- **Reactive avoidance**: before committing the heading, her own
+  footprint is probed 0.55 m ahead along it; if blocked, the heading
+  bends ±0.65 rad toward the free side (scored by alignment with the
+  path direction) at ≤0.9 m/s — she steers around missed corners and
+  moved obstacles immediately instead of walking in and fighting the
+  scan/withdraw cycle. Doorway threading unaffected (probe is inside
+  the disc the search already cleared).
+- Anti-push sidestep only when genuinely far (plan-close wrong-floor
+  arrivals stand instead of sidestepping away from the goal spot).
+
+Course result after: all legs PASS (jungle, volcano, cottage door +
+threshold sidestep, loft, beach return), embedded escapes 13→9 per run
+(thresholds; all recovered), no mid-route zero-displacement windows
+(only legitimate stands: invite/arrival).
+
 See [[concepts/collision]] (the walker footprint/escape she bypasses while
 on a searched path) and [[concepts/animal-gait]].
