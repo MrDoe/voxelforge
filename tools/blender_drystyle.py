@@ -522,6 +522,8 @@ class DryHair:
         weave = rng.uniform(0.95, 1.05, (H // 2 + 1, W // 2 + 1, 1)).repeat(2, 0).repeat(2, 1)[:H, :W]
         fold = 1.0 + 0.10 * np.sin(np.arange(W)[None, :] / 37.0 + np.arange(H)[:, None] / 53.0)[..., None]
         rgb[sel] = np.clip(np.asarray(self.cloth) * weave * fold, 0, 1)[sel]
+        if os.environ.get("VF_DIAG_PIECES"):  # DIAG: her top's sides and back yellow
+            rgb[sel] = (1.0, 1.0, 0.0)
         print("dry: repainted", int(sel.sum()), "texels of the scan's tank top at sides and back")
 
     def _torso_radius(self, a, z):
@@ -843,9 +845,23 @@ class DryHair:
         # what is left of the scan's tank top at her sides and back: its UV triangles
         layer = bm.loops.layers.uv.active
         self.cloth_uv = []
+        names = [g.name for g in body.vertex_groups]
+        limbs = {"upperarm_l", "upperarm_r", "forearm_l", "forearm_r", "hand_l", "hand_r"}
+        deform = bm.verts.layers.deform.active
+
+        def limb(v):  # how much of this vertex is her arm
+            if deform is None:
+                return 0.0
+            w = v[deform]
+            total = sum(w.values()) or 1.0
+            return sum(x for g, x in w.items() if names[g] in limbs) / total
+
         for f in bm.faces:
             c = f.calc_center_median()
-            if LOW - 0.08 < c.z < 0.60 and abs(c.y) < 0.135 and c.x < 0.075:
+            # her top's sides run out under the arms: its texture there is as torn as at the back
+            if 0.10 < c.z < 0.60 and abs(c.y) < 0.300 and c.x < 0.090:
+                if sum(limb(v) for v in f.verts) / len(f.verts) > 0.25:
+                    continue
                 self.cloth_uv.append([tuple(loop[layer].uv) for loop in f.loops])
         bm.to_mesh(body.data)
         bm.free()
