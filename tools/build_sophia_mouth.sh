@@ -19,6 +19,12 @@ for kind in "sophia:0" "sophia_dry:1"; do
     VF_DRY=$dry VF_HEAD=1 VF_FACE_PHOTOS=$photos PATH=/usr/bin:/bin blender -b "$M/sophia.blend" --python-exit-code 1 \
         --python tools/blender_sophia_mouth.py -- "$T/$name.rigged.glb"
     python3 tools/mouth_cut.py "$T/$name.rigged.glb" "$T/$name.cut.glb"
+    if [ "$dry" = 1 ] && [ -n "$photos" ]; then
+        # the dry hair's strands coloured from the studio pictures (needs torch + nvdiffrast)
+        "${VF_FIT_PYTHON:-$HOME/.venvs/sophia-fit/bin/python}" tools/sophia_face/hair_photo.py \
+            "$T/$name.cut.glb" "$T/$name.hair.glb" "$photos"
+        mv "$T/$name.hair.glb" "$T/$name.cut.glb"
+    fi
     [ -f "$M/$name.glb" ] && cp "$M/$name.glb" "$M/$name.glb.bak-prev"
     cp "$T/$name.cut.glb" "$M/$name.glb.tmp" && mv "$M/$name.glb.tmp" "$M/$name.glb"
     echo "built $M/$name.glb"

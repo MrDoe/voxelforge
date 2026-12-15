@@ -145,6 +145,26 @@ void main()
         // the sky's own gloss: in the shade the hair still gleams
         col += fill * (0.35 + 0.65 * open) * vAo * smoothstep(0.58, 0.64, vAo) *
                (0.11 * pow(max(1.0 - c * c, 0.0), 45.0) + albedo * 0.45 * pow(max(1.0 - c * c, 0.0), 10.0));
+        // The animation studio's lamps (studioLamps) light the hair only as a
+        // rough surface: they glint along the strands as the sun does. Only
+        // there are lamps marked by a radius below zero, so the game is untouched.
+        if (lights.lightCount > 0 && lights.lightPosRadius[0].w < 0.0) {
+            for (int i = 0; i < min(lights.lightCount, 8); ++i) {
+                const float kind = lights.lightPosRadius[i].w;
+                if (kind < -1.5 || kind > -0.5)
+                    continue; // the ambient one
+                const vec3 l = lights.lightPosRadius[i].xyz;
+                const vec3 Hl = normalize(l + V);
+                // (narrower and more broken up than the sun's: the pictures show
+                // thin warm streaks, not a band)
+                const float al = dot(normalize(strand + n * (-0.06 + 0.40 * jitter)), Hl);
+                const float bl = dot(normalize(strand + n * (0.14 + 0.40 * jitter)), Hl);
+                const float lit = smoothstep(-0.25, 0.55, dot(n, l)) * smoothstep(0.58, 0.64, vAo);
+                col += lights.lightColorIntensity[i].rgb * lights.lightColorIntensity[i].w * lit * vAo *
+                       ((albedo * 0.9 + vec3(0.05)) * pow(max(1.0 - al * al, 0.0), 140.0) +
+                        albedo * 0.60 * pow(max(1.0 - bl * bl, 0.0), 24.0));
+            }
+        }
     }
 
     imageStore(uOutHdr, pix, vec4(col, 1.0));

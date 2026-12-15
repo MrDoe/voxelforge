@@ -37,7 +37,7 @@ PLAIN = 0.74                                # of the block: brown; the rest cara
 # of the reference pictures did. Measured: rendered from the pictures' own
 # cameras under micro/sophia.lights, the hair (its strands and the cards over
 # them) then has their colour (median where both show hair).
-HAIR_GAIN = np.array([1.49, 2.05, 2.33])
+HAIR_GAIN = np.array([0.82, 1.55, 2.37])
 PATCHES = ((4, 8), (2, 6), (2, 4), (1, 4), (1, 2))  # cells of the atlas, wide x tall
 STRANDS = 8200
 POINTS = 22
@@ -1023,6 +1023,17 @@ class DryHair:
             mean = (pad[:-2] + pad[2:] + np.roll(radius, 1, 1) + np.roll(radius, -1, 1)) / 4
             keep = np.array([1.0 - 0.7 * smooth(1.2, 0.8, abs(self._round(j / ROUND))) for j in range(ROUND)])
             radius += (mean - radius) * keep[None, :]
+        # the scan's nose ends in a point; the pictures show a rounder tip
+        zs_ = z_top + (z_low - z_top) * np.arange(RINGS + 1) / RINGS
+        as_ = np.array([self._round(j / ROUND) for j in range(ROUND)])
+        def ramp(a, b, x):  # smooth() for arrays
+            t = np.clip((x - a) / (b - a), 0.0, 1.0)
+            return t * t * (3 - 2 * t)
+        tip = (ramp(0.30, 0.10, np.abs(as_))[None, :]
+               * (ramp(0.636, 0.652, zs_) * ramp(0.694, 0.678, zs_))[:, None])
+        for _ in range(8):
+            pad = np.pad(radius, ((1, 1), (0, 0)), mode="edge")
+            radius += (0.5 * (pad[:-2] + pad[2:]) - radius) * 0.55 * tip
 
         # scan faces above the chin go (the little lashes stay)
         bm = bmesh.new()
@@ -1214,6 +1225,14 @@ class DryHair:
         have = weight > 0.004
         have &= np.abs(a) < 1.95
         tone = np.median(rgb[weight > 0.2], 0)
+        # where her hair grows (decided before the colours: the forehead's hairline
+        # sits higher than the first pictures showed it, so they show hair on
+        # skin there; that is not taken, the skin below grows over it)
+        flat_pos = pos.reshape(-1, 3)
+        scalp_b = np.array([self._scalp(Vector(q), 0.004) for q in flat_pos[:, :]]).reshape(rows, cols)
+        lum_ = rgb @ np.array([0.30, 0.59, 0.11])
+        hairy = (lum_ < 0.62 * float(tone @ np.array([0.30, 0.59, 0.11]))) & (pos[..., 2] > 0.750) & (pos[..., 0] > -0.02)
+        have &= ~(hairy & ~scalp_b)
         head = project.fill(rgb, have, tone)
         # what no picture saw well fades to her plain skin
         sure = np.clip(weight / 0.06, 0.0, 1.0)
@@ -1224,8 +1243,7 @@ class DryHair:
         grain = rng.uniform(0.97, 1.03, (rows // 2, cols // 2, 1)).repeat(2, 0).repeat(2, 1)
         head = head * sure[..., None] + (0.5 * head + 0.5 * tone * grain) * (1 - sure[..., None])
         # where her hair grows the scalp is dark between the strands
-        flat_pos = pos.reshape(-1, 3)
-        scalp = np.array([self._scalp(Vector(q), 0.004) for q in flat_pos[:, :]]).reshape(rows, cols)
+        scalp = scalp_b
         for axis in (0, 1):  # a soft edge
             scalp = sum(np.roll(scalp.astype(float), k, axis) for k in range(-3, 4)) / 7
         dark = HAIR_BROWN / 255.0 * 0.55 * grain
@@ -1286,8 +1304,16 @@ class DryHair:
         yn *= np.sign((yn * away).sum(2) + 1e-12)[..., None]
         c4, w4, _ = pictures.colour(sheet.reshape(-1, 3), yn.reshape(-1, 3), tree, gains)
         c4, w4 = c4.reshape(YMAP[0], YMAP[1], 3), w4.reshape(YMAP[0], YMAP[1])
-        yoke = project.fill(c4, w4 > 0.004, tone)
-        sure = np.clip(w4 / 0.12, 0.0, 1.0)
+        # the strap is where the yoke is her top: a picture that shows the other
+        # kind of cloth there (the profile cameras meet the strap a few pixels
+        # off) is not believed; skin keeps skin and the strap keeps its cloth
+        under_ = self._yoke_cloth(sheet).reshape(YMAP[0], YMAP[1])
+        skinlike = (c4[..., 0] - c4[..., 2] > 0.10) & (c4[..., 0] > 0.30)
+        seen = w4 > 0.004
+        take = seen & np.where(under_, ~skinlike, skinlike)
+        yoke = project.fill(c4, take, tone)
+        yoke = np.where(under_[..., None] & ~take[..., None], np.asarray(self.cloth, float), yoke)
+        sure = np.clip(np.where(take, w4 / 0.12, np.where(seen, 1.0, 0.0)), 0.0, 1.0)
         for axis in (0, 1):
             for _ in range(2):
                 sure = sum(np.roll(sure, k, axis) for k in range(-8, 9)) / 17
@@ -1462,9 +1488,9 @@ class DryHair:
         rng = np.random.default_rng(7)
         along = np.linspace(0.0, 1.0, h)[:, None, None]
         plain = int(w * PLAIN)
-        ramp = np.concatenate([np.linspace(0.50, 1.40, plain), np.linspace(0.90, 1.25, w - plain)])
+        ramp = np.concatenate([np.linspace(0.70, 1.40, plain), np.linspace(0.90, 1.25, w - plain)])
         tone = HAIR_BROWN / 255.0 * (0.80 + 0.40 * along) * np.ones((h, w, 3))
-        caramel = np.array([122.0, 88.0, 58.0]) / 255.0
+        caramel = np.array([122.0, 82.0, 46.0]) / 255.0
         mix = np.clip((along - 0.30) / 0.55, 0.0, 1.0)
         tone[:, plain:] = tone[:, plain:] * (1 - mix) + caramel * mix
         # each column (a strand) a little lighter or darker, changing slowly along
@@ -1490,7 +1516,9 @@ class DryHair:
             return False
         if p.z > 0.815:
             return True
-        return not project.shows_skin((p.x, p.y, p.z))
+        # the studio pictures show the forehead's hairline a centimetre higher
+        # than the first front picture did: ask the picture about a lower spot
+        return not project.shows_skin((p.x, p.y, p.z - 0.011 * smooth(0.04, 0.07, p.x)))
 
     def _on_head(self, p, lift):
         d = (p - CENTRE).normalized()
@@ -1528,6 +1556,7 @@ class DryHair:
             here = lift * smooth(0.0, 0.10, n * step)
             # the back of her crown stands fuller from the root on
             here += 0.012 * smooth(-0.02, -0.09, p.x) * smooth(0.70, 0.80, p.z) * smooth(0.0, 0.03, n * step)
+            here += 0.008 * smooth(0.74, 0.82, p.z)  # the pictures: a rounder crown than a flat cap
             if p.z > 0.668:  # hug the skull, never sink into it
                 q = self._on_head(p, here)
                 if p.z > 0.745 or (p - CENTRE).length < (q - CENTRE).length:
@@ -1543,7 +1572,7 @@ class DryHair:
                     p.y = side * (0.080 - (0.080 - abs(p.y)) * 0.4)
             if p.z < 0.775 and abs(p.y) > 0.060 and not front:  # behind the ear
                 behind_ear = float(np.interp(p.z, (0.58, 0.66, 0.70, 0.745, 0.775, 0.800),
-                                             (-0.025, -0.035, -0.040, -0.044, -0.012, 0.070)))
+                                             (-0.030, -0.040, -0.045, -0.049, -0.017, 0.070)))
                 if p.x > behind_ear:
                     p.x = behind_ear + (p.x - behind_ear) * 0.10
             if over and p.z < 0.600:  # forward and down, lying on collarbone and strap
@@ -1623,7 +1652,7 @@ class DryHair:
         waves, locks = {}, {}
         for root in roots:
             key = (round(root.x / 0.040), round(root.y / 0.034), round(root.z / 0.040))
-            ph = waves.setdefault(key, (rng.uniform(-0.9, 0.9) + root.y * 30.0, rng.uniform(82, 96), rng.uniform(0.7, 1.3)))
+            ph = waves.setdefault(key, (rng.uniform(-0.9, 0.9) + root.y * 30.0, rng.uniform(55, 68), rng.uniform(0.7, 1.3)))
             stray = rng.random() < 0.03
             front = root.x > 0.025 and abs(root.y) < 0.05 and rng.random() < 0.0
             depth = rng.random()
@@ -1635,7 +1664,7 @@ class DryHair:
             # strands growing together run together: each lock has a leader
             small = (round(root.x / 0.022), round(root.y / 0.019), round(root.z / 0.022), front)
             if small not in locks:
-                locks[small] = (pts, rng.gauss(0.0, 0.28), rng.random() < 0.22)
+                locks[small] = (pts, rng.gauss(0.0, 0.40), rng.random() < 0.22)
             leader, tone, caramel = locks[small]
             if not stray:
                 for n in range(1, len(pts)):
@@ -1651,13 +1680,20 @@ class DryHair:
                 # the pictures: on her left it lies flatter, a centimetre closer
                 if p.y > 0.04:
                     p.y -= 0.010 * smooth(0.74, 0.64, p.z) * smooth(0.04, 0.07, p.y)
+                # measured against the three studio pictures (u4): on her left the
+                # lower hair reaches 3-4 cm too far back, on her right it is 2-3 cm
+                # too narrow seen from before
+                if p.x < -0.060:
+                    p.x += (-0.060 - p.x) * (0.49 if p.y > 0.0 else 0.13) * smooth(0.700, 0.620, p.z)
+                if p.y < -0.040:
+                    p.y -= 0.016 * smooth(0.700, 0.620, p.z) * smooth(0.040, 0.075, -p.y)
                 w = smooth(0.715, 0.57, p.z)
-                p.y += 0.0145 * ph[2] * math.sin(p.z * ph[1] + ph[0]) * w
-                p.x += 0.0090 * ph[2] * math.sin(p.z * ph[1] * 0.8 + 2 * ph[0]) * w
+                p.y += 0.0100 * ph[2] * math.sin(p.z * ph[1] + ph[0]) * w
+                p.x += 0.0065 * ph[2] * math.sin(p.z * ph[1] * 0.8 + 2 * ph[0]) * w
                 p += frizz * (n / (POINTS - 1)) ** 2
             wide = rng.uniform(0.0007, 0.0009) if stray else rng.uniform(0.0015, 0.0025)  # (wider: drawn solid, they must close up)
             # how light: the lock's own tone, darker the deeper it lies
-            level = min(max(0.52 + tone + 0.45 * (depth - 0.5) + rng.gauss(0, 0.15), 0.02), 0.97)
+            level = min(max(0.52 + tone + 0.70 * (depth - 0.5) + rng.gauss(0, 0.15), 0.02), 0.97)
             col = u0 + du * (PLAIN + (1 - PLAIN) * level * 0.96 if caramel else PLAIN * level * 0.97)
             open_ = 0.45 + 0.55 * depth
             base = len(verts)
