@@ -132,7 +132,14 @@ def main():
     src, dst, photos = sys.argv[1:4]
     # PICTURE[:CAMERA]: sfront3 is the front picture with softer shadows, seen
     # through the same camera as sfront
-    views = sys.argv[4].split(",") if len(sys.argv) > 4 else ["sfront3:sfront", "sleft", "sright"]
+    # (default: Christoph's turn video "8779" - frames 0..29 resampled into the
+    # frames of the cameras gnear*, the front camera turned 0..105 degrees - and,
+    # for her right side it does not show, the studio profile; without those
+    # files the studio pictures)
+    turn = ["gif_a0:gnear0", "gif_a8:gnear8", "gif_a15:gnear15", "gif_a22:gnear22", "gif_a29:gnear29", "sright"]
+    views = (sys.argv[4].split(",") if len(sys.argv) > 4 else
+             turn if all(os.path.exists(os.path.join(photos, v.split(":")[0] + ".jpg")) for v in turn)
+             else ["sfront3:sfront", "sleft", "sright"])
     j, binc = glb_parts(open(src, "rb").read())
     prim = j["meshes"][0]["primitives"][0]
     _, G = accessor(j, binc, prim["attributes"]["POSITION"])
