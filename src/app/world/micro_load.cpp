@@ -625,8 +625,10 @@ void App::loadMicroObjects()
         size_t nCards = 0;
         double furMs = 0.0;
         int nBones = 0;
-        // Her dry hair: its strands as cards (the second look's ribbons then
-        // stay out of the opaque draw; without fur they are drawn as they are).
+        // Her dry hair: its strands are drawn as they are (the ribbons stay in
+        // the opaque draw), with soft cards at their ends (fur_cards.cpp). Cards
+        // alone averaged every layer of a pixel into one smooth wash: compared
+        // with the reference pictures, a third of their strand contrast.
         if (p.dry && furEnabled && p.layer->fur.empty()) {
             const int self = int(m_microFields.size()) - 1;
             m_glbCoats[self] = { p.dry, "__hair__" };
@@ -634,18 +636,7 @@ void App::loadMicroObjects()
             if (furIndex >= 0) {
                 nCards = m_furObjects[size_t(furIndex)].cards.size();
                 nBones = m_furObjects[size_t(furIndex)].boneCount;
-                for (auto& g : pendingGlb)
-                    if (g.world == size_t(microWorldCount) && !g.altIndices.empty()) {
-                        std::vector<uint32_t> kept;
-                        kept.reserve(g.altIndices.size());
-                        for (size_t t = 0; t + 2 < g.altIndices.size(); t += 3)
-                            if (!vf::voxel::hairStrandTriangle(*p.dry, t))
-                                kept.insert(kept.end(), g.altIndices.begin() + long(t),
-                                            g.altIndices.begin() + long(t) + 3);
-                        spdlog::info("fur: '{}' hair -> {} cards; {} of {} triangles stay opaque",
-                                     l.file, nCards, kept.size() / 3, g.altIndices.size() / 3);
-                        g.altIndices = std::move(kept);
-                    }
+                spdlog::info("fur: '{}' hair -> {} cards at its strands' ends", l.file, nCards);
             }
         }
         if (p.glb && furEnabled && !p.layer->fur.empty()) {

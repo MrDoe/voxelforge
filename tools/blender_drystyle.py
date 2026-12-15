@@ -35,9 +35,9 @@ PLAIN = 0.74                                # of the block: brown; the rest cara
 # What the strands' colours are multiplied by, in linear light: the engine's
 # tone curve (AgX) reddens and darkens colours this dark more than the camera
 # of the reference pictures did. Measured: rendered from the pictures' own
-# cameras under micro/sophia.lights, the hair then has their colour (median
-# where both show hair: green/red 0.70, blue/red 0.40).
-HAIR_GAIN = np.array([1.72, 2.52, 3.33])
+# cameras under micro/sophia.lights, the hair (its strands and the cards over
+# them) then has their colour (median where both show hair).
+HAIR_GAIN = np.array([1.49, 2.05, 2.33])
 PATCHES = ((4, 8), (2, 6), (2, 4), (1, 4), (1, 2))  # cells of the atlas, wide x tall
 STRANDS = 8200
 POINTS = 22
@@ -1368,7 +1368,11 @@ class DryHair:
         caramel = np.array([122.0, 88.0, 58.0]) / 255.0
         mix = np.clip((along - 0.30) / 0.55, 0.0, 1.0)
         tone[:, plain:] = tone[:, plain:] * (1 - mix) + caramel * mix
-        grain = rng.uniform(0.93, 1.07, (h // 8 + 1, w, 1)).repeat(8, 0)[:h]
+        # each column (a strand) a little lighter or darker, changing slowly along
+        # it: steps every 8 texels showed as rungs across the strands
+        knots = rng.uniform(0.93, 1.07, (h // 64 + 2, w))
+        rows = np.arange(h) / 64.0
+        grain = np.stack([np.interp(rows, np.arange(knots.shape[0]), knots[:, k]) for k in range(w)], 1)[..., None]
         block = np.clip(tone * ramp[None, :, None] * grain, 0, 1)
         # (as the cards read it: voxel/fur_cards.cpp decodes with a power of 2.2)
         block = (block ** 2.2 * HAIR_GAIN) ** (1 / 2.2)
@@ -1420,7 +1424,7 @@ class DryHair:
             else:
                 want = Vector((-0.20 if abs(p.y) < 0.065 else -0.03, -side * 0.10, -1.0))
             d = (d * 0.45 + want.normalized() * 0.55).normalized()
-            d += Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))) * 0.035
+            d += Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))) * 0.020
             p = p + d.normalized() * step
             here = lift * smooth(0.0, 0.10, n * step)
             # the back of her crown stands fuller from the root on
@@ -1532,25 +1536,29 @@ class DryHair:
             # strands growing together run together: each lock has a leader
             small = (round(root.x / 0.022), round(root.y / 0.019), round(root.z / 0.022), front)
             if small not in locks:
-                locks[small] = (pts, rng.gauss(0.0, 0.14), rng.random() < 0.22)
+                locks[small] = (pts, rng.gauss(0.0, 0.28), rng.random() < 0.22)
             leader, tone, caramel = locks[small]
             if not stray:
                 for n in range(1, len(pts)):
-                    draw = 0.72 * smooth(0.10, 0.85, n / (POINTS - 1))
-                    pts[n] = pts[n].lerp(leader[n] + (pts[n] - leader[n]) * 0.20, draw)
+                    # (drawn solid, loose strands crossed like straw: they keep together)
+                    draw = 0.80 * smooth(0.10, 0.85, n / (POINTS - 1))
+                    pts[n] = pts[n].lerp(leader[n] + (pts[n] - leader[n]) * 0.16, draw)
             frizz = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 0.5))) * (0.010 if stray else 0.0012)
             for n, p in enumerate(pts):  # a loose wave below the ears, lock by lock
                 # falling, it spreads toward her shoulders (seen from before)
                 # (only what lies behind: what falls by her ear stays close to her neck)
                 p.y += (math.copysign(0.025, p.y) * smooth(0.70, 0.58, p.z) * smooth(0.03, 0.07, abs(p.y))
                         * smooth(-0.025, -0.055, p.x))
+                # the pictures: on her left it lies flatter, a centimetre closer
+                if p.y > 0.04:
+                    p.y -= 0.010 * smooth(0.74, 0.64, p.z) * smooth(0.04, 0.07, p.y)
                 w = smooth(0.715, 0.57, p.z)
                 p.y += 0.0145 * ph[2] * math.sin(p.z * ph[1] + ph[0]) * w
                 p.x += 0.0090 * ph[2] * math.sin(p.z * ph[1] * 0.8 + 2 * ph[0]) * w
                 p += frizz * (n / (POINTS - 1)) ** 2
-            wide = rng.uniform(0.0007, 0.0009) if stray else rng.uniform(0.0011, 0.0018)
+            wide = rng.uniform(0.0007, 0.0009) if stray else rng.uniform(0.0015, 0.0025)  # (wider: drawn solid, they must close up)
             # how light: the lock's own tone, darker the deeper it lies
-            level = min(max(0.52 + tone + 0.45 * (depth - 0.5) + rng.gauss(0, 0.05), 0.02), 0.97)
+            level = min(max(0.52 + tone + 0.45 * (depth - 0.5) + rng.gauss(0, 0.15), 0.02), 0.97)
             col = u0 + du * (PLAIN + (1 - PLAIN) * level * 0.96 if caramel else PLAIN * level * 0.97)
             open_ = 0.45 + 0.55 * depth
             base = len(verts)

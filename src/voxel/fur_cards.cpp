@@ -573,6 +573,11 @@ bool buildHairCards(const GlbActor& actor, glm::vec3 offset, glm::vec3 frame, gl
         if (pb.y > pa.y)
             std::swap(a, b);
         const bool tip = degree[size_t(b)] == 1 && degree[size_t(a)] > 1;
+        // Cards only for the strands' ends: the strands themselves are drawn
+        // (micro_load.cpp) and carry the hair; a card along every segment laid
+        // a soft, stepped wash over them (each segment lit on its own).
+        if (!tip)
+            continue;
         const glm::vec3 ra = mid(a), rb = mid(b);
         const float len = glm::distance(ra, rb);
         if (len < 1e-5f)
