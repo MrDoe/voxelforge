@@ -380,11 +380,11 @@ def grid(rows, cols, point, uv, weight, flip=False):
 EVEN = [1.0] * 10
 TALK = dict(half=0.021, curve=0.011, upper_w=EVEN, lower_w=EVEN, upper_h=[0.0058] * 10,
             upper_gum=0.0016, lower_gum=-0.0085, lower_edge=-0.0028, lower_span=0.82, tongue=-0.0062)
-SMILING = dict(half=0.032, curve=0.019,
+SMILING = dict(half=0.028, curve=0.015,
                upper_w=[22, 31, 35, 42, 66, 66, 42, 35, 31, 22],
                lower_w=[22, 28, 30, 34, 38, 38, 34, 30, 28, 22],
-               upper_h=[0.0078, 0.0090, 0.0104, 0.0107, 0.0121, 0.0121, 0.0107, 0.0104, 0.0090, 0.0078],
-               upper_gum=0.0050, lower_gum=-0.0150, lower_edge=-0.0065, lower_span=0.77, tongue=-0.0105)
+               upper_h=[0.0071, 0.0082, 0.0095, 0.0098, 0.0110, 0.0110, 0.0098, 0.0095, 0.0082, 0.0071],
+               upper_gum=0.0050, lower_gum=-0.0132, lower_edge=-0.0047, lower_span=0.77, tongue=-0.0105)
 mid_x = skin_front(MID_Y)
 
 
@@ -405,7 +405,8 @@ def mouth_inside(shape):
         span = 1.0 if upper else shape["lower_span"]  # the lower arch is narrower
         edges = np.concatenate([[0.0], np.cumsum(widths)]) / sum(widths) * 2.0 - 1.0
         for t in range(10):
-            s0, s1 = edges[t] + 0.0008, edges[t + 1] - 0.0008
+            s0, s1 = edges[t] - 0.004, edges[t + 1] + 0.004  # overlapped: the file's
+            # offsets are coarse enough to open slits between teeth that only touch
             z1 = z0 - shape["upper_h"][t] if upper else LIP_Z + shape["lower_edge"]  # the biting edge
 
             def point(u, v, s0=s0, s1=s1, z0=z0, z1=z1, depth=depth, upper=upper, span=span):
@@ -510,10 +511,10 @@ def smile_of(p):
     d = Vector()
     # the corners: up, out and back
     wc = math.exp(-((ady - SMILE_W) / 0.012) ** 2 - (dz / 0.011) ** 2)
-    d += Vector((-0.0036, sgn * 0.0088, 0.0036)) * wc
+    d += Vector((-0.0030, sgn * 0.0042, 0.0030)) * wc
     # the mouth widens and the lips draw back onto the teeth
     near = math.exp(-(dz / 0.012) ** 2)
-    d.y += dy * 0.16 * near * max(0.0, 1.0 - ady / (SMILE_W + 0.016))
+    d.y += dy * 0.08 * near * max(0.0, 1.0 - ady / (SMILE_W + 0.016))
     d.x -= 0.0010 * near * math.exp(-(dy / 0.030) ** 2)
     # the upper lip's outer edge goes up further than its inner one
     d.z += 0.0015 * math.exp(-((dz - 0.0075) / 0.0040) ** 2 - (dy / 0.018) ** 2)

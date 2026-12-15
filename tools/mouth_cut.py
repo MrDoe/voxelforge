@@ -186,7 +186,7 @@ lowset=set(lower.values())
 # her smile parts the lips: _SMW (tools/blender_sophia_mouth.py) is how much a
 # vertex is lip; its side of the cut says which way it goes. The two edges lie on
 # the same line, so only here can they be told apart.
-RISE,DROP=0.52,-1.0
+RISE,DROP=0.42,-0.78
 if '_SMW' in V:
     for i in range(len(V['_SMW'])):
         if i in lowset: side=DROP
