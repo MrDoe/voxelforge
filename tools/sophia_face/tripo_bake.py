@@ -31,6 +31,7 @@ import hair_photo as hp  # noqa: E402
 
 FIT = json.load(open(os.path.join(HERE, "fit.json")))
 REACH = 0.010   # her surface and the Tripo surface this close along the ray: the same spot
+BODY_REACH = 0.035  # neck, chest, her top
 RES = (2304, 1728)
 
 
@@ -130,7 +131,7 @@ def main():
         xi = x.round().long().clamp(0, RES[1] - 1)
         yi = y.round().long().clamp(0, RES[0] - 1)
         facing = -(Nn * torch.nn.functional.normalize(d, dim=1)).sum(1)
-        near = (depth[yi, xi] - zz).abs() < REACH
+        near = (depth[yi, xi] - zz).abs() < torch.where(P[:, 2] < 0.585, BODY_REACH, REACH)  # (her body's scan stands further off)
         better = near & (facing > best) & (facing > 0.15)
         best = torch.where(better, facing, best)
         col[better] = image[yi[better], xi[better]]
