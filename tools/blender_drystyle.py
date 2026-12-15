@@ -1531,7 +1531,7 @@ class DryHair:
         side = 1.0 if root.y >= 0 else -1.0
         step = 0.016
         beside_at = rng.uniform(-0.050, -0.012) if root.x > -0.035 and not front else None
-        over = root.x > -0.045 and abs(root.y) > 0.030 and rng.random() < 0.45  # over her shoulder (the turn videos: much of it in front)
+        over = root.x > -0.045 and abs(root.y) > 0.030 and rng.random() < 0.18  # over her shoulder (the 8779 turn video: most of it falls behind)
         end = rng.uniform(-0.045, 0.035)  # how much short of, or past, the V
         p = self._on_head(root, lift * 0.3)
         d = Vector((-0.3, side * 0.6, -0.7) if front else (-0.7, side * 0.5, -0.3)).normalized()
@@ -1539,7 +1539,7 @@ class DryHair:
         for n in range(1, 48):
             if p.z < 0.330 + 0.085 * min(abs(p.y) / 0.11, 1.0) ** 2 + end:  # (the turn videos: down her back)
                 break
-            if over and p.z < 0.430 + end * 0.3:  # the turn videos: down over her collarbone onto her chest
+            if over and p.z < 0.500 + end * 0.3:  # just over the front of her shoulder
                 break
             if p.z > 0.755:
                 if front:
@@ -1666,7 +1666,7 @@ class DryHair:
         for root in roots:
             key = (round(root.x / 0.040), round(root.y / 0.034), round(root.z / 0.040))
             ph = waves.setdefault(key, (rng.uniform(-0.9, 0.9) + root.y * 30.0, rng.uniform(55, 68), rng.uniform(0.7, 1.3)))
-            stray = rng.random() < 0.03
+            stray = rng.random() < 0.012  # (the turn video's hair is smooth: few strays)
             front = root.x > 0.025 and abs(root.y) < 0.05 and rng.random() < 0.35  # framing her face, over the temples
             depth = rng.random()
             # flat on top, fuller behind and at the sides (the pictures: 1 cm
@@ -1684,7 +1684,7 @@ class DryHair:
                     # (drawn solid, loose strands crossed like straw: they keep together)
                     draw = 0.80 * smooth(0.10, 0.85, n / (POINTS - 1))
                     pts[n] = pts[n].lerp(leader[n] + (pts[n] - leader[n]) * 0.16, draw)
-            frizz = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 0.5))) * (0.010 if stray else 0.0012)
+            frizz = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 0.5))) * (0.010 if stray else 0.0007)
             for n, p in enumerate(pts):  # a loose wave below the ears, lock by lock
                 # falling, it spreads toward her shoulders (seen from before)
                 # (only what lies behind: what falls by her ear stays close to her neck)
@@ -1700,7 +1700,7 @@ class DryHair:
                     p.x += (-0.060 - p.x) * (0.49 if p.y > 0.0 else 0.13) * smooth(0.700, 0.620, p.z)
                 if p.y < -0.040:
                     p.y -= 0.016 * smooth(0.700, 0.620, p.z) * smooth(0.040, 0.075, -p.y)
-                w = smooth(0.715, 0.57, p.z)
+                w = smooth(0.660, 0.520, p.z)  # (smooth by her face, waves in the lengths)
                 p.y += 0.0160 * ph[2] * math.sin(p.z * ph[1] + ph[0]) * w  # (the turn videos: clearly wavy)
                 p.x += 0.0065 * ph[2] * math.sin(p.z * ph[1] * 0.8 + 2 * ph[0]) * w  # (deeper waves curled it up behind)
                 p += frizz * (n / (POINTS - 1)) ** 2
