@@ -28,7 +28,7 @@ import hair_photo as hp  # noqa: E402
 
 FIT = json.load(open(os.path.join(HERE, "fit.json")))
 REACH = 0.012     # farther than this from the Tripo surface: not the same spot, no move
-BODY_REACH = 0.035  # neck, shoulders, chest: her scan's yoke stands further from it
+BODY_REACH = 0.050  # neck, shoulders, chest: her scan's yoke stands further from it
 CELL, BLUR = 0.004, 2.0   # grid of the field (m) and its blur (cells)
 
 
@@ -61,6 +61,12 @@ def main():
     NB = np.stack([N[:, 0], -N[:, 2], N[:, 1]], 1).astype(np.float64)
     NB /= np.maximum(np.linalg.norm(NB, axis=1), 1e-9)[:, None]
     hair = at["_HAIR"][1][:, 0] > 0.1
+    # how much of each vertex is her arm (its pose differs from the Tripo model's)
+    joints = hp.accessor(j, binc, prim["attributes"]["JOINTS_0"])[1].astype(int)
+    weights = hp.accessor(j, binc, prim["attributes"]["WEIGHTS_0"])[1].astype(float)
+    names = [j["nodes"][n].get("name", "") for n in j["skins"][0]["joints"]]
+    armish = np.array([any(k in nm for k in ("upperarm", "forearm", "hand")) for nm in names])
+    arm = (weights * armish[joints]).sum(1) / np.maximum(weights.sum(1), 1e-9)
     eye = at["_EYE"][1][:, 0] > 0.5 if "_EYE" in at else np.zeros(len(B), bool)
     # the Tripo model, in her space
     tj, tb, tpr, tat, ttri = mesh(tripo, ("POSITION", "TEXCOORD_0"))
@@ -76,7 +82,7 @@ def main():
     # her face (skin of the front of the head, below the hairline's height) and,
     # with a longer reach, her neck, shoulders and chest (not the arms: other pose)
     face = (~hair) & (~eye) & (B[:, 2] > 0.585) & (B[:, 2] < 0.80) & (B[:, 0] > -0.02)
-    body = (~hair) & (~eye) & (B[:, 2] > 0.36) & (B[:, 2] <= 0.585) & (np.abs(B[:, 1]) < 0.17)
+    body = (~hair) & (~eye) & (B[:, 2] > 0.36) & (B[:, 2] <= 0.585) & (np.abs(B[:, 1]) < 0.21) & (arm < 0.35)
     reach = np.where(body, BODY_REACH, REACH)
     face = face | body
     best = np.full(len(B), -1.0)

@@ -190,7 +190,12 @@ def main():
         mp, sp = pho_lo[inn].mean(0), pho_lo[inn].std(0)
         tri_lo = (tri_lo - mt) / st.clamp(min=1e-4) * sp + mp
         # (the photo's detail only on covered texels: the gutters hold no picture of her)
-        new = torch.where(sel_[..., None], tri_lo + torch.where(cover[..., None], out - pho_lo, torch.zeros_like(out)), new)
+        # (and on her head only: below it the photo texture's detail is the old top's
+        # strap edges, in other places than the Tripo ones - doubled, ragged straps)
+        headz = torch.zeros((H, W), device=dev)
+        headz[ys, xs] = (P[:, 2] > 0.585).float()
+        detail = cover & (headz > 0.5)
+        new = torch.where(sel_[..., None], torch.where(detail[..., None], tri_lo + out - pho_lo, new), new)
         print(f"tripo_bake: composite - Tripo tone {mt.cpu().numpy().round(3)} brought to the photo's {mp.cpu().numpy().round(3)}")
     ws = ws * (1.0 - photo)
     out = out * (1 - ws[..., None]) + new * ws[..., None]
