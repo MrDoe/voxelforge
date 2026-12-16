@@ -9,8 +9,10 @@ rasterised in texture space to its spot on her surface; cameras all round her
 see the Tripo model there, and where its surface lies within a few millimetres
 of hers along the ray of the camera that sees the spot most squarely, the texel
 takes the Tripo texture's colour. Where no camera finds the Tripo surface close
-(the arms: other pose; inside the mouth) her own texture stays, and the edge
-between the two is feathered.
+(the arms: other pose) her own texture stays, and the edge between the two is
+feathered. A spot only counts from a camera that sees it on her too: her teeth,
+gums and tongue sit behind her closed lips there and keep their own colours (the
+side teeth used to take the Tripo lips' red).
 
 Needs torch with CUDA and nvdiffrast (~/.venvs/sophia-fit).
 """
@@ -32,6 +34,7 @@ import hair_photo as hp  # noqa: E402
 FIT = json.load(open(os.path.join(HERE, "fit.json")))
 REACH = 0.010   # her surface and the Tripo surface this close along the ray: the same spot
 BODY_REACH = 0.035  # neck, chest, her top
+HIDDEN = 0.002      # her own surface this much nearer the camera hides the spot (teeth behind her lips)
 RES = (2304, 1728)
 
 
@@ -113,6 +116,12 @@ def main():
     _, tpil, _ = hp.base_image(tj, tb)
     ttex = torch.tensor(np.asarray(tpil.convert("RGB")), dtype=torch.float32, device=dev)[None] / 255
 
+    # her own surface (not the hair strands): what hides a spot from a camera
+    HB = torch.tensor(B, device=dev)
+    HT = torch.tensor(tri[~hair[tri].any(1)].astype(np.int32), device=dev)
+    # only round her mouth (elsewhere her own arms, ears or chin would hide skin from
+    # some cameras and change what the Tripo texture paints)
+    mouth = (P[:, 0] > 0.05) & (P[:, 2] > 0.595) & (P[:, 2] < 0.665) & (P[:, 1].abs() < 0.04)
     best = torch.full((len(P),), -1.0, device=dev)
     col = torch.zeros((len(P), 3), device=dev)
     for cam in camera_ring():
@@ -132,7 +141,13 @@ def main():
         yi = y.round().long().clamp(0, RES[0] - 1)
         facing = -(Nn * torch.nn.functional.normalize(d, dim=1)).sum(1)
         near = (depth[yi, xi] - zz).abs() < torch.where(P[:, 2] < 0.585, BODY_REACH, REACH)  # (her body's scan stands further off)
-        better = near & (facing > best) & (facing > 0.15)
+        hc = clip(cam, HB)[None].contiguous()
+        hr, _ = dr.rasterize(ctx, hc, HT, RES)
+        hz, _ = dr.interpolate(hc[..., 3:4].contiguous(), hr, HT)
+        her = torch.where(hr[..., 3:4] > 0, hz, torch.full_like(hz, 1e9))[0, ..., 0].flip(0)
+        seen = (her[yi, xi] > zz - HIDDEN) | ~mouth
+        del hr, hz
+        better = near & seen & (facing > best) & (facing > 0.15)
         best = torch.where(better, facing, best)
         col[better] = image[yi[better], xi[better]]
         del r, z, t, image, depth
