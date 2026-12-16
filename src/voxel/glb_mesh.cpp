@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <limits>
@@ -153,6 +154,14 @@ bool loadGlb(const std::string& path, GlbModel& out, std::string& err)
         }
         return it->second;
     };
+
+    // VF_HAIR=0 leaves the grown hair strands out of the draw (the _HAIR
+    // triangles and their double-sided backs): the dresser's A/B against the
+    // hair-off render, a difference render for the hair coverage mask.
+    const bool hideHair = [] {
+        const char* e = std::getenv("VF_HAIR");
+        return e != nullptr && std::atoi(e) == 0;
+    }();
 
     for (cgltf_size ni = 0; ni < raw->nodes_count; ++ni) {
         const cgltf_node& node = raw->nodes[ni];
@@ -324,6 +333,9 @@ bool loadGlb(const std::string& path, GlbModel& out, std::string& err)
                                                   : i + k);
                 if (mirrored)
                     std::swap(tri[1], tri[2]);
+                if (hideHair && out.verts[tri[0]].hair > 0.f && out.verts[tri[1]].hair > 0.f &&
+                    out.verts[tri[2]].hair > 0.f)
+                    continue;
                 out.indices.insert(out.indices.end(), tri, tri + 3);
             }
             if (!nrm) {
@@ -342,11 +354,12 @@ bool loadGlb(const std::string& path, GlbModel& out, std::string& err)
             }
         }
     }
-    for (size_t t = 0, n = out.indices.size(); t + 2 < n; t += 3) {
-        const uint32_t a = out.indices[t], b = out.indices[t + 1], c = out.indices[t + 2];
-        if (out.verts[a].hair > 0.f && out.verts[b].hair > 0.f && out.verts[c].hair > 0.f)
-            out.indices.insert(out.indices.end(), { a, c, b });
-    }
+    if (!hideHair) // VF_HAIR=0: no hair triangles, so nothing to double
+        for (size_t t = 0, n = out.indices.size(); t + 2 < n; t += 3) {
+            const uint32_t a = out.indices[t], b = out.indices[t + 1], c = out.indices[t + 2];
+            if (out.verts[a].hair > 0.f && out.verts[b].hair > 0.f && out.verts[c].hair > 0.f)
+                out.indices.insert(out.indices.end(), { a, c, b });
+        }
     if (out.indices.empty()) {
         err = path + " has no triangles";
         return false;
