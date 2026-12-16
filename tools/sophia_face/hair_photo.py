@@ -128,6 +128,88 @@ def free_block(uv, tri, W, H, need, cell=64):
     raise SystemExit("hair_photo: no free room in the atlas")
 
 
+def under_hair(ctx, tex, B, UV, tri, hair, Qa, Ca, cell=0.004, reach=4):
+    """What shows between the strands takes their colour.
+
+    The scalp under the strands is painted a near-black brown (blender_drystyle)
+    and the neck behind the ears is bare skin: between the strands both showed
+    as dark streaks over the side of her head and a pale patch behind the ear,
+    where the pictures have hair only. Every texel of her head and neck that
+    lies under her hair (strands within reach*cell, ~16 mm) and is not her face
+    takes the strands' mean colour there, a shade darker (the light that gets
+    between the strands is less). VF_HAIR_UNDER_DIAG=1 paints them magenta.
+    """
+    skin_t = tri[~hair[tri].any(1)]
+    uv = torch.tensor(UV[skin_t].reshape(-1, 2), dtype=torch.float32, device="cuda")
+    clip = torch.cat([uv * 2 - 1, torch.zeros_like(uv[:, :1]), torch.ones_like(uv[:, :1])], 1)[None].contiguous()
+    T = torch.arange(len(skin_t) * 3, dtype=torch.int32, device="cuda").reshape(-1, 3)
+    res = tex.shape[0]
+    rast, _ = dr.rasterize(ctx, clip, T, (res, res))
+    pos = torch.tensor(B[skin_t].reshape(-1, 3), dtype=torch.float32, device="cuda")[None].contiguous()
+    P, _ = dr.interpolate(pos, rast, T)
+    m = (rast[0, ..., 3] > 0).cpu().numpy()
+    yy, xx = np.nonzero(m)
+    p = P[0].cpu().numpy()[yy, xx]
+    near = np.all((p > Qa.min(0) - reach * cell) & (p < Qa.max(0) + reach * cell), 1)
+    yy, xx, p = yy[near], xx[near], p[near]
+    # the strands' colours in cells, spread over `reach` cells around them
+    lo = np.minimum(Qa.min(0), p.min(0)) - (reach + 2) * cell
+    ijk = np.floor((Qa - lo) / cell).astype(int)
+    dims = np.floor((np.maximum(Qa.max(0), p.max(0)) - lo) / cell).astype(int) + reach + 3
+    lin = np.ravel_multi_index(ijk.T, dims)
+    sums = np.zeros((np.prod(dims), 3))
+    cnt = np.zeros(np.prod(dims))
+    np.add.at(sums, lin, Ca)
+    np.add.at(cnt, lin, 1)
+    sums, cnt = sums.reshape(*dims, 3), cnt.reshape(dims)
+    for axis in range(3):
+        s, c = sums.copy(), cnt.copy()
+        for k in range(1, reach + 1):
+            s = s + np.roll(sums, k, axis) + np.roll(sums, -k, axis)
+            c = c + np.roll(cnt, k, axis) + np.roll(cnt, -k, axis)
+        sums, cnt = s, c
+    q = np.floor((p - lo) / cell).astype(int)
+    qlin = np.ravel_multi_index(q.T, dims)
+    n = cnt.reshape(-1)[qlin]
+    col = sums.reshape(-1, 3)[qlin] / np.maximum(n, 1)[:, None]
+    # where: the scalp painted dark (wherever it is), and the bare neck behind
+    # the ears down to the shoulders' top - not her face, ears or shoulders
+    old = tex[yy, xx]
+    scalp = np.clip((0.16 - old @ np.array([0.30, 0.59, 0.11])) / 0.04, 0, 1)
+    x, y, z = p[:, 0], p[:, 1], p[:, 2]
+    ear = np.exp(-((x + 0.012) ** 2 + (np.abs(y) - 0.080) ** 2 + (z - 0.688) ** 2) / (2 * 0.011 ** 2))
+    back = -0.020 + 0.016 * np.clip((0.672 - z) / 0.012, 0, 1)  # below the lobe, up to the ear's line
+    neck = np.clip((back - x) / 0.010, 0, 1) * np.clip((z - 0.600) / 0.02, 0, 1) * (1 - np.clip(ear * 1.5, 0, 1))
+    w = np.maximum(scalp, neck) * np.clip(n / 40.0, 0, 1)
+    sel = w > 0.02
+    # in render terms: the scalp lies in the strands' shade, the neck in the
+    # open, and skin is shaded brighter than strands (its sheen, the light
+    # coming out of it): the open neck needs a much darker texel to read as hair
+    # (the head above the ear lobes lies in their shade like the scalp)
+    open_ = np.clip((0.685 - z) / 0.03, 0, 1) * (scalp < neck)
+    g_in, g_open = float(os.environ.get("VF_HAIR_UNDER_GAIN", "1.25")), float(os.environ.get("VF_HAIR_NECK_GAIN", "0.45"))
+    gain = g_in + (g_open - g_in) * open_
+    if os.environ.get("VF_HAIR_UNDER_DEBUG"):
+        for nm, mk in (("scalp", scalp > 0.5), ("neck", neck > 0.5)):
+            mk = mk & sel
+            print(nm, mk.sum(), "col", col[mk].mean(0).round(3), "w", w[mk].mean().round(2), "old", old[mk].mean(0).round(3))
+    print(f"hair_photo: {sel.sum()} texels under her hair take the strands' colour")
+    diag = os.environ.get("VF_HAIR_UNDER_DIAG") == "1"
+    new = np.array([1.0, 0.0, 1.0]) * np.ones((sel.sum(), 1)) if diag else np.clip(gain[sel, None] * col[sel], 0, 1)
+    ty, tx, ws = yy[sel], xx[sel], w[sel, None]  # (uv v = 0 is the image's top row)
+    tex[ty, tx] += (new - tex[ty, tx]) * ws
+    # and two texels out into the gutters no triangle covers (sampling at a
+    # seam reaches them: thin light lines otherwise)
+    for _ in range(2):
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            gy, gx = np.clip(ty + dy, 0, res - 1), np.clip(tx + dx, 0, res - 1)
+            free = ~m[gy, gx]
+            tex[gy[free], gx[free]] += (new[free] - tex[gy[free], gx[free]]) * ws[free]
+            m[gy[free], gx[free]] = True
+            ty, tx, new, ws = np.concatenate([ty, gy[free]]), np.concatenate([tx, gx[free]]), \
+                np.concatenate([new, new[free]]), np.concatenate([ws, ws[free]])
+
+
 def main():
     src, dst, photos = sys.argv[1:4]
     # PICTURE[:CAMERA]: sfront3 is the front picture with softer shadows, seen
@@ -257,6 +339,7 @@ def main():
         strip[sy:sy + L, sx:sx + 2] = Ca[k * L:(k + 1) * L, None, :]
         have[sy:sy + L, sx:sx + 2] = True
     tex[Y0:Y0 + SZ, X0:X0 + SZ][have] = strip[have]
+    under_hair(ctx, tex, B, UV, tri, hair, Qa, Ca)
     binc[uvo:uvo + UV.nbytes] = UV.astype("<f4").tobytes()
     write_glb(dst, j, binc, img, Image.fromarray((np.clip(tex, 0, 1) * 255 + 0.5).astype(np.uint8)), mime)
     print("hair_photo: wrote", dst)
