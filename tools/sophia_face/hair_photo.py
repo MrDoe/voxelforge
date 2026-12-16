@@ -186,7 +186,7 @@ def under_hair(ctx, tex, B, UV, tri, hair, Qa, Ca, cell=0.004, reach=4):
     old = tex[yy, xx]
     scalp = np.clip((0.16 - old @ np.array([0.30, 0.59, 0.11])) / 0.04, 0, 1)
     x, y, z = p[:, 0], p[:, 1], p[:, 2]
-    ear = np.exp(-((x + 0.012) ** 2 + (np.abs(y) - 0.080) ** 2 + (z - 0.688) ** 2) / (2 * 0.011 ** 2))
+    ear = np.exp(-((x + 0.014) ** 2 + (np.abs(y) - 0.071) ** 2 + (z - 0.684) ** 2) / (2 * 0.011 ** 2))  # the scan ears (ear_swap.py)
     back = -0.020 + 0.016 * np.clip((0.672 - z) / 0.012, 0, 1)  # below the lobe, up to the ear's line
     neck = np.clip((back - x) / 0.010, 0, 1) * np.clip((z - 0.600) / 0.02, 0, 1) * (1 - np.clip(ear * 1.5, 0, 1))
     w = np.maximum(scalp, neck) * np.clip(n / 40.0, 0, 1)
