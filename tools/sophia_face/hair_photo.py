@@ -168,10 +168,19 @@ def under_hair(ctx, tex, B, UV, tri, hair, Qa, Ca, cell=0.004, reach=4):
             s = s + np.roll(sums, k, axis) + np.roll(sums, -k, axis)
             c = c + np.roll(cnt, k, axis) + np.roll(cnt, -k, axis)
         sums, cnt = s, c
-    q = np.floor((p - lo) / cell).astype(int)
-    qlin = np.ravel_multi_index(q.T, dims)
-    n = cnt.reshape(-1)[qlin]
-    col = sums.reshape(-1, 3)[qlin] / np.maximum(n, 1)[:, None]
+    # read trilinearly between the cells (nearest-cell reads showed as 4 mm blocks)
+    f = (p - lo) / cell - 0.5
+    i0 = np.floor(f).astype(int)
+    f -= i0
+    S3, N1 = np.zeros((len(p), 3)), np.zeros(len(p))
+    for c in range(8):
+        o = np.array([(c >> 2) & 1, (c >> 1) & 1, c & 1])
+        wt = np.prod(np.where(o, f, 1 - f), 1)
+        qlin = np.ravel_multi_index((i0 + o).T, dims)
+        S3 += sums.reshape(-1, 3)[qlin] * wt[:, None]
+        N1 += cnt.reshape(-1)[qlin] * wt
+    n = N1
+    col = S3 / np.maximum(n, 1e-6)[:, None]
     # where: the scalp painted dark (wherever it is), and the bare neck behind
     # the ears down to the shoulders' top - not her face, ears or shoulders
     old = tex[yy, xx]
