@@ -49,6 +49,13 @@ for kind in "sophia:0" "sophia_dry:1"; do
             "$T/$name.cut.glb" "$T/$name.hair.glb" "$photos"
         mv "$T/$name.hair.glb" "$T/$name.cut.glb"
     fi
+    if [ "$dry" = 1 ] && [ -f tools/sophia_face/ear_scan.npz ]; then
+        # real ears (cut from the T-pose scan) in place of the built shells, fitted
+        # to and painted from the studio profile pictures
+        "${VF_FIT_PYTHON:-$HOME/.venvs/sophia-fit/bin/python}" tools/sophia_face/ear_swap.py \
+            "$T/$name.cut.glb" "$T/$name.ears.glb"
+        mv "$T/$name.ears.glb" "$T/$name.cut.glb"
+    fi
     [ -f "$M/$name.glb" ] && cp "$M/$name.glb" "$M/$name.glb.bak-prev"
     cp "$T/$name.cut.glb" "$M/$name.glb.tmp" && mv "$M/$name.glb.tmp" "$M/$name.glb"
     echo "built $M/$name.glb"
