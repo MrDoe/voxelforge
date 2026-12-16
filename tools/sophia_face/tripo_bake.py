@@ -197,6 +197,17 @@ def main():
         detail = cover & (headz > 0.5)
         new = torch.where(sel_[..., None], torch.where(detail[..., None], tri_lo + out - pho_lo, new), new)
         print(f"tripo_bake: composite - Tripo tone {mt.cpu().numpy().round(3)} brought to the photo's {mp.cpu().numpy().round(3)}")
+    if composite:  # her body's skin in the photo texture's tan (the Tripo skin is pinker); her top as it is
+        body = cover & (headz < 0.5) & (ws > 0.05)
+        nb_, ob_ = new[body], out[body]
+        skin_t = (nb_[:, 0] > nb_[:, 2] + 0.10) & (nb_[:, 0] > 0.35) & (nb_[:, 1] < nb_[:, 0] * 0.92)
+        skin_p = (ob_[:, 0] > ob_[:, 2] + 0.10) & (ob_[:, 0] > 0.35) & (ob_[:, 1] < ob_[:, 0] * 0.92)
+        if skin_t.sum() > 1000 and skin_p.sum() > 1000:
+            mt_, st_ = nb_[skin_t].mean(0), nb_[skin_t].std(0)
+            mp_, sp_ = ob_[skin_p].mean(0), ob_[skin_p].std(0)
+            nb_[skin_t] = ((nb_[skin_t] - mt_) / st_.clamp(min=1e-4) * sp_ + mp_).clamp(0, 1)
+            new[body] = nb_
+            print(f"tripo_bake: body skin {mt_.cpu().numpy().round(3)} -> {mp_.cpu().numpy().round(3)}")
     ws = ws * (1.0 - photo)
     out = out * (1 - ws[..., None]) + new * ws[..., None]
     result = Image.fromarray((out.clamp(0, 1).cpu().numpy() * 255 + 0.5).astype(np.uint8))

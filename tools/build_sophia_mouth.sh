@@ -36,6 +36,10 @@ for kind in "sophia:0" "sophia_dry:1"; do
         # and its texture onto hers (tripo_align.json places it; meshopt-decoded GLB)
         "${VF_FIT_PYTHON:-$HOME/.venvs/sophia-fit/bin/python}" tools/sophia_face/tripo_shape.py \
             "$T/$name.cut.glb" "$T/$name.shape.glb" "$tripo"
+        # her profile (nose, lips, the line under her chin) onto the studio profiles'
+        "${VF_FIT_PYTHON:-$HOME/.venvs/sophia-fit/bin/python}" tools/sophia_face/profile_fit.py \
+            "$T/$name.shape.glb" "$T/$name.prof.glb"
+        mv "$T/$name.prof.glb" "$T/$name.shape.glb"
         "${VF_FIT_PYTHON:-$HOME/.venvs/sophia-fit/bin/python}" tools/sophia_face/tripo_bake.py \
             "$T/$name.shape.glb" "$T/$name.cut.glb" "$tripo" ${VF_TRIPO_MIX:---composite}
     fi
