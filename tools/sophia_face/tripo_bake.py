@@ -13,6 +13,10 @@ takes the Tripo texture's colour. Where no camera finds the Tripo surface close
 feathered. A spot only counts from a camera that sees it on her too: her teeth,
 gums and tongue sit behind her closed lips there and keep their own colours (the
 side teeth used to take the Tripo lips' red).
+With --composite the Tripo colour is brought to the photo texture's tone, her face
+and her body separately; round her eyes the photo texture stays as it is (lids,
+lash line); her top below the bust, which the bake does not reach, takes the
+colour of the top above it (top_in_one_colour).
 
 Needs torch with CUDA and nvdiffrast (~/.venvs/sophia-fit).
 """
@@ -22,7 +26,11 @@ import os
 import sys
 
 import numpy as np
-import torch
+
+# (the 8192^2 atlas in several float copies: fragmentation must not end a build
+# when the GPU is shared)
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+import torch  # noqa: E402
 import nvdiffrast.torch as dr
 from PIL import Image
 
@@ -56,6 +64,49 @@ def clip(cam, P):
     z = d @ fwd
     return torch.stack([f * (d @ right) / (RES[1] / 2), f * (d @ up) / (RES[0] / 2),
                         z * (5.05 / 4.95) - 2 * 5.0 * 0.05 / 4.95, z], 1)
+
+
+TOP_BELT, TOP_SIDE = 0.105, 0.15   # her belt's top edge (z) and the top's side seams (|y|): the hip pouches sit further out
+
+
+def top_in_one_colour(out, ws, ctx, B, UV, tri):
+    """The bake reaches down to z 0.30 only, so her top below the bust kept the
+    scan's lighter khaki: in game a hard band under the bust. Its cloth there takes
+    the mean and spread of the Tripo-painted top above (z 0.30..0.40), as far as it
+    did not take the Tripo colour itself, fading out at her belt and toward her
+    sides; its folds and print stay, never with more contrast than they had."""
+    H, W = out.shape[:2]
+    zt = B[tri][:, :, 2].mean(1)
+    span = (UV[tri].max(1) - UV[tri].min(1)).max(1)
+    T = torch.tensor(tri[(zt > TOP_BELT - 0.01) & (zt < 0.42) & (span < 0.05)].astype(np.int32), device=out.device)
+    uvc = torch.tensor(np.stack([UV[:, 0] * 2 - 1, UV[:, 1] * 2 - 1, np.zeros(len(UV)), np.ones(len(UV))], 1),
+                       dtype=torch.float32, device=out.device)[None].contiguous()
+    rast, _ = dr.rasterize(ctx, uvc, T, (H, W))
+    pos, _ = dr.interpolate(torch.tensor(B, device=out.device)[None], rast, T)
+    ys, xs = torch.nonzero(rast[0, ..., 3] > 0, as_tuple=True)
+    P = pos[0, ys, xs]
+    del rast, pos
+    z, y = P[:, 2], P[:, 1].abs()
+    c = out[ys, xs]
+    w = ws[ys, xs]
+    skin = (c[:, 0] > c[:, 2] + 0.10) & (c[:, 0] > 0.35) & (c[:, 1] < c[:, 0] * 0.92)
+    cloth = ~skin & (y < TOP_SIDE)
+    ref = cloth & (z > 0.30) & (z < 0.40) & (w > 0.5)
+    src = cloth & (z > 0.12) & (z < 0.27) & (w < 0.5)
+    if ref.sum() < 1000 or src.sum() < 1000:
+        print("tripo_bake: top - too few texels to even out, left as it is")
+        return out
+    mr, sr = c[ref].mean(0), c[ref].std(0)
+    ms, ss = c[src].mean(0), c[src].std(0)
+    # (never more contrast than it had: the stains and print on her belly would darken)
+    moved = ((c - ms) * torch.minimum(sr / ss.clamp(min=1e-4), torch.ones_like(sr)) + mr).clamp(0, 1)
+    fade = (((z - TOP_BELT) / 0.015).clamp(0, 1) * ((TOP_SIDE + 0.005 - y) / 0.01).clamp(0, 1)
+            * (1 - w) * cloth.float() * (z < 0.32).float())
+    out = out.clone()
+    out[ys, xs] = c * (1 - fade[:, None]) + moved * fade[:, None]
+    print(f"tripo_bake: top below the bust {ms.cpu().numpy().round(3)} -> {mr.cpu().numpy().round(3)} "
+          f"({int((fade > 0.5).sum())} texels)")
+    return out
 
 
 def main():
@@ -201,17 +252,40 @@ def main():
         pho_lo = low(out, m)
         sel_ = ws > 0.05
         inn = m > 0
-        mt, st = tri_lo[inn].mean(0), tri_lo[inn].std(0)
-        mp, sp = pho_lo[inn].mean(0), pho_lo[inn].std(0)
-        tri_lo = (tri_lo - mt) / st.clamp(min=1e-4) * sp + mp
+        headz = torch.zeros((H, W), device=dev)
+        headz[ys, xs] = (P[:, 2] > 0.585).float()
+        # her face toned to the photo face's colour, her body to the photo body's: one
+        # match over both gave her face a mix with the olive top (pale in game)
+        # (statistics first, then each part changed in place: no full-size temporaries)
+        parts = []
+        for name, part in (("face", headz > 0.5), ("body", headz < 0.5)):
+            r = inn & part
+            parts.append((name, part, tri_lo[r].mean(0), tri_lo[r].std(0), pho_lo[r].mean(0), pho_lo[r].std(0)))
+        for name, part, mt, st, mp, sp in parts:
+            py, px = torch.nonzero(part & sel_, as_tuple=True)  # (only where the composite is used)
+            tri_lo[py, px] = (tri_lo[py, px] - mt) / st.clamp(min=1e-4) * sp + mp
+            del py, px
+            print(f"tripo_bake: composite - {name}: Tripo tone {mt.cpu().numpy().round(3)} brought to the photo's {mp.cpu().numpy().round(3)}")
         # (the photo's detail only on covered texels: the gutters hold no picture of her)
         # (and on her head only: below it the photo texture's detail is the old top's
         # strap edges, in other places than the Tripo ones - doubled, ragged straps)
-        headz = torch.zeros((H, W), device=dev)
-        headz[ys, xs] = (P[:, 2] > 0.585).float()
         detail = cover & (headz > 0.5)
         new = torch.where(sel_[..., None], torch.where(detail[..., None], tri_lo + out - pho_lo, new), new)
-        print(f"tripo_bake: composite - Tripo tone {mt.cpu().numpy().round(3)} brought to the photo's {mp.cpu().numpy().round(3)}")
+        # round her eyes (lids, lash line) the photo texture as it is: the Tripo
+        # colour there gave pale lids and hardly a lash line
+        ev = np.nonzero(eye)[0]
+        for side in (1, -1):
+            pts = B[ev[(B[ev, 1] * side) > 0]]
+            if len(pts) < 10:
+                continue
+            cen = torch.tensor(pts.mean(0), device=dev)
+            rad = float(np.linalg.norm(pts - pts.mean(0), axis=1).max())
+            d = (P - cen).norm(dim=1)
+            wl = ((rad + 0.009 - d) / 0.004).clamp(0, 1)
+            k = wl > 0  # (only the texels round the eye: no full-size temporaries)
+            yk, xk, wk = ys[k], xs[k], wl[k][:, None]
+            new[yk, xk] = new[yk, xk] * (1 - wk) + out[yk, xk] * wk
+            print(f"tripo_bake: lids ({'left' if side > 0 else 'right'}) from the photo, radius {rad * 1000:.1f} mm + 9")
     if composite:  # her body's skin in the photo texture's tan (the Tripo skin is pinker); her top as it is
         body = cover & (headz < 0.5) & (ws > 0.05)
         nb_, ob_ = new[body], out[body]
@@ -225,6 +299,10 @@ def main():
             print(f"tripo_bake: body skin {mt_.cpu().numpy().round(3)} -> {mp_.cpu().numpy().round(3)}")
     ws = ws * (1.0 - photo)
     out = out * (1 - ws[..., None]) + new * ws[..., None]
+    if composite:
+        new = grown = tri_lo = pho_lo = None  # (8192^2 RGB each: room for the top's own raster)
+        torch.cuda.empty_cache()
+        out = top_in_one_colour(out, ws, ctx, B, UV, tri[~(hair[tri].any(1) | eye[tri].any(1))])
     result = Image.fromarray((out.clamp(0, 1).cpu().numpy() * 255 + 0.5).astype(np.uint8))
     hp.write_glb(dst, j, binc, img, result, mime)
     print(f"tripo_bake: wrote {dst}")
