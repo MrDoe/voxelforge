@@ -12,9 +12,10 @@
 //     own lens (vertical tan half FOV = (1152/2)/f, with its roll), locked on
 //     the target's current transform (the behaviour's rotation and offset).
 //   * The compare pass (StudioRefPass, shaders/studio_ref.comp) composites
-//     the picture over the finished studio frame: overlay, wipe or absolute
-//     difference, mapped pixel-exactly (a 864 x 1152 render from the fitted
-//     camera puts picture pixel i on render pixel i).
+//     the picture over the finished studio frame: overlay, wipe, absolute
+//     difference or exact subject match (photo over the G-buffer subject mask
+//     after tonemap), mapped pixel-exactly (a 864 x 1152 render from the
+//     fitted camera puts picture pixel i on render pixel i).
 //   * The mesh projection: the picture is sampled on the rest surface from
 //     the same fitted camera (glb_mesh.vert/.frag, refRow0..2 in MicroWorld).
 //
@@ -777,7 +778,8 @@ void App::studioRefStartup()
         else if (m == "overlay") ref.mode = 1;
         else if (m == "diff") ref.mode = 2;
         else if (m == "wipe") ref.mode = 3;
-        else spdlog::warn("studio ref: unknown mode '{}' (off/overlay/diff/wipe)", m);
+        else if (m == "match") ref.mode = 4;
+        else spdlog::warn("studio ref: unknown mode '{}' (off/overlay/diff/wipe/match)", m);
     }
     if (!a.animRefOut.empty())
         ref.outPath = a.animRefOut;

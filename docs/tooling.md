@@ -247,14 +247,16 @@ pose it.
   lens is overridden while the reference view is active) and locks it on the
   target's current placement and behaviour transform; the model is projected
   from its REST vertices, so pose and placement cannot move the comparison.
-  - **Compare modes** (`--anim-ref-mode overlay|diff|wipe`): `overlay` blends
-    the picture over the render at `--anim-ref-alpha`; `diff` shows
+  - **Compare modes** (`--anim-ref-mode overlay|diff|wipe|match`): `overlay`
+    blends the picture over the render at `--anim-ref-alpha`; `diff` shows
     `|render - picture| * gain` (`--anim-ref-gain`); `wipe` shows the render
-    left of `--anim-ref-wipe` and the picture right of it. The comparison is a
-    compute dispatch over the finished LDR studio frame (`StudioRefPass`,
-    `shaders/studio_ref.comp`) and is pixel-exact when the render has the
-    picture's aspect (e.g. `--width 864 --height 1152`): picture pixel i lands
-    on render pixel i.
+    left of `--anim-ref-wipe` and the picture right of it; `match` copies the
+    finished reference photo over the G-buffer subject mask after tonemap
+    (exact display sRGB inside the silhouette, backdrop untouched). The
+    comparison is a compute dispatch over the finished LDR studio frame
+    (`StudioRefPass`, `shaders/studio_ref.comp`) and is pixel-exact when the
+    render has the picture's aspect (e.g. `--width 864 --height 1152`):
+    picture pixel i lands on render pixel i.
   - **Photo on mesh** (`--anim-ref-mix 0..1`): projects the picture onto the
     rest surface from the fitted camera (`glb_mesh.vert/.frag`, the projection
     rows ride the micro world table); the mix replaces the albedo by 1.

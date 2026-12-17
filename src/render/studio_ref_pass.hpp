@@ -24,8 +24,12 @@ public:
     void setOutputImage(VkImageView view);
     // The reference picture (sampled). VK_NULL_HANDLE = the 1x1 black dummy.
     void setReferenceImage(VkImageView view);
+    // G-buffer mask (sampled by texelFetch in mode 4: alpha > 0.5 = subject).
+    // Layout is GENERAL: the micro pass writes it with imageStore.
+    void setMaskImage(VkImageView view, VkImageLayout layout);
 
-    // mode: 1 overlay, 2 difference, 3 wipe. `scale`/`offset`: picture pixel
+    // mode: 1 overlay, 2 difference, 3 wipe, 4 match (photo over the subject,
+    // post-tonemap, exact display sRGB). `scale`/`offset`: picture pixel
     // = screen pixel * scale + offset; picSize in pixels; wipe as a fraction
     // of the view width; alpha for the overlay; gain for the difference;
     // `region` (picture pixels x0,y0,x1,y1; all zero = the whole picture) is
@@ -45,6 +49,8 @@ private:
     Image3D m_dummy {};
     VkImageView m_outView = VK_NULL_HANDLE;
     VkImageView m_refView = VK_NULL_HANDLE; // null = dummy
+    VkImageView m_maskView = VK_NULL_HANDLE; // null = black dummy (alpha 0)
+    VkImageLayout m_maskLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     void writeSet();
 };
 

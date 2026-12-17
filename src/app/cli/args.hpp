@@ -35,7 +35,7 @@ struct Args {
     std::string animRef;        // the reference picture (png/jpg)
     std::string animRefCam;     // fit camera preset name (front/left/right/short)
     std::string animRefCams;    // camera fit JSON (default tools/sophia_face/fit.json)
-    std::string animRefMode;    // off | overlay | diff | wipe
+    std::string animRefMode;    // off | overlay | diff | wipe | match
     float animRefAlpha = -1.f;  // overlay opacity (-1 = leave)
     float animRefWipe = -1.f;   // wipe split fraction
     float animRefMix = -1.f;    // photo projected onto the mesh (0..1)

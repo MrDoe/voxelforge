@@ -28,12 +28,14 @@ bool StudioRefPass::init(const Context& ctx)
     m_ctx = &ctx;
     VkDevice dev = ctx.device();
 
-    VkDescriptorSetLayoutBinding b[2] = {};
+    VkDescriptorSetLayoutBinding b[3] = {};
     b[0] = { 0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
     b[1] = { 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
              VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
+    b[2] = { 2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
+             VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
     VkDescriptorSetLayoutCreateInfo li { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-    li.bindingCount = 2;
+    li.bindingCount = 3;
     li.pBindings = b;
     if (vkCreateDescriptorSetLayout(dev, &li, nullptr, &m_setLayout) != VK_SUCCESS)
         return false;
@@ -88,7 +90,7 @@ bool StudioRefPass::init(const Context& ctx)
         return false;
 
     VkDescriptorPoolSize sizes[2] = { { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1 },
-                                      { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1 } };
+                                      { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 } };
     VkDescriptorPoolCreateInfo pi { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
     pi.maxSets = 1;
     pi.poolSizeCount = 2;
@@ -111,14 +113,20 @@ void StudioRefPass::writeSet()
     const VkImageView ref = m_refView ? m_refView : m_dummy.view;
     if (!ref)
         return;
+    const VkImageView mask = m_maskView ? m_maskView : m_dummy.view;
+    const VkImageLayout maskLayout = m_maskView ? m_maskLayout
+                                                : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     const VkDescriptorImageInfo oi { VK_NULL_HANDLE, m_outView, VK_IMAGE_LAYOUT_GENERAL };
     const VkDescriptorImageInfo ri { m_sampler, ref, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-    VkWriteDescriptorSet w[2] = {};
+    const VkDescriptorImageInfo mi { m_sampler, mask, maskLayout };
+    VkWriteDescriptorSet w[3] = {};
     w[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 0, 0, 1,
              VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &oi, nullptr, nullptr };
     w[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 1, 0, 1,
              VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &ri, nullptr, nullptr };
-    vkUpdateDescriptorSets(m_ctx->device(), 2, w, 0, nullptr);
+    w[2] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, m_set, 2, 0, 1,
+             VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &mi, nullptr, nullptr };
+    vkUpdateDescriptorSets(m_ctx->device(), 3, w, 0, nullptr);
 }
 
 void StudioRefPass::setOutputImage(VkImageView view)
@@ -137,6 +145,18 @@ void StudioRefPass::setReferenceImage(VkImageView view)
         return;
     vkDeviceWaitIdle(m_ctx->device());
     m_refView = view;
+    writeSet();
+}
+
+void StudioRefPass::setMaskImage(VkImageView view, VkImageLayout layout)
+{
+    if (!m_ctx || !m_set || !m_sampler)
+        return;
+    if (m_maskView == view && m_maskLayout == layout)
+        return;
+    vkDeviceWaitIdle(m_ctx->device());
+    m_maskView = view;
+    m_maskLayout = layout;
     writeSet();
 }
 
@@ -188,6 +208,8 @@ void StudioRefPass::destroy()
     m_pipeline = VK_NULL_HANDLE;
     m_outView = VK_NULL_HANDLE;
     m_refView = VK_NULL_HANDLE;
+    m_maskView = VK_NULL_HANDLE;
+    m_maskLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     m_ctx = nullptr;
 }
 

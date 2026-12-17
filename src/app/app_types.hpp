@@ -125,7 +125,8 @@ struct StudioRef {
     std::vector<std::array<float, 8>> cams; // [az, el, roll, dist, tx, ty, tz, f]
     int camIndex = -1;     // the selected preset (-1 = none)
     // How the picture is compared over the render: 0 off, 1 overlay,
-    // 2 difference (|render - photo| * diffGain), 3 wipe.
+    // 2 difference (|render - photo| * diffGain), 3 wipe, 4 match (copy the
+    // photo over the G-buffer subject mask after tonemap).
     int mode = 0;
     float alpha = 0.5f;    // overlay opacity
     float wipe = 0.5f;     // wipe split, fraction of the view width

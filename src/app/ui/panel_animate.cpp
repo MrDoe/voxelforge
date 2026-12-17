@@ -163,7 +163,8 @@ void App::drawPanelAnimate()
         StudioRef& ref = m_studio.ref;
         const char* badge = ref.width > 0
                                 ? (ref.mode == 1 ? "overlay" : ref.mode == 2 ? "diff"
-                                   : ref.mode == 3 ? "wipe" : "loaded")
+                                   : ref.mode == 3 ? "wipe" : ref.mode == 4 ? "match"
+                                                                              : "loaded")
                                 : nullptr;
         if (groupHeader("anim.ref", "Reference", ref.width > 0 || !ref.image.empty(),
                         badge)) {
@@ -212,8 +213,8 @@ void App::drawPanelAnimate()
                 });
             }
 
-            static const char* kRefModes[] = { "Off", "Overlay", "Diff", "Wipe" };
-            if (const int hit = segmented("refMode", kRefModes, 4, ref.mode); hit >= 0) {
+            static const char* kRefModes[] = { "Off", "Overlay", "Diff", "Wipe", "Match" };
+            if (const int hit = segmented("refMode", kRefModes, 5, ref.mode); hit >= 0) {
                 ref.mode = hit;
                 if (hit != 0 && ref.camIndex >= 0 &&
                     size_t(ref.camIndex) < ref.cams.size())
@@ -240,8 +241,9 @@ void App::drawPanelAnimate()
                 ImGui::SliderFloat("##refMix", &ref.mix, 0.f, 1.f, "%.2f");
             });
             hintLine("Projects the picture onto the rest surface of the mesh "
-                     "(albedo mix); the compare modes lock the view to the "
-                     "fitted camera.");
+                     "(albedo mix); Match copies the finished reference photo "
+                     "over the subject after tonemap; compare modes lock the "
+                     "view to the fitted camera.");
             controlRow("Crop scale", [&] {
                 ImGui::SetNextItemWidth(-1.f);
                 ImGui::DragFloat("##refScale", &ref.cropScale, 0.001f, 0.05f, 8.f,

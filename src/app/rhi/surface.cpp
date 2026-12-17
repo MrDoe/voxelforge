@@ -145,7 +145,7 @@ bool App::createOffscreen(uint32_t w, uint32_t h)
     m_gpos = vf::makeImage2D(
         m_ctx, w, h, VK_FORMAT_R16G16B16A16_SFLOAT,
         VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
     vf::destroyImage3D(m_ctx, m_gnorm);
     m_gnorm = vf::makeImage2D(
         m_ctx, w, h, VK_FORMAT_R16G16B16A16_SFLOAT,
@@ -231,8 +231,10 @@ bool App::createOffscreen(uint32_t w, uint32_t h)
     // OIT targets + their descriptors are bound by ensureOitTargets() only
     // when 3DGS is actually used (or on resize of an active 3DGS session).
     m_postPass.updateDescriptors(m_hdr.view, m_gpos.view, m_offscreen.view);
-    if (m_studioRefPass.valid())
+    if (m_studioRefPass.valid()) {
         m_studioRefPass.setOutputImage(m_offscreen.view);
+        m_studioRefPass.setMaskImage(m_gpos.view, VK_IMAGE_LAYOUT_GENERAL);
+    }
     // The meter holds a view of m_hdr, so it must be rebound whenever that
     // image is recreated — otherwise it keeps metering a freed image.
     if (m_expoPass.exposureBuffer())
