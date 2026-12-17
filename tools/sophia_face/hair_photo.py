@@ -1,15 +1,22 @@
 """Colour Sophia's dry hair strands from the studio target pictures.
 
-    python hair_photo.py in.glb out.glb PHOTOS_DIR [views]
+    python hair_photo.py in.glb out.glb PHOTOS_DIR [PICTURE:CAMERA,...]
 
 Every strand of the dry hair (vertices with _HAIR) gets its own strip of the
-texture, 2 texels wide and L long, in a block of the atlas no triangle uses.
+texture, COLS texels wide and L long, in a block of the atlas no triangle uses.
 Along the strip, each texel takes the colour the pictures show where that part
 of the strand is: projected through the fitted cameras of fit.json, only where
 the strand is the first surface the camera meets (depth test with nvdiffrast),
 weighted by how squarely it faces the camera. A strand no picture sees (under
 the outer ones) takes the colour of what covers it, darkened. Pixels of skin or
 shirt (a strand passing in front of the ear) are not taken.
+
+The default picture set is the studio stills (sfront3/sleft/sright), which are
+the absolute colour and length reference. The older turn-GIF frames remain
+available explicitly, but they are a different, lighter look and should not be
+the default colour source. VF_HAIR_L / VF_HAIR_COLS change the strip size
+(defaults 32 x 4); VF_HAIR_NEIGHBOUR sets cross-strand smoothing (default 0.25);
+VF_HAIR_TIP_BLEND restores the old unconditional caramel-tip blend if set.
 
 The engine's fur cards read the strands' texture at their vertices
 (voxel/fur_cards.cpp), so they follow.
@@ -33,7 +40,11 @@ sys.path.insert(0, HERE)
 import fit  # noqa: E402
 
 FIT = json.load(open(os.path.join(HERE, "fit.json")))
-L = 16  # texels along a strand
+L = max(2, int(os.environ.get("VF_HAIR_L", "32")))      # texels along a strand
+COLS = max(1, int(os.environ.get("VF_HAIR_COLS", "4")))  # texels across a ribbon
+STUDIO_VIEWS = ["sfront3:sfront", "sleft", "sright"]
+LEGACY_TURN_VIEWS = ["gif_a0:gnear0", "gif_a8:gnear8", "gif_a15:gnear15",
+                     "gif_a22:gnear22", "gif_a29:gnear29", "sright"]
 
 
 def glb_parts(raw):
@@ -110,22 +121,46 @@ def strands(hair, tri, n):
     return lab
 
 
-def free_block(uv, tri, W, H, need, cell=64):
-    used = np.zeros((H // cell, W // cell), bool)
+def free_strips(uv, tri, W, H, count, cols, length, cell=64):
+    """Pixel top-left slots for `count` cols x length strips in unused atlas cells.
+
+    The atlas has plenty of free AREA in connected regions, but often no one
+    large square once the 8K body/head tiles are packed. The old square-only
+    allocator could not fit 4x32 strips. A 64 px cell declared unused by every
+    triangle bbox is safe to tile: each free cell holds several strips with a
+    one-pixel margin. Falls back to erroring if the atlas is genuinely full.
+    """
+    if length + 2 > cell:
+        cell = max(cell, length + 2)
+    gw, gh = W // cell, H // cell
+    used = np.zeros((gh, gw), bool)
     t = uv[tri] % 1.0
     lo = np.floor(t.min(1) * [W, H] / cell).astype(int)
     hi = np.floor(t.max(1) * [W, H] / cell).astype(int)
-    small = (hi - lo).max(1) < 40  # (triangles that wrap the atlas are not real coverage)
+    small = (hi - lo).max(1) < max(2, int(40 * 64 / cell))  # wrapped seams are not real coverage
     for (x0, y0), (x1, y1) in zip(lo[small], hi[small]):
-        used[y0:y1 + 1, x0:x1 + 1] = True
-    for s in range(2, 33):
-        if (s * cell) ** 2 < need:
-            continue
-        for gy in range(1, used.shape[0] - s - 1):
-            for gx in range(1, used.shape[1] - s - 1):
-                if not used[gy:gy + s, gx:gx + s].any():
-                    return gx * cell, gy * cell, s * cell
-    raise SystemExit("hair_photo: no free room in the atlas")
+        used[max(0, y0):min(gh, y1 + 1), max(0, x0):min(gw, x1 + 1)] = True
+    # One-pixel replicated gutters on all four sides of every strip: without
+    # them the mip levels sampled the old free-cell texels next to a strip,
+    # which showed as bright flecks on the crown and a streak behind the ear.
+    stride = cols + 2
+    per_cell = max(1, (cell - 2) // stride)
+    slots = []
+    for gy in range(1, max(1, gh - 1)):
+        for gx in range(1, max(1, gw - 1)):
+            if used[gy, gx]:
+                continue
+            for c in range(per_cell):
+                if len(slots) >= count:
+                    return slots
+                sx = gx * cell + 1 + c * stride
+                sy = gy * cell + 1
+                if sx + cols >= (gx + 1) * cell - 1:
+                    continue
+                slots.append((sx, sy))
+            if len(slots) >= count:
+                return slots
+    raise SystemExit(f"hair_photo: atlas has room for only {len(slots)} of {count} strips")
 
 
 def under_hair(ctx, tex, B, UV, tri, hair, Qa, Ca, cell=0.004, reach=4):
@@ -222,15 +257,17 @@ def under_hair(ctx, tex, B, UV, tri, hair, Qa, Ca, cell=0.004, reach=4):
 def main():
     src, dst, photos = sys.argv[1:4]
     # PICTURE[:CAMERA]: sfront3 is the front picture with softer shadows, seen
-    # through the same camera as sfront
-    # (default: Christoph's turn video "8779" - frames 0..29 resampled into the
-    # frames of the cameras gnear*, the front camera turned 0..105 degrees - and,
-    # for her right side it does not show, the studio profile; without those
-    # files the studio pictures)
-    turn = ["gif_a0:gnear0", "gif_a8:gnear8", "gif_a15:gnear15", "gif_a22:gnear22", "gif_a29:gnear29", "sright"]
-    views = (sys.argv[4].split(",") if len(sys.argv) > 4 else
-             turn if all(os.path.exists(os.path.join(photos, v.split(":")[0] + ".jpg")) for v in turn)
-             else ["sfront3:sfront", "sleft", "sright"])
+    # through the same camera as sfront. The studio stills are the default
+    # absolute-colour source; pass LEGACY_TURN_VIEWS explicitly for the older
+    # lighter turn-GIF look. The env var is a convenience for the build script.
+    views_spec = (sys.argv[4] if len(sys.argv) > 4 else
+                  os.environ.get("VF_HAIR_VIEWS") or ",".join(STUDIO_VIEWS))
+    views = [v for v in views_spec.split(",") if v]
+    if not views:
+        raise SystemExit("hair_photo: no reference views selected")
+    tip_blend = float(os.environ.get("VF_HAIR_TIP_BLEND", "0.20"))
+    neighbour = float(os.environ.get("VF_HAIR_NEIGHBOUR", "0.25"))
+    print("hair_photo: views =", ", ".join(views))
     j, binc = glb_parts(open(src, "rb").read())
     prim = j["meshes"][0]["primitives"][0]
     _, G = accessor(j, binc, prim["attributes"]["POSITION"])
@@ -250,9 +287,8 @@ def main():
     img, pil, mime = base_image(j, binc)
     tex = np.asarray(pil.convert("RGB"), np.float32) / 255
     H, W = tex.shape[:2]
-    X0, Y0, SZ = free_block(UV, tri, W, H, len(ids) * 2 * L)
-    per_row = SZ // 2
-    print(f"hair_photo: {len(ids)} strands, their strips at {X0},{Y0} ({SZ}x{SZ})")
+    slots = free_strips(UV, tri, W, H, len(ids), COLS, L)
+    print(f"hair_photo: {len(ids)} strands, {COLS}x{L} strips packed into {len(set((x//64, y//64) for x, y in slots))} free atlas cells")
 
     ctx = dr.RasterizeCudaContext()
     P = torch.tensor(B, dtype=torch.float32, device="cuda")
@@ -276,11 +312,9 @@ def main():
 
     order = np.argsort(inv, kind="stable")
     starts = np.concatenate([[0], np.cumsum(counts)])
-    strip = np.zeros((SZ, SZ, 3), np.float32)
-    have = np.zeros((SZ, SZ), bool)
     seen = 0
     ts = (np.arange(L) + 0.5) / L
-    where, colours, slots = [], [], []
+    where, colours, used_slots = [], [], []
     for k in range(len(ids)):
         vs = hv[order[starts[k]:starts[k + 1]]]
         key = np.round(UV[vs, 1], 5)  # the old strip ran down the strand: its v orders it
@@ -310,26 +344,67 @@ def main():
             wsum += w
             under += col * inside[:, None]
             uw += inside
-        # unseen and not even covered in a picture: the dark brown of her roots
-        # in the pictures (the strands' old colour block is no guide any more)
-        own = np.array([0.19, 0.15, 0.115])
-        colr = np.where(wsum[:, None] > 0, acc / np.maximum(wsum, 1e-9)[:, None],
-                        np.where(uw[:, None] > 0, 0.72 * under / np.maximum(uw, 1)[:, None], own))
-        seen += int((wsum > 0).sum())
-        # the turn videos: her lengths lighter, caramel towards the tips (roots dark)
-        colr = colr + (np.array([0.45, 0.36, 0.27]) - colr) * (0.28 * ts ** 1.5)[:, None]
-        sx, sy = (k % per_row) * 2, (k // per_row) * L
+        seen_here = wsum > 0
+        colr = np.where(seen_here[:, None], acc / np.maximum(wsum, 1e-9)[:, None],
+                        np.where(uw[:, None] > 0, 0.72 * under / np.maximum(uw, 1)[:, None], np.nan))
+        seen += int(seen_here.sum())
+        sx, sy = slots[k]
         where.append(Q)
         colours.append(colr)
-        slots.append((sx, sy))
+        used_slots.append((sx, sy))
         along = np.interp(key, pts, t)
-        UV[vs, 0] = (X0 + sx + 1.0) / W
-        UV[vs, 1] = (Y0 + sy + 0.5 + along * (L - 1)) / H
+        # Preserve the ribbon's left/right coordinate: the two edges become
+        # across = 0 and 1, so the COLS texels actually interpolate across the
+        # lock instead of collapsing the whole ribbon to one column.
+        uv_old = UV[vs, 0].copy()
+        ulo, uhi = float(uv_old.min()), float(uv_old.max())
+        across = ((uv_old - ulo) / (uhi - ulo) if uhi - ulo > 1e-7
+                  else np.full(len(vs), 0.5))
+        UV[vs, 0] = (sx + 0.5 + np.clip(across, 0.0, 1.0) * (COLS - 1)) / W
+        UV[vs, 1] = (sy + 0.5 + along * (L - 1)) / H
     print(f"hair_photo: {100.0 * seen / (len(ids) * L):.0f}% of the strands' texels seen by a picture")
-    # neighbouring strands share their light: each texel half its own colour, half
-    # the mean of the strands within ~6 mm (one strand bright beside a dark one
-    # showed as blocks, the pictures' hair is finer than her strands)
+    # neighbouring strands share their light. Keep most of each strand's own
+    # colour (the reference's hair is finer than the modelled ribbons); the
+    # default only softens isolated bright/dark strands.
+    neighbour = float(np.clip(neighbour, 0.0, 1.0))
+    ash = np.array([float(v) for v in os.environ.get("VF_HAIR_ASH", "0.003,0.028,0.040").split(",")],
+                   np.float32)
     Qa, Ca = np.concatenate(where), np.concatenate(colours)
+    # Truly unseen texels (no picture covers them even behind another strand)
+    # take the reference-derived root->tip profile in this length band, a
+    # little darker because they are inside the mass. This replaces the old
+    # hard-coded warm brown that biased the hidden lengths mahogany.
+    finite = np.isfinite(Ca[:, 0])
+    profile = np.zeros((L, 3), np.float32)
+    for ri in range(L):
+        vals = Ca[ri::L]
+        ok = np.isfinite(vals[:, 0])
+        profile[ri] = np.median(vals[ok], 0) if ok.any() else np.nan
+    good = np.isfinite(profile[:, 0])
+    if not good.any():
+        profile[:] = np.array([0.16, 0.13, 0.10], np.float32)
+    elif not good.all():
+        for a in range(3):
+            profile[:, a] = np.interp(np.arange(L), np.nonzero(good)[0], profile[good, a])
+    for ri in range(L):
+        vals = Ca[ri::L]
+        miss = ~np.isfinite(vals[:, 0])
+        if miss.any():
+            vals[miss] = profile[ri] * 0.90
+    # The studio stills supply the root/tip variation directly; the old
+    # turn-GIF caramel ramp stays opt-in. Lift blue/green slightly to neutralise
+    # the warm studio-lamp/red sheen and land on the reference's cool brown
+    # (render median Lab [8.3, 8.0, 8.2] -> target [12.0, 5.5, 6.1]). The env
+    # override is for a controlled A/B without editing the tool.
+    Ca = np.clip(Ca + ash[None, :], 0.0, 1.0)
+    if tip_blend > 0.0:
+        tip_rep = np.tile(ts, len(where))
+        tw = np.clip((tip_rep - 0.55) / 0.45, 0.0, 1.0)
+        tw = tw * tw * (3.0 - 2.0 * tw)  # roots and mid-lengths untouched
+        tip_rgb = np.array([0.38, 0.30, 0.23], np.float32)
+        Ca = Ca + (tip_rgb - Ca) * (tip_blend * tw)[:, None]
+    print("hair_photo: profile median RGB root -> tip:",
+          " -> ".join(f"{profile[j].round(3).tolist()}" for j in (0, L // 3, 2 * L // 3, L - 1)))
     cell = 0.004
     ijk = np.floor((Qa - Qa.min(0)) / cell).astype(int) + 1
     dims = ijk.max(0) + 2
@@ -343,11 +418,21 @@ def main():
         sums = sums + np.roll(sums, 1, axis) + np.roll(sums, -1, axis)
         cnt = cnt + np.roll(cnt, 1, axis) + np.roll(cnt, -1, axis)
     near = sums.reshape(-1, 3)[lin] / np.maximum(cnt.reshape(-1)[lin], 1)[:, None]
-    Ca = 0.45 * Ca + 0.55 * near
-    for k, (sx, sy) in enumerate(slots):
-        strip[sy:sy + L, sx:sx + 2] = Ca[k * L:(k + 1) * L, None, :]
-        have[sy:sy + L, sx:sx + 2] = True
-    tex[Y0:Y0 + SZ, X0:X0 + SZ][have] = strip[have]
+    Ca = (1.0 - neighbour) * Ca + neighbour * near
+    rows = np.arange(L, dtype=np.float32)
+    centre = (COLS - 1) * 0.5
+    across_idx = np.arange(COLS, dtype=np.float32)
+    offs = ((across_idx - centre) / max(centre, 1.0))
+    edge_tone = 1.0 - 0.06 * np.abs(offs)  # a lock is a little darker at its rim
+    for k, (sx, sy) in enumerate(used_slots):
+        base = Ca[k * L:(k + 1) * L]
+        # Subtle, coherent fibre variation across the ribbon and along it.
+        phase = (k * 0.61803398875) % (2.0 * np.pi)
+        fibre = 1.0 + 0.028 * np.sin(rows[:, None] * 0.37
+                                       + offs[None, :] * 2.2 + phase)
+        tile = np.clip(base[:, None, :] * (edge_tone[None, :] * fibre)[..., None], 0.0, 1.0)
+        padded = np.pad(tile, ((1, 1), (1, 1), (0, 0)), mode="edge")
+        tex[sy - 1:sy + L + 1, sx - 1:sx + COLS + 1] = padded
     under_hair(ctx, tex, B, UV, tri, hair, Qa, Ca)
     binc[uvo:uvo + UV.nbytes] = UV.astype("<f4").tobytes()
     write_glb(dst, j, binc, img, Image.fromarray((np.clip(tex, 0, 1) * 255 + 0.5).astype(np.uint8)), mime)

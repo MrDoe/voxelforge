@@ -41,6 +41,12 @@ HAIR_GAIN = np.array([0.82, 1.55, 2.37])
 PATCHES = ((4, 8), (2, 6), (2, 4), (1, 4), (1, 2))  # cells of the atlas, wide x tall
 STRANDS = 8200
 POINTS = 22
+BACK_SHORTEN = 0.070        # raise the rear termination height by ~7 cm
+SHOULDER_LOCK_P = 0.0       # off: sparse per-strand chest locks read as scribbles on the skin
+SHOULDER_LOCK_Z = 0.500     # where shoulder locks would end when re-enabled as coherent bundles
+SIDE_LIMIT = 0.118          # narrower lower hair beside the jaw (was 0.130)
+EAR_BEHIND_X = -0.038       # tuck strands behind the scan ear's relief
+EAR_TUCK = 0.95             # strength of the final ear keep-out
 AXIS_X = -0.048                             # of her neck and chest
 HEAD_X = -0.010                             # the axis of her new head
 HEAD_Z = (0.588, 0.600, 0.615, 0.630, 0.660, 0.700, 0.740, 0.780, 0.810, 0.830, 0.843)
@@ -1527,19 +1533,20 @@ class DryHair:
         return CENTRE + d * (self.radius(d) + lift)
 
     def _path(self, root, lift, front, rng):
-        parted = smooth(0.035, 0.008, abs(root.y)) * smooth(0.74, 0.79, root.z) * smooth(-0.06, 0.0, root.x)
+        parted = smooth(0.050, 0.014, abs(root.y)) * smooth(0.74, 0.79, root.z) * smooth(-0.06, 0.0, root.x)
         side = 1.0 if root.y >= 0 else -1.0
         step = 0.016
         beside_at = rng.uniform(-0.050, -0.012) if root.x > -0.035 and not front else None
-        over = root.x > -0.045 and abs(root.y) > 0.030 and rng.random() < 0.06  # over her shoulder (the 8779 turn video: nearly all of it falls behind; strands lying on the shoulder read as scribbles)
+        over = root.x > -0.045 and abs(root.y) > 0.030 and rng.random() < SHOULDER_LOCK_P  # over her shoulder onto the chest
         end = rng.uniform(-0.045, 0.035)  # how much short of, or past, the V
         p = self._on_head(root, lift * 0.3)
         d = Vector((-0.3, side * 0.6, -0.7) if front else (-0.7, side * 0.5, -0.3)).normalized()
         pts = [p.copy()]
         for n in range(1, 48):
-            if p.z < 0.330 + 0.085 * min(abs(p.y) / 0.11, 1.0) ** 2 + end:  # (the turn videos: down her back)
+            back_end = BACK_SHORTEN * smooth(-0.02, -0.09, p.x)
+            if p.z < 0.330 + back_end + 0.085 * min(abs(p.y) / 0.11, 1.0) ** 2 + end:
                 break
-            if over and p.z < 0.500 + end * 0.3:  # just over the front of her shoulder
+            if over and p.z < SHOULDER_LOCK_Z + end * 0.4:  # down onto the front of her shoulder
                 break
             if p.z > 0.755:
                 if front:
@@ -1561,8 +1568,8 @@ class DryHair:
             here += 0.012 * smooth(-0.02, -0.09, p.x) * smooth(0.70, 0.80, p.z) * smooth(0.0, 0.03, n * step)
             here += 0.008 * smooth(0.74, 0.82, p.z)  # the pictures: a rounder crown than a flat cap
             # by the parting the strands rise off the scalp and fall away to the side
-            # in a round arc (not flat in a V): up to 7 mm over the first 10 cm
-            here += 0.007 * parted * math.sin(math.pi * min(n * step / 0.10, 1.0))
+            # in a round arc (not flat in a V): a softer, broader lift than before
+            here += 0.004 * parted * math.sin(math.pi * min(n * step / 0.10, 1.0))
             if p.z > 0.668:  # hug the skull, never sink into it
                 q = self._on_head(p, here)
                 if p.z > 0.745 or (p - CENTRE).length < (q - CENTRE).length:
@@ -1576,11 +1583,11 @@ class DryHair:
                     p.x = limit + (p.x - limit) * 0.12
                 if front and abs(p.y) < 0.080:
                     p.y = side * (0.080 - (0.080 - abs(p.y)) * 0.4)
-            if p.z < 0.775 and abs(p.y) > 0.060:  # behind the ear (the framing strands too: her ears show in profile)
+            if p.z < 0.775 and abs(p.y) > 0.060:  # behind the scan ear (the framing strands too)
                 behind_ear = float(np.interp(p.z, (0.58, 0.66, 0.70, 0.745, 0.775, 0.800),
-                                             (-0.030, -0.040, -0.045, -0.049, -0.017, 0.070)))
+                                             (-0.030, -0.040, -0.045, -0.049, -0.030, 0.070)))
                 if p.x > behind_ear:
-                    p.x = behind_ear + (p.x - behind_ear) * 0.10
+                    p.x = behind_ear + (p.x - behind_ear) * 0.03
             if over and p.z < 0.600:  # forward and down, lying on collarbone and strap
                 reach = smooth(0.600, 0.520, p.z)
                 p.x += (float(np.interp(p.z, (0.40, 0.47, 0.54, 0.60), (0.040, 0.032, -0.010, -0.050))) - p.x) * 0.55 * reach
@@ -1603,8 +1610,8 @@ class DryHair:
                 w = smooth(0.668, 0.585, p.z)
                 if p.x > limit:
                     p.x -= (p.x - limit) * w
-                if abs(p.y) > 0.130:
-                    p.y = side * (0.130 + (abs(p.y) - 0.130) * 0.4)
+                if abs(p.y) > SIDE_LIMIT:
+                    p.y = side * (SIDE_LIMIT + (abs(p.y) - SIDE_LIMIT) * 0.38)
                 if abs(p.y) < 0.060 and p.x > behind:
                     p.y = side * 0.060
             pts.append(p.copy())
@@ -1650,10 +1657,10 @@ class DryHair:
         roots = []
         while len(roots) < STRANDS:
             kind = rng.random()
-            if kind < 0.20:    # the parting
+            if kind < 0.13:    # the parting: broader and softer, not a dark centre crease
                 th, ph = rng.uniform(0, 1.15), 0.0 if rng.random() < 0.55 else math.pi
-                d = Vector((math.sin(th) * math.cos(ph), rng.uniform(-0.05, 0.05), math.cos(th))).normalized()
-            elif kind < 0.46:  # the hairline, brow and temples
+                d = Vector((math.sin(th) * math.cos(ph), rng.uniform(-0.075, 0.075), math.cos(th))).normalized()
+            elif kind < 0.42:  # the hairline, brow and temples
                 ph = rng.uniform(-2.0, 2.0)
                 th = hairline(ph, 0.0) - 0.02 - rng.random() ** 2 * 0.22
                 d = Vector((math.sin(th) * math.cos(ph), math.sin(th) * math.sin(ph), math.cos(th)))
@@ -1669,7 +1676,9 @@ class DryHair:
             # whole sections), the phase drifting slowly round her head
             ph = waves.setdefault(key, (rng.uniform(-0.35, 0.35) + root.y * 12.0 + root.x * 9.0,
                                         rng.uniform(56, 62), rng.uniform(0.85, 1.15)))
-            stray = rng.random() < 0.012  # (the turn video's hair is smooth: few strays)
+            # A few flyaways at the crown only: stray lengths at the nape and
+            # shoulder made a wiry, scraggly back silhouette in the profiles.
+            stray = root.z > 0.76 and rng.random() < 0.012
             front = root.x > 0.025 and abs(root.y) < 0.05 and rng.random() < 0.35  # framing her face, over the temples
             depth = rng.random()
             # flat on top, fuller behind and at the sides (the pictures: 1 cm
@@ -1677,21 +1686,26 @@ class DryHair:
             reach = 0.0085 + 0.016 * smooth(-0.01, -0.08, root.x) + 0.010 * smooth(0.035, 0.075, abs(root.y))
             lift = (depth ** 1.2 * reach + 0.0015) * (1.0 - 0.6 * smooth(0.02, 0.09, root.x))
             pts = self._path(root, lift, front, rng)
-            # strands growing together run together: each lock has a leader
-            small = (round(root.x / 0.022), round(root.y / 0.019), round(root.z / 0.022), front)
+            # strands growing together run together: each lock has a leader.
+            # Smaller groups + looser draw keep the locks separate instead of
+            # collapsing the lengths into one sheet.
+            small = (round(root.x / 0.017), round(root.y / 0.015), round(root.z / 0.018), front)
             if small not in locks:
                 locks[small] = (pts, rng.gauss(0.0, 0.40), rng.random() < 0.22)
             leader, tone, caramel = locks[small]
             if not stray:
                 for n in range(1, len(pts)):
-                    # (drawn solid, loose strands crossed like straw: they keep together)
-                    draw = 0.80 * smooth(0.10, 0.85, n / (POINTS - 1))
-                    pts[n] = pts[n].lerp(leader[n] + (pts[n] - leader[n]) * 0.16, draw)
+                    draw = 0.70 * smooth(0.10, 0.85, n / (POINTS - 1))
+                    pts[n] = pts[n].lerp(leader[n] + (pts[n] - leader[n]) * 0.24, draw)
+            # Each small lock gets its own phase offset: neighbours still flow
+            # together, but adjacent locks no longer merge into one rigid sheet.
+            lock_phase = (ph[0] + 0.35 * math.sin(small[0] * 12.9898 + small[1] * 7.233
+                                                   + small[2] * 5.117), ph[1], ph[2])
             frizz = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 0.5))) * (0.010 if stray else 0.0007)
             for n, p in enumerate(pts):  # a loose wave below the ears, lock by lock
                 # falling, it spreads toward her shoulders (seen from before)
                 # (only what lies behind: what falls by her ear stays close to her neck)
-                p.y += (math.copysign(0.025, p.y) * smooth(0.70, 0.58, p.z) * smooth(0.03, 0.07, abs(p.y))
+                p.y += (math.copysign(0.016, p.y) * smooth(0.70, 0.58, p.z) * smooth(0.03, 0.07, abs(p.y))
                         * smooth(-0.025, -0.055, p.x))
                 # the pictures: on her left it lies flatter, a centimetre closer
                 if p.y > 0.04:
@@ -1703,11 +1717,23 @@ class DryHair:
                     p.x += (-0.060 - p.x) * (0.49 if p.y > 0.0 else 0.13) * smooth(0.700, 0.620, p.z)
                 if p.y < -0.040:
                     p.y -= 0.016 * smooth(0.700, 0.620, p.z) * smooth(0.040, 0.075, -p.y)
-                w = smooth(0.660, 0.520, p.z)  # (smooth by her face, waves in the lengths)
-                p.y += 0.0160 * ph[2] * math.sin(p.z * ph[1] + ph[0]) * w  # (the turn videos: clearly wavy)
+                # Waves start at ear height (not only below the shoulder): the
+                # old 0.66..0.52 gate straightened everything visible beside
+                # the head and on the upper lengths.
+                w = smooth(0.720, 0.610, p.z)
+                p.y += 0.0240 * lock_phase[2] * math.sin(p.z * lock_phase[1] + lock_phase[0]) * w
                 behind_ = smooth(-0.03, -0.07, p.x)  # behind her the waves show in depth (profile)
-                p.x += (0.0065 + 0.0060 * behind_) * ph[2] * math.sin(p.z * ph[1] * 0.8 + 2 * ph[0]) * w
+                p.x += (0.0085 + 0.0070 * behind_) * lock_phase[2] * math.sin(
+                    p.z * lock_phase[1] * 0.8 + 2 * lock_phase[0]) * w
                 p += frizz * (n / (POINTS - 1)) ** 2
+                # Keep the new scan ear visible: in its height band and y range
+                # every strand sits behind its relief, not over the helix.
+                ay = abs(p.y)
+                ear_zone = (smooth(0.052, 0.064, ay) * (1.0 - smooth(0.084, 0.098, ay))
+                            * smooth(0.655, 0.672, p.z) * (1.0 - smooth(0.738, 0.760, p.z)))
+                if ear_zone > 0.0:
+                    target = min(p.x, EAR_BEHIND_X)
+                    p.x = p.x + (target - p.x) * (EAR_TUCK * ear_zone)
             wide = rng.uniform(0.0007, 0.0009) if stray else rng.uniform(0.0015, 0.0025)  # (wider: drawn solid, they must close up)
             if not stray and root.z > 0.76:  # on top of her head finer, as the pictures' parting shows
                 wide *= 0.65

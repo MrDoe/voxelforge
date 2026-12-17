@@ -130,7 +130,21 @@ void main()
     // narrow pale glint and a wider one in the hair's own colour, shifted
     // against each other and broken up from strand to strand.
     if (hair) {
+        const vec3 hairBase = col;
         const vec3 V = -rd;
+        // The reference-matched hair colour/contrast response is calibrated
+        // against the studio stills' lamps. Keep the game's hair lighting
+        // exactly as before (lightPosRadius[0].w < 0 marks the studio set).
+        const bool studioHair = lights.lightCount > 0 && lights.lightPosRadius[0].w < 0.0;
+        // The strand colour is dark brown; brightening every sheen/glint lobe
+        // by the full albedo turned it red-orange under the warm studio lamp.
+        // A slightly cool neutral tint keeps the highlights in the same hue as
+        // the cool-brown reference while the diffuse still carries the locks'
+        // photographed variation.
+        const float hairY = dot(albedo, vec3(0.30, 0.59, 0.11));
+        const vec3 hairLit = studioHair
+                                 ? mix(albedo, vec3(hairY) * vec3(0.96, 1.0, 1.03), 0.50)
+                                 : albedo;
         const float jitter = fract(sin(floor(vUV.x * 8192.0) * 12.9898) * 43758.5453) * 0.55 - 0.275;
         const vec3 H = normalize(kSunDir + V);
         const float a = dot(normalize(strand + n * (-0.06 + 0.16 * jitter)), H);
@@ -139,16 +153,20 @@ void main()
         const float sheen = pow(max(1.0 - b * b, 0.0), 11.0);
         // (the dark shell under the strands does not gleam: it is baked shut)
         const float side = smoothstep(-0.25, 0.55, dot(n, kSunDir)) * smoothstep(0.58, 0.64, vAo);
-        col += sunCol() * gLitSun * side * vAo * (vec3(0.14) * glint + albedo * 0.95 * sheen);
+        col += sunCol() * gLitSun * side * vAo *
+               ((studioHair ? vec3(0.12, 0.125, 0.135) : vec3(0.14)) * glint +
+                hairLit * (studioHair ? 0.85 : 0.95) * sheen);
         const vec3 Hs = normalize(vec3(0.0, 1.0, 0.0) + V);
         const float c = dot(normalize(strand + n * (0.10 * jitter)), Hs);
         // the sky's own gloss: in the shade the hair still gleams
         col += fill * (0.35 + 0.65 * open) * vAo * smoothstep(0.58, 0.64, vAo) *
-               (0.11 * pow(max(1.0 - c * c, 0.0), 45.0) + albedo * 0.45 * pow(max(1.0 - c * c, 0.0), 10.0));
+               ((studioHair ? vec3(0.095, 0.100, 0.110) : vec3(0.11)) *
+                    pow(max(1.0 - c * c, 0.0), 45.0) +
+                hairLit * (studioHair ? 0.40 : 0.45) * pow(max(1.0 - c * c, 0.0), 10.0));
         // The animation studio's lamps (studioLamps) light the hair only as a
         // rough surface: they glint along the strands as the sun does. Only
         // there are lamps marked by a radius below zero, so the game is untouched.
-        if (lights.lightCount > 0 && lights.lightPosRadius[0].w < 0.0) {
+        if (studioHair) {
             for (int i = 0; i < min(lights.lightCount, 8); ++i) {
                 const float kind = lights.lightPosRadius[i].w;
                 if (kind < -1.5 || kind > -0.5)
@@ -156,15 +174,21 @@ void main()
                 const vec3 l = lights.lightPosRadius[i].xyz;
                 const vec3 Hl = normalize(l + V);
                 // (narrower and more broken up than the sun's: the pictures show
-                // thin warm streaks, not a band)
+                // thin cool streaks, not a band)
                 const float al = dot(normalize(strand + n * (-0.06 + 0.40 * jitter)), Hl);
                 const float bl = dot(normalize(strand + n * (0.14 + 0.40 * jitter)), Hl);
                 const float lit = smoothstep(-0.25, 0.55, dot(n, l)) * smoothstep(0.58, 0.64, vAo);
                 col += lights.lightColorIntensity[i].rgb * lights.lightColorIntensity[i].w * lit * vAo *
-                       ((albedo * 0.9 + vec3(0.05)) * pow(max(1.0 - al * al, 0.0), 140.0) +
-                        albedo * 0.60 * pow(max(1.0 - bl * bl, 0.0), 24.0));
+                       ((hairLit * 0.85 + vec3(0.035, 0.038, 0.043)) *
+                            pow(max(1.0 - al * al, 0.0), 140.0) +
+                        hairLit * 0.55 * pow(max(1.0 - bl * bl, 0.0), 24.0));
             }
         }
+        // Lift the diffuse mass toward the reference's medium-dark brown while
+        // leaving the glint/sheen additions as they are: the earlier dark pass
+        // matched hue (a/b) but left the crown and lengths near black.
+        if (studioHair)
+            col += hairBase * 0.42;
     }
 
     imageStore(uOutHdr, pix, vec4(col, 1.0));

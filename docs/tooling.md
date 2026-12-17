@@ -194,6 +194,8 @@ LighthouseIsle has its own baker: `./scenery/LighthouseIsle/bake.sh` (see
 | `tools/isle_buildings.py` | sort the house and barn shells into parts with their own materials, build the upper house and its stair, clear trees from the walls |
 | `tools/isle_lanterns.py` | turn the small voxel wall lamps into lanterns |
 | `tools/isle_micro.py [NAME ...]` | the island's own micro objects (animals, wind wheel, cog, note, lanterns) |
+| `tools/build_sophia_mouth.sh [wet|dry]` | rebuild Sophia's GLBs; dry builds colour hair from the studio stills and keep the scan ears |
+| `tools/sophia_face/{hair_photo,compare_look,turntable_fit}.py` | Sophia hair look-dev: 4×32 strand strips + root/tip colour, measured still comparisons, rotated-GIF per-frame face registration (needs the `sophia-fit` venv) |
 | `tools/*.py` | texture fetching and preparation (`check_texture.py`, `prepare_texture.py`), scripted scenery content, diagnostics |
 
 ## Animation studio (`--anim`)

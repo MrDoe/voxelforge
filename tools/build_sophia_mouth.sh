@@ -6,10 +6,13 @@
 # VF_FACE_PHOTOS / VF_WET_FACE_PHOTOS (front, left, right.jpg; the wet front
 # from tools/sophia_face/wetfront.py) repaint the face colours; without them the
 # saved micro/sophia_{dry,wet}_face.png are used.
+# VF_HAIR_VIEWS overrides the dry-hair colour references; the studio stills are
+# the default absolute-colour source (the older turn GIFs are a lighter look).
 set -eu
 cd "$(dirname "$0")/.."
 M=scenery/LighthouseIsle/micro
 T=$(mktemp -d)
+hair_views=${VF_HAIR_VIEWS:-sfront3:sfront,sleft,sright}
 # twice: her wet self (sophia.glb) and the same with dry hair (sophia_dry.glb)
 for kind in "sophia:0" "sophia_dry:1"; do
     name=${kind%:*}
@@ -46,7 +49,7 @@ for kind in "sophia:0" "sophia_dry:1"; do
     if [ "$dry" = 1 ] && [ -n "$photos" ]; then
         # the dry hair's strands coloured from the studio pictures (needs torch + nvdiffrast)
         "${VF_FIT_PYTHON:-$HOME/.venvs/sophia-fit/bin/python}" tools/sophia_face/hair_photo.py \
-            "$T/$name.cut.glb" "$T/$name.hair.glb" "$photos"
+            "$T/$name.cut.glb" "$T/$name.hair.glb" "$photos" "$hair_views"
         mv "$T/$name.hair.glb" "$T/$name.cut.glb"
     fi
     if [ "$dry" = 1 ] && [ -f tools/sophia_face/ear_scan.npz ]; then
