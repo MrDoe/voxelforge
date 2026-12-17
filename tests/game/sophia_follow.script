@@ -1,0 +1,20 @@
+# Follow the player along the beach/jungle track with pauses (continuous follow).
+settle
+wait 0.5
+flag done:sophia_talk
+teleport -1.3 0.5 -25.55
+wait 1.0
+order follow
+wait 3.0
+walk -4.0 -25.8
+wait 2.5
+walk -10.0 -24.4
+wait 2.5
+walk -15.0 -22.2
+wait 2.5
+walk -19.0 -19.8
+wait 2.5
+walk -21.4 -17.8
+wait 4.0
+log
+expect sophia near 4.5

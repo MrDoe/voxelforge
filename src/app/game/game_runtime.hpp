@@ -53,9 +53,21 @@ struct SophiaMind {
     glm::vec2 last { 0.f };
     std::vector<glm::vec2> path; // way points to the goal (walk_path)
     size_t step = 0;
+    glm::vec2 stepFrom { 0.f };  // start of the followed segment (step 0)
     glm::vec2 pathGoal { 1e9f };
+    bool pathReached = false;    // adopted route actually reaches the goal
+    float pathMetric = 1e9f;     // height-aware distance of the route's end
     float searchWait = 0.f;      // until the route may be searched again
     float pathFromY = -1e9f;     // her feet height when the way was searched
+    // Navigation ownership: sophiaWalkTo sets this while it steers; the
+    // generic animal obstacle response then only withdraws a refused step
+    // (never chooses a heading) and reports it so the follower can respond.
+    bool navDriving = false;
+    bool navWantWalk = false;
+    bool pathBlocked = false;
+    float navStepUp = 0.45f;     // step-up band of the adopted route's rules
+    float avoidHold = 0.f;       // how long to prefer the chosen side
+    float avoidSide = 0.f;       // -1 / +1 relative to the wanted direction
     float doorWait = 0.f;        // inviting him through a door she opened herself
     float doorCooldown = 0.f;    // until she may open another door herself
     glm::vec2 doorGoal { 1e9f }; // doorstep sub-goal while she goes to open a door

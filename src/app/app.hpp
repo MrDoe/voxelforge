@@ -345,13 +345,27 @@ private:
     // object - a trace only, the verdict is identical without it.
     bool microFootprintBlocked(int microIndex, glm::vec3 offset,
                                int* why = nullptr);
+    // The same probe for the full-width human walker (Sophia): the planner,
+    // reactive steering and movement collision share one body radius and
+    // one step-up/head-height band, so a planned doorway is also a walked
+    // doorway. Other animals keep the circumscribed-animal footprint above.
+    bool sophiaFootprintBlocked(int microIndex, glm::vec3 offset,
+                                int* why = nullptr);
+    bool sophiaFootprintBlocked(int microIndex, glm::vec3 offset, float stepUp,
+                                int* why);
+    // Shared implementation; radiusOverride <= 0 uses the object's own
+    // circumscribed radius, highAbove < 0 uses the animal band height.
+    bool footprintBlockedBand(int microIndex, glm::vec3 offset, float radiusOverride,
+                              bool navBody, float lowAbove, float highAbove,
+                              int sides, int layers, int* why = nullptr);
     // The nearest horizontal offset to `from` whose walker footprint is FREE,
     // using the same probe. A walker whose own pose is blocked cannot turn out
     // of it (every candidate step is inside the same shape), so the response
     // walks it to this pose instead of grazing forever. `from` itself is tried
     // first. Returns false when every spot within `maxRadius` is blocked.
     bool microNearestFreeOffset(int microIndex, glm::vec3 from, glm::vec3& out,
-                                float maxRadius = 3.0f);
+                                float maxRadius = 3.0f, bool navBody = false,
+                                float stepUp = 0.45f);
     // A conservative world AABB for ONE micro object at the transform
     // microFieldSolidAt applies to it (behaviour offset + rotation about the
     // pivot; a staged Move/Rotate preview is NOT included - the footprint

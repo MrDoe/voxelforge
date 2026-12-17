@@ -319,6 +319,7 @@ void App::updateMicroBehaviours(float dt)
     static const bool noFurAnim = getenv("VF_FUR_NOANIM") != nullptr;
     static const bool furStat = getenv("VF_TEST_FUR_STAT") != nullptr;
     static const bool traceRig = getenv("VF_TRACE_RIG") != nullptr;
+    static const bool traceNav = getenv("VF_TRACE_NAV") != nullptr;
     auto nowMs = []() {
         return std::chrono::duration<double, std::milli>(
                    std::chrono::steady_clock::now().time_since_epoch())
@@ -391,6 +392,13 @@ void App::updateMicroBehaviours(float dt)
         vf::voxel::MicroBehaviour& b = m_microBehaviours[i];
         if (!b.active)
             continue;
+        // sophiaWalkTo marks navigation ownership when it steers her this
+        // frame (order, fire seat or ignition steering). Reset before either
+        // steering branch below gets a chance to set it again.
+        if (int(i) == m_sophiaMicro) {
+            m_game.mind.navDriving = false;
+            m_game.mind.navWantWalk = false;
+        }
         // Studio mode: while a CLIP is being edited the animal stays put (the
         // clip drives the bones by its own clock, in place). Without one it
         // does what the studio's action buttons say (studioStep) and moves.
@@ -825,17 +833,20 @@ void App::updateMicroBehaviours(float dt)
         double probeMs = 0.0;
         bool blockedNow = false;
         int whyNow = 0; // 1 water, 2 world object cell, 3 another micro object
+        const bool navOwned = int(i) == m_sophiaMicro && m_game.mind.navDriving;
         if (!frozen && i < m_microFields.size() &&
             m_microOccluders[i].layerFile !=
                 "../../assets/models/player_body.glb") {
             // (the first-person body is pinned to the player by the feed
             // above; obstacle withdrawal/escape would fight it every frame)
-            // Sophia on an errand follows a way searched for her own width
-            // (walk_path); the animals' round footprint would refuse gaps it fits.
-            blockedNow = !(int(i) == m_sophiaMicro &&
-                           ((m_game.mind.order != "none" && !m_game.mind.path.empty()) ||
-                            m_game.sophiaFireSit)) &&
-                         microFootprintBlocked(int(i), b.offset, &whyNow);
+            // Sophia under navigation uses the SAME body radius and height
+            // band as her path planner (walk_path), so the search, the
+            // reactive steering and this movement gate agree. Off-path she
+            // falls back to the animal's circumscribed footprint.
+            blockedNow =
+                navOwned ? sophiaFootprintBlocked(int(i), b.offset, m_game.mind.navStepUp,
+                                                  &whyNow)
+                         : microFootprintBlocked(int(i), b.offset, &whyNow);
             if (costTrace) {
                 probeMs = nowMs() - tObst0;
                 cProbe += probeMs;
@@ -857,9 +868,12 @@ void App::updateMicroBehaviours(float dt)
             // scan: all 16 scan directions start inside the obstacle.
             if (!frozen && i < m_microFields.size() &&
                 i < m_microOccluders.size() && !b.escapeValid &&
-                microFootprintBlocked(int(i), prevOffset)) {
+                (navOwned ? sophiaFootprintBlocked(int(i), prevOffset,
+                                                   m_game.mind.navStepUp, nullptr)
+                          : microFootprintBlocked(int(i), prevOffset))) {
                 glm::vec3 target;
-                if (microNearestFreeOffset(int(i), prevOffset, target)) {
+                if (microNearestFreeOffset(int(i), prevOffset, target, 3.0f,
+                                           navOwned, m_game.mind.navStepUp)) {
                     b.escapeValid = true;
                     b.escapeTarget = target;
                     b.state = vf::voxel::MicroBehaviour::State::Walk;
@@ -881,6 +895,24 @@ void App::updateMicroBehaviours(float dt)
                 // stepped toward the free spot. Do not withdraw, scan or
                 // graze - the App re-probes the pose next frame, and a free
                 // verdict ends the recovery.
+            } else if (navOwned) {
+                // Sophia's path follower owns the heading. Movement collision
+                // only refuses the step and reports it; running the generic
+                // scatter scan here made two controllers fight (heading
+                // toward the path vs the scan target = in-place jitter).
+                const glm::vec3 attempted = b.offset;
+                b.offset = prevOffset;
+                b.gait = prevGait;
+                if (m_game.mind.navWantWalk)
+                    m_game.mind.pathBlocked = true;
+                if (traceNav)
+                    spdlog::info("nav: step refused why={} attempted ({:.2f},{:.2f},{:.2f}) "
+                                 "prev ({:.2f},{:.2f},{:.2f}) heading {:.2f} target {:.2f} "
+                                 "hasTarget={}",
+                                 whyNow, double(attempted.x), double(attempted.y),
+                                 double(attempted.z), double(prevOffset.x),
+                                 double(prevOffset.y), double(prevOffset.z), double(b.heading),
+                                 double(b.headingTarget), b.hasHeadingTarget ? 1 : 0);
             } else {
             // The animal is touching something. It must TURN AWAY, and the
             // turn must be a TARGET, not a jump: a jump is applied on every

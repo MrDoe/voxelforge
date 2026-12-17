@@ -197,6 +197,70 @@ TEST_CASE("walk path: a goal on a deck is not reached under the deck")
     CHECK(east > 4.f); // height-aware: round and up the ramp, back on the deck
 }
 
+TEST_CASE("walk plan: a door-sized gap missed by the coarse grid is found at full body width")
+{
+    // A 0.7 m gap centred at x = 0.25: the 0.5 m grid's centres (x = 0, 0.5,
+    // ...) all miss the 0.26 m body band, while a 0.25 m grid reaches it.
+    // The walker must keep its full radius rather than thinning to thread it.
+    const Solid wall = [](const glm::vec3& p) {
+        if (ground(p))
+            return true;
+        if (p.y >= 3.f || std::abs(p.z) > 0.08f)
+            return false;
+        return p.x < -0.1f || p.x > 0.6f;
+    };
+    const WalkPlan plan = planWalkPath(wall, { 0.f, 0.5f, -2.f }, { 0.f, 2.f }, 0.4f);
+    REQUIRE(!plan.points.empty());
+    CHECK(plan.reached);
+    CHECK(glm::distance(plan.points.back(), glm::vec2(0.f, 2.f)) <= 0.4f);
+    CHECK(bodyHits(wall, { 0.f, -2.f }, plan.points) == 0);
+}
+
+TEST_CASE("walk plan: tells a reached goal from the nearest reachable shore")
+{
+    const Solid pond = [](const glm::vec3& p) {
+        return p.y < (std::abs(p.z) < 1.f ? 0.1f : 0.5f);
+    };
+    const WalkPlan stopped = planWalkPath(pond, { 0.f, 0.5f, -3.f }, { 0.f, 3.f }, 0.4f);
+    CHECK_FALSE(stopped.reached);
+    CHECK(!stopped.points.empty()); // it still finds the way to the shore
+    const WalkPlan open = planWalkPath(ground, { 0.f, 0.5f, -3.f }, { 0.f, 3.f }, 0.4f);
+    CHECK(open.reached);
+    REQUIRE(!open.points.empty());
+    CHECK(glm::distance(open.points.back(), glm::vec2(0.f, 3.f)) <= 0.4f);
+    const WalkPlan here = planWalkPath(ground, { 0.f, 0.5f, 0.f }, { 0.2f, 0.f }, 0.4f);
+    CHECK(here.alreadyThere);
+    CHECK(here.reached);
+    CHECK(here.points.empty());
+}
+
+TEST_CASE("walking a route: the follower aims ahead and does not cut a sharp corner")
+{
+    const WalkFollow straight =
+        followWalkPath({ { 5.f, 0.f } }, 0, { 0.f, 0.f }, { 1.f, 0.f }, 1.f);
+    CHECK_FALSE(straight.done);
+    CHECK(straight.aim.x == doctest::Approx(2.f).epsilon(1e-4));
+    CHECK(straight.aim.y == doctest::Approx(0.f).epsilon(1e-4));
+    CHECK(straight.crossTrack == doctest::Approx(0.f).epsilon(1e-4));
+
+    const std::vector<glm::vec2> corner { { 2.f, 0.f }, { 2.f, 2.f } };
+    const WalkFollow turn =
+        followWalkPath(corner, 0, { 0.f, 0.f }, { 1.f, 0.f }, 1.2f);
+    CHECK(turn.aim.x == doctest::Approx(2.f).epsilon(1e-4));
+    CHECK(turn.aim.y == doctest::Approx(0.f).epsilon(1e-4)); // corner, not past it
+
+    const WalkFollow off =
+        followWalkPath({ { 0.f, 4.f } }, 0, { 0.f, 1.f }, { 0.4f, 1.f }, 1.f);
+    CHECK(off.crossTrack == doctest::Approx(0.4f).epsilon(1e-4));
+    CHECK(off.aim.x == doctest::Approx(0.f).epsilon(1e-4));
+    CHECK(off.aim.y == doctest::Approx(2.f).epsilon(1e-4));
+
+    const WalkFollow done = followWalkPath(corner, 2, { 2.f, 0.f }, { 2.f, 2.f }, 1.f);
+    CHECK(done.done);
+    CHECK(done.aim.x == doctest::Approx(2.f).epsilon(1e-4));
+    CHECK(done.aim.y == doctest::Approx(2.f).epsilon(1e-4));
+}
+
 TEST_CASE("micro behaviour: a person turns round briskly, but not on a pin")
 {
     using namespace vf::voxel;

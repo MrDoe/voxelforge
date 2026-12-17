@@ -16,12 +16,14 @@
 // keeps the response unit-testable against an analytic wall.
 #include "app/app.hpp"
 
+#include "game/walk_path.hpp"
 #include "voxel/collision.hpp"
 #include "voxel/common.hpp"
 #include "voxel/worldfile.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 #include <spdlog/spdlog.h>
 
@@ -286,6 +288,29 @@ bool App::microWorldBounds(size_t j, glm::vec3& outLo, glm::vec3& outHi) const
 
 bool App::microFootprintBlocked(int index, glm::vec3 offset, int* why)
 {
+    return footprintBlockedBand(index, offset, -1.f, false, 0.02f, -1.f, 32, 3, why);
+}
+
+bool App::sophiaFootprintBlocked(int index, glm::vec3 offset, int* why)
+{
+    return sophiaFootprintBlocked(index, offset, vf::game::kWalkStepUp, why);
+}
+
+bool App::sophiaFootprintBlocked(int index, glm::vec3 offset, float stepUp, int* why)
+{
+    // The band's bottom matches walk_path's footing allowance: footing
+    // accepts a solid top up to start.y + stepUp + 0.05 (it tests just
+    // above that edge), so a band starting at stepUp+0.03 clipped allowed
+    // 0.50 m steps and refused every step onto them. The tiny extra margin
+    // keeps the boundary sample off the exact lattice face.
+    return footprintBlockedBand(index, offset, vf::game::kWalkBodyRadius, true,
+                                stepUp + 0.06f, vf::game::kWalkHeight, 24, 12, why);
+}
+
+bool App::footprintBlockedBand(int index, glm::vec3 offset, float radiusOverride,
+                               bool navBody, float lowAbove, float highAbove,
+                               int sides, int layers, int* why)
+{
     // Trace only: `why` says which of the three tests refused the step -
     // 1 water, 2 a world object cell, 3 another micro object - so a stuck
     // animal can be told apart from one standing in the lake. It costs
@@ -309,13 +334,33 @@ bool App::microFootprintBlocked(int index, glm::vec3 offset, int* why)
     const float cx = 0.5f * (lo.x + hi.x) + offset.x;
     const float cz = 0.5f * (lo.z + hi.z) + offset.z;
     // The CIRCUMSCRIBED radius, not half the longer side: the behaviour turns
-    // the object about its base, so the footprint sweeps the diagonal.
-    const float radius = 0.5f * std::sqrt(wx * wx + wz * wz) + 0.02f;
+    // the object about its base, so the footprint sweeps the diagonal. The
+    // human walker instead passes the same body radius its path planner uses
+    // (her full mesh bbox is arms and coat, not a navigation collision body).
+    const float radius = radiusOverride > 0.f
+                             ? radiusOverride
+                             : 0.5f * std::sqrt(wx * wx + wz * wz) + 0.02f;
 
     const float ground = terrainTopAt(cx, cz);
+    // The human walker's feet are the BEHAVIOUR'S pivot + offset, not the
+    // field box's origin (a glTF layer's box has a margin and does not match
+    // pivot.y; using it put the probe band ~0.2 m too low and clamped on low
+    // props the planner had already stepped over/around).
+    const float objFoot = lo.y + offset.y;
+    const float footY =
+        navBody && index < int(m_microBehaviours.size())
+            ? m_microBehaviours[size_t(index)].pivot.y + offset.y
+            : objFoot;
     // A walker has no buoyancy: do not stroll into the lake. The water plane
     // is world-wide, so this is cheaper and more honest than a swim state.
-    if (ground > -1e8f && ground < vf::voxel::WATER_LEVEL + 0.01f) {
+    // For the human walker on a bridge/upper floor, the support surface under
+    // the candidate pose is what matters, not the lake far below it. Only ask
+    // for the support height when the terrain itself says "water" (the common
+    // dry-land probe stays one terrain query).
+    float waterGround = ground;
+    if (navBody && ground > -1e8f && ground < vf::voxel::WATER_LEVEL + 0.01f)
+        waterGround = supportTopAt(cx, cz, footY, index);
+    if (waterGround > -1e8f && waterGround < vf::voxel::WATER_LEVEL + 0.01f) {
         if (why)
             *why = 1;
         return true;
@@ -336,10 +381,14 @@ bool App::microFootprintBlocked(int index, glm::vec3 offset, int* why)
 
     // Test just above the object's own base: low enough to catch a fence or
     // the foot of a wall, high enough that the heightfield it stands on is
-    // never the thing that refuses the step.
-    const float base = std::max(lo.y + offset.y, ground > -1e8f ? ground : lo.y);
-    const float y0 = base + 0.02f;
-    const float y1 = y0 + std::max(0.10f, std::min(0.45f, (hi.y - lo.y) * 0.6f));
+    // never the thing that refuses the step. The nav body instead starts
+    // above its step-up allowance and reaches head height, matching the
+    // planner's Room::column band (low steps/stairs are climbed, walls block).
+    const float base = std::max(footY, ground > -1e8f ? ground : lo.y);
+    const float y0 = base + lowAbove;
+    const float y1 = highAbove > 0.f
+                         ? base + highAbove
+                         : y0 + std::max(0.10f, std::min(0.45f, (hi.y - lo.y) * 0.6f));
 
     // BROAD PHASE: WHICH other micro objects can this footprint even reach?
     // Computed ONCE per probe rather than once per sample point: the probe
@@ -376,6 +425,9 @@ bool App::microFootprintBlocked(int index, glm::vec3 offset, int* why)
         }
     }
 
+    bool traceWorldHit = false;
+    glm::vec3 worldHitPoint { 0.f };
+    glm::ivec3 worldHitCell { 0 };
     vf::voxel::SolidTest blocked = [&](const glm::vec3& p) {
         // World objects only. Terrain is excluded BY DESIGN: the walker is
         // clamped to the heightfield, so a raised terrain cell is ground it
@@ -386,6 +438,11 @@ bool App::microFootprintBlocked(int index, glm::vec3 offset, int* why)
             if (m_layers.store().solidObjAt(c.x, c.y, c.z)) {
                 if (why)
                     *why = 2;
+                if (!traceWorldHit) {
+                    traceWorldHit = true;
+                    worldHitPoint = p;
+                    worldHitCell = c;
+                }
                 return true;
             }
         }
@@ -412,16 +469,65 @@ bool App::microFootprintBlocked(int index, glm::vec3 offset, int* why)
     // sample - the animal then walks through the trunk (and can end up in a
     // hollow one). 32 samples put the spacing at 0.13 m, so a trunk crossing
     // the rim band is caught within a frame or two instead of slipped past.
-    // Three height layers stay: the band is only 0.1-0.45 m tall.
-    return vf::voxel::cylinderBlocked(blocked, glm::vec3(cx, 0.0f, cz), radius,
-                                      y0, y1, 32, 3);
+    // Three height layers stay for the animal's short band; the human nav band
+    // is ~1.1 m tall and asks for 12 layers (about one voxel apart). For the
+    // human body, sample the FILLED disc at the same world fine-lattice cell
+    // centres and the same heights as walk_path's Room::column: centre+rim
+    // sampling (cylinderBlocked) skips the disc interior, so a 0.1 m obstacle
+    // could sit between them unnoticed while the planner (which samples every
+    // column) had gone around it - that discrepancy walked Sophia into a post
+    // and left her stepping into it forever.
+    bool hit = false;
+    if (navBody) {
+        const float f = 0.1f;
+        const int ix0 = int(std::floor((cx - radius) / f));
+        const int ix1 = int(std::floor((cx + radius) / f));
+        const int iz0 = int(std::floor((cz - radius) / f));
+        const int iz1 = int(std::floor((cz + radius) / f));
+        for (float y = y0; y <= y1 + 1e-4f && !hit; y += f)
+            for (int ix = ix0; ix <= ix1 && !hit; ++ix)
+                for (int iz = iz0; iz <= iz1 && !hit; ++iz) {
+                    const glm::vec2 c((float(ix) + 0.5f) * f, (float(iz) + 0.5f) * f);
+                    if (glm::distance(c, glm::vec2(cx, cz)) > radius + 0.5f * f)
+                        continue;
+                    hit = blocked(glm::vec3(c.x, y, c.y));
+                }
+    } else {
+        hit = vf::voxel::cylinderBlocked(blocked, glm::vec3(cx, 0.0f, cz), radius,
+                                         y0, y1, sides, layers);
+    }
+    static const bool traceNavHit = [] {
+        const char* e = std::getenv("VF_TRACE_NAV");
+        return e && e[0] != '0';
+    }();
+    if (hit && navBody && traceWorldHit && traceNavHit) {
+        static int logged = 0;
+        static glm::vec2 lastCentre { 1e9f, 1e9f };
+        if (logged < 600 && glm::distance(glm::vec2(cx, cz), lastCentre) > 0.15f) {
+            lastCentre = glm::vec2(cx, cz);
+            ++logged;
+            spdlog::info("nav probe hit: centre ({:.2f},{:.2f}) foot {:.2f} ground {:.2f} "
+                         "base {:.2f} band [{:.2f},{:.2f}] r {:.2f} at ({:.2f},{:.2f},{:.2f}) "
+                         "cell ({},{},{})",
+                         double(cx), double(cz), double(footY), double(ground),
+                         double(base), double(y0), double(y1), double(radius),
+                         double(worldHitPoint.x), double(worldHitPoint.y),
+                         double(worldHitPoint.z), worldHitCell.x, worldHitCell.y,
+                         worldHitCell.z);
+        }
+    }
+    return hit;
 }
 
 bool App::microNearestFreeOffset(int index, glm::vec3 from, glm::vec3& out,
-                                 float maxRadius)
+                                 float maxRadius, bool navBody, float stepUp)
 {
     out = from;
-    if (!microFootprintBlocked(index, from))
+    const auto blockedAt = [&](glm::vec3 at) {
+        return navBody ? sophiaFootprintBlocked(index, at, stepUp, nullptr)
+                       : microFootprintBlocked(index, at);
+    };
+    if (!blockedAt(from))
         return true;
     // 16 directions on rings 0.1 m apart (one world voxel: the finest step a
     // marginally embedded footprint needs to clear). This only runs when a
@@ -437,7 +543,7 @@ bool App::microNearestFreeOffset(int index, glm::vec3 from, glm::vec3& out,
             glm::vec3 cand = from;
             cand.x += std::sin(a) * r;
             cand.z += std::cos(a) * r;
-            if (!microFootprintBlocked(index, cand)) {
+            if (!blockedAt(cand)) {
                 out = cand;
                 return true;
             }

@@ -118,7 +118,8 @@ constexpr float kLean = 1.6f;
 struct Route {
     std::vector<glm::vec2> cells; // grid points from the start (excluded)
     std::vector<float> ground;    // and the ground at each
-    float left = 0.f;             // how far the last one is from the goal
+    float left = 0.f;             // height-aware distance from the end to the goal
+    bool reached = false;         // the end is inside reach at the goal's height
 };
 
 Route search(const std::function<bool(const glm::vec3&)>& solid, Room& room, glm::vec3 start,
@@ -174,6 +175,7 @@ Route search(const std::function<bool(const glm::vec3&)>& solid, Room& room, glm
     open.push({ heur(origin, start.y), 0 });
     int best = 0;
     float nearest = metric(origin, start.y);
+    bool hit = false;
     int looked = 0;
     while (!open.empty() && looked < r.maxCells) {
         const int i = open.top().second;
@@ -189,7 +191,12 @@ Route search(const std::function<bool(const glm::vec3&)>& solid, Room& room, glm
             best = i;
         }
         if (reached(world(n.at), n.ground)) {
+            // The goal node wins even when an earlier cell had a smaller
+            // partial metric (it can, briefly, on a stair): the route is
+            // complete, not merely near in plan.
+            nearest = left;
             best = i;
+            hit = true;
             break;
         }
         for (int dx = -1; dx <= 1; ++dx)
@@ -223,6 +230,7 @@ Route search(const std::function<bool(const glm::vec3&)>& solid, Room& room, glm
     }
     Route out;
     out.left = nearest;
+    out.reached = hit;
     for (int i = best; i > 0; i = nodes[size_t(i)].from) {
         out.cells.push_back(world(nodes[size_t(i)].at));
         out.ground.push_back(nodes[size_t(i)].ground);
@@ -234,47 +242,48 @@ Route search(const std::function<bool(const glm::vec3&)>& solid, Room& room, glm
 
 } // namespace
 
-std::vector<glm::vec2> findWalkPath(const std::function<bool(const glm::vec3&)>& solid,
-                                    glm::vec3 start, glm::vec2 goal, float reach, float goalY,
-                                    const WalkRules& rules)
+WalkPlan planWalkPath(const std::function<bool(const glm::vec3&)>& solid,
+                      glm::vec3 start, glm::vec2 goal, float reach, float goalY,
+                      const WalkRules& rules)
 {
     // someone already standing in the surf may wade out of it
     WalkRules r = rules;
     r.floorY = std::min(r.floorY, start.y - 0.05f);
     Room room(solid, r);
+    WalkPlan plan;
     // Mostly there is nothing in the way: one straight look, stopping short of
     // the goal (which may be a thing, or him).
     const glm::vec2 here(start.x, start.z);
     const float away = glm::distance(here, goal);
     const bool heightAware = goalY == goalY;
-    if (away <= reach && (!heightAware || std::abs(start.y - goalY) <= 0.6f))
-        return {};
+    if (away <= reach && (!heightAware || std::abs(start.y - goalY) <= 0.6f)) {
+        plan.alreadyThere = true;
+        plan.reached = true;
+        return plan;
+    }
     const glm::vec2 short_ = goal - (goal - here) / away * (0.8f * reach);
     float endGround = start.y;
     if (room.along(here, start.y, short_, r.radius, &endGround) &&
-        (!heightAware || std::abs(endGround - goalY) <= 0.6f))
-        return { short_ };
-    float radius = r.radius;
-    Route route = search(solid, room, start, goal, reach, radius, r, goalY);
-    if (route.left > reach) { // a narrower gap may still lead there
-        Route narrow = search(solid, room, start, goal, reach, r.tight, r, goalY);
-        if (narrow.left < route.left - 0.1f) {
-            route = std::move(narrow);
-            radius = r.tight;
-        }
+        (!heightAware || std::abs(endGround - goalY) <= 0.6f)) {
+        plan.points = { short_ };
+        plan.reached = true;
+        plan.metric = glm::distance(short_, goal) +
+                      (heightAware ? std::abs(endGround - goalY) : 0.f);
+        return plan;
     }
-    if (route.left > reach) {
-        // A door-sized hole can fall between two grid centres: the passable
-        // band for a 0.52 m body in a 1 m opening is narrower than the cell
-        // spacing, so no centre lands in it (phase luck, run to run). One
-        // more attempt at a thread-through disc finds the gap; she may
-        // brush the jambs, but she gets through.
-        const float thread = r.tight * 0.7f;
-        Route threaded = search(solid, room, start, goal, reach, thread, r, goalY);
-        if (threaded.left < route.left - 0.1f) {
-            route = std::move(threaded);
-            radius = thread;
-        }
+    // The body keeps its full width. If the coarse lattice missed a doorway
+    // between its centres, search the same radius on a finer grid instead of
+    // magically thinning the walker and walking her through a gap she does
+    // not really fit.
+    const float radius = r.radius;
+    Route route = search(solid, room, start, goal, reach, radius, r, goalY);
+    if (!route.reached && route.left > reach) {
+        WalkRules fine = r;
+        fine.cell = std::max(r.fine, r.cell * 0.5f);
+        fine.maxCells = std::min(48000, std::max(24000, r.maxCells * 4));
+        Route retried = search(solid, room, start, goal, reach, radius, fine, goalY);
+        if (retried.reached || retried.left < route.left - 0.1f)
+            route = std::move(retried);
     }
     // Pull the string tight: go as far down the grid route as can be walked in
     // a straight line, turn there, and so on.
@@ -291,7 +300,17 @@ std::vector<glm::vec2> findWalkPath(const std::function<bool(const glm::vec3&)>&
         path.push_back(from);
         i = far + 1;
     }
-    return path;
+    plan.points = std::move(path);
+    plan.reached = route.reached;
+    plan.metric = route.left;
+    return plan;
+}
+
+std::vector<glm::vec2> findWalkPath(const std::function<bool(const glm::vec3&)>& solid,
+                                    glm::vec3 start, glm::vec2 goal, float reach, float goalY,
+                                    const WalkRules& rules)
+{
+    return planWalkPath(solid, start, goal, reach, goalY, rules).points;
 }
 
 size_t nextTurnPoint(const std::vector<glm::vec2>& path, size_t step, glm::vec2 here)
@@ -306,6 +325,42 @@ size_t nextTurnPoint(const std::vector<glm::vec2>& path, size_t step, glm::vec2 
         ++step;
     }
     return step;
+}
+
+WalkFollow followWalkPath(const std::vector<glm::vec2>& path, size_t step,
+                          glm::vec2 segmentStart, glm::vec2 here, float lookahead)
+{
+    WalkFollow out;
+    if (path.empty() || step >= path.size()) {
+        out.aim = path.empty() ? here : path.back();
+        out.projected = out.aim;
+        out.crossTrack = glm::distance(here, out.aim);
+        out.lookahead = 0.f;
+        return out;
+    }
+    const glm::vec2 segFrom = step == 0 ? segmentStart : path[step - 1];
+    const glm::vec2 segTo = path[step];
+    const glm::vec2 seg = segTo - segFrom;
+    const float segLen = glm::length(seg);
+    float t = 0.f;
+    if (segLen > 1e-6f)
+        t = glm::clamp(glm::dot(here - segFrom, seg) / (segLen * segLen), 0.f, 1.f);
+    out.projected = segFrom + seg * t;
+    out.crossTrack = glm::distance(here, out.projected);
+    out.cornerDistance = glm::distance(here, segTo);
+    out.done = false;
+    // Pure pursuit on the CURRENT segment only: aim `lookahead` ahead from
+    // the projection, never across the next waypoint. Crossing a bend cut
+    // 0.2-0.4 m into obstacles the search had routed around, which put the
+    // follower in a pocket its own avoidance probe could not leave.
+    const float remain = segLen * (1.f - t);
+    const float ahead = std::clamp(lookahead, 0.1f, std::max(0.1f, remain));
+    if (segLen <= 1e-6f)
+        out.aim = segTo;
+    else
+        out.aim = out.projected + seg * (ahead / segLen);
+    out.lookahead = ahead;
+    return out;
 }
 
 bool turnsBody(float angle, bool turning)

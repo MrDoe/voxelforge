@@ -1,8 +1,8 @@
 ---
 title: Sophia pathfinding
 tags: [sophia, walk-path, astar, game, locomotion]
-sourceRefs: [src/game/walk_path.cpp, src/game/walk_path.hpp, src/app/game/sophia_mind.cpp, tests/test_sophia.cpp]
-lastReviewed: 2026-12-13
+sourceRefs: [src/game/walk_path.cpp, src/game/walk_path.hpp, src/app/game/sophia_mind.cpp, src/app/world/collision.cpp, src/app/world/micro_behaviours.cpp, tests/test_sophia.cpp, tests/game/sophia_course.script, tests/game/sophia_follow.script]
+lastReviewed: 2026-12-17
 ---
 
 # Sophia pathfinding
@@ -218,5 +218,64 @@ threshold sidestep, loft, beach return), embedded escapes 13→9 per run
 (thresholds; all recovered), no mid-route zero-displacement windows
 (only legitimate stands: invite/arrival).
 
-See [[concepts/collision]] (the walker footprint/escape she bypasses while
-on a searched path) and [[concepts/animal-gait]].
+## 2026-12-17: one navigation body, segment-only tracking, robust recovery
+
+The remaining stalls were consistency failures between `findWalkPath`,
+`sophiaWalkTo` and the animal obstacle response:
+
+- **One navigation body.** `kWalkBodyRadius = 0.22` (Sophia's scaled model
+  width is 0.44 m) is shared by the planner (`WalkRules::radius`), the
+  collision probe (`App::sophiaFootprintBlocked`) and the movement gate.
+  `planWalkPath` returns `{points, reached, metric, alreadyThere}`; a
+  doorway missed by the coarse grid is retried on a finer grid with the
+  SAME radius, never a thinner body (the legacy `tight`/thread radii are
+  gone).
+- **Same footprint, same band.** `sophiaFootprintBlocked` samples a
+  FILLED disc on the same 0.10 m world column grid and heights as
+  `Room::column` (centre+rim sampling missed a 0.10 m post inside the
+  disc), uses `b.pivot.y + offset.y` as foot height (a glTF layer's field
+  box origin is ~0.2 m off), checks water against the support surface
+  rather than terrain under a bridge, and takes the adopted route's
+  `stepUp` (0.45 coarse / 0.55 fine rules). The generic animal
+  centre+rim circumscribed-box probe remains for other animals.
+- **One steering authority.** While `sophiaWalkTo` drives, the generic
+  animal obstacle scan is disabled; movement collision only refuses the
+  step and sets `pathBlocked`. The search starts at her actual feet
+  (clamped up to the current support) instead of the voxel staircase top
+  or a sitting-clip below-ground pose. Blocked steps force an early fresh
+  search; a complete plan supersedes a partial one, and a closer partial
+  end is adopted at a 0.05 m margin.
+- **Segment-only route tracking.** `followWalkPath` projects onto the
+  current segment and aims a lookahead ONLY along that segment (never
+  across a bend). Off the line by >0.12 m she aims back at the
+  projection. Crossing corners had drifted her 0.4 m into unvalidated
+  space.
+- **Full-circle local avoidance.** When ahead is blocked, a full-circle
+  fan scores free directions by forwardness, holds a side briefly via
+  `avoidHold/avoidSide`, retries nearer probe distances, and when hemmed
+  in records a heap/forces a fresh plan instead of freezing. A blocked
+  doorstep approach now also takes the sidestep/replan path.
+- **Doorstep on the exterior swing side.** The old step was Sophia
+  clamped into the leaf's expanded AABB; a southeast corner approach
+  selected the northeast box corner — INSIDE the cottage — so reaching
+  the "doorstep" depended on walking through a non-solid decorative
+  window, which varied with radius/phase. The step is now derived from
+  the hinge + `openAngle` rotation (exterior side of the leaf), offset
+  along the door tangent, and validated with the nav footprint. Open
+  passage through a door is still checked by the normal route search.
+- **Navigation-footprint escape.** `microNearestFreeOffset` gained the
+  nav-body probe parameters; using the animal low-band footprint for a
+  nav-owned Sophia returned a 1 mm "escape" under an overhead branch,
+  re-embedding her every frame.
+- **Tests.** Three new walk-path cases pin the full-radius doorway on a
+  finer grid, `reached` vs nearest-shore, and segment-only follower /
+  cross-track. Full `tests/game/sophia_course.script` PASS all five legs
+  (A 1.54, B 1.54, C 2.92, D 0.99, E 1.96 m; 36 steps), including
+  self-opened cottage/barn doors and the gallery→beach return. A paced
+  continuous-follow script over the beach/jungle track also PASSes
+  (2.20 m at final check, 19 steps) after the step-up band was moved to
+  `stepUp + 0.06` to match `footing`'s `+0.05` edge tolerance (a 0.50 m
+  rock was allowed by the planner but clipped by the old `+0.03` band,
+  freezing her every blocked frame).
+
+See [[concepts/collision]] and [[concepts/animal-gait]].
